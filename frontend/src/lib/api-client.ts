@@ -1,0 +1,164 @@
+import { env } from '@/config/env';
+import type { ApiResponse } from '@/types/api';
+
+export interface ApiRequestOptions {
+  readonly method?: string;
+  readonly headers?: HeadersInit;
+  readonly body?: BodyInit | null;
+  readonly signal?: AbortSignal;
+  readonly credentials?: RequestCredentials;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(message: string, status: number, code = 'API_ERROR') {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const FORBIDDEN_KEYS = ['__proto__', 'constructor', 'prototype'] as const;
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    return false;
+  }
+
+  for (const key of FORBIDDEN_KEYS) {
+    if (Object.hasOwn(value, key)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export function isApiEnvelope(value: unknown): value is ApiResponse<unknown> {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+
+  if (
+    !Object.hasOwn(value, 'success') ||
+    !Object.hasOwn(value, 'message') ||
+    typeof value.success !== 'boolean' ||
+    typeof value.message !== 'string'
+  ) {
+    return false;
+  }
+
+  if (value.success) {
+    return Object.hasOwn(value, 'data');
+  }
+
+  return true;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
+}
+
+function resolveHttpFallbackMessage(response: Response, defaultMessage: string): string {
+  if (!response.ok && response.statusText.trim() !== '') {
+    return response.statusText;
+  }
+
+  return defaultMessage;
+}
+
+function buildRequestUrl(path: string): string {
+  const trimmed = path.trim();
+  if (trimmed === '' || trimmed.startsWith('//') || trimmed.includes('://')) {
+    throw new ApiError('Invalid API request path', 0, 'INVALID_PATH');
+  }
+
+  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return `${env.apiUrl}${normalizedPath}`;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  isValidData: (data: unknown) => data is T,
+  options?: ApiRequestOptions,
+): Promise<T> {
+  const requestUrl = buildRequestUrl(path);
+  const headers = new Headers(options?.headers);
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json');
+  }
+
+  const init: RequestInit = {
+    method: options?.method ?? 'GET',
+    headers,
+  };
+
+  if (options?.body !== undefined) {
+    init.body = options.body;
+  }
+
+  if (options?.signal !== undefined) {
+    init.signal = options.signal;
+  }
+
+  if (options?.credentials !== undefined) {
+    init.credentials = options.credentials;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(requestUrl, init);
+  } catch (error: unknown) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+
+    const message = error instanceof Error ? error.message : 'Network request failed';
+    throw new ApiError(message, 0, 'NETWORK_ERROR');
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch (error: unknown) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+
+    throw new ApiError(
+      resolveHttpFallbackMessage(response, 'Invalid JSON response from server'),
+      response.status,
+      'INVALID_JSON',
+    );
+  }
+
+  if (!isApiEnvelope(payload)) {
+    throw new ApiError(
+      resolveHttpFallbackMessage(response, 'Invalid API response envelope'),
+      response.status,
+      'INVALID_ENVELOPE',
+    );
+  }
+
+  if (!response.ok || !payload.success) {
+    throw new ApiError(payload.message, response.status, 'HTTP_ERROR');
+  }
+
+  if (!isValidData(payload.data)) {
+    throw new ApiError(
+      'Response data failed runtime validation',
+      response.status,
+      'INVALID_DATA',
+    );
+  }
+
+  return payload.data;
+}
