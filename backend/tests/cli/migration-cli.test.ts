@@ -1,0 +1,118 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createMigrationFile } from '../../src/cli/commands/make-migration.js';
+import {
+  DEFAULT_MIGRATIONS_DIR,
+  buildMigrationFilename,
+  loadMigrationFiles,
+  normalizeMigrationName,
+  normalizeTableName,
+  renderMigrationStub,
+  splitMigrationSql,
+} from '../../src/cli/lib/migration-files.js';
+
+describe('migration-files', () => {
+  test('normalizeMigrationName normalizes valid names and rejects unsafe input', () => {
+    expect(normalizeMigrationName('Add Notes To-Products')).toBe('add_notes_to_products');
+    expect(normalizeMigrationName('create_invoices')).toBe('create_invoices');
+    expect(() => normalizeMigrationName('')).toThrow();
+    expect(() => normalizeMigrationName('../evil')).toThrow();
+    expect(() => normalizeMigrationName('123_invalid')).toThrow();
+    expect(() => normalizeMigrationName('bad;name')).toThrow();
+  });
+
+  test('normalizeTableName validates postgres table names', () => {
+    expect(normalizeTableName('Invoices')).toBe('invoices');
+    expect(() => normalizeTableName('bad-table')).toThrow();
+    expect(() => normalizeTableName('1table')).toThrow();
+  });
+
+  test('buildMigrationFilename formats local date and time prefix', () => {
+    const date = new Date(2026, 11, 21, 9, 20, 30);
+    expect(buildMigrationFilename('add_notes_to_products', date)).toBe(
+      '2026-12-21_092030_add_notes_to_products.sql',
+    );
+  });
+
+  test('splitMigrationSql parses @up/@down markers and handles markerless SQL', () => {
+    const marked = [
+      '-- @up',
+      'alter table public.products add column notes text;',
+      '',
+      '-- @down',
+      'alter table public.products drop column if exists notes;',
+    ].join('\n');
+
+    const parsed = splitMigrationSql(marked);
+    expect(parsed.hasMarkers).toBe(true);
+    expect(parsed.upSql).toBe('alter table public.products add column notes text;');
+    expect(parsed.downSql).toBe('alter table public.products drop column if exists notes;');
+
+    const plain = splitMigrationSql('create table public.demo (id uuid primary key);');
+    expect(plain.hasMarkers).toBe(false);
+    expect(plain.upSql).toBe('create table public.demo (id uuid primary key);');
+    expect(plain.downSql).toBe('');
+  });
+
+  test('renderMigrationStub supports plain and --create Supabase RLS scaffold', () => {
+    const plain = renderMigrationStub();
+    expect(plain).toContain('-- @up');
+    expect(plain).toContain('-- @down');
+
+    const tableStub = renderMigrationStub('invoices');
+    expect(tableStub).toContain('create table if not exists public.invoices');
+    expect(tableStub).toContain('trg_invoices_updated_at');
+    expect(tableStub).toContain('grant select, insert, update, delete on public.invoices to authenticated;');
+    expect(tableStub).toContain('alter table public.invoices enable row level security;');
+    expect(tableStub).toContain('drop table if exists public.invoices;');
+  });
+
+  test('loadMigrationFiles reads real initial schema and sorts before timestamped files', async () => {
+    const realFiles = await loadMigrationFiles(DEFAULT_MIGRATIONS_DIR);
+    expect(realFiles.length).toBeGreaterThanOrEqual(1);
+    expect(realFiles[0]?.name).toBe('0001_initial_schema.sql');
+    expect(realFiles[0]?.upSql.length).toBeGreaterThan(0);
+
+    const tempDir = await mkdtemp(join(tmpdir(), 'artha-migrations-'));
+    try {
+      await writeFile(join(tempDir, '2026-12-21_092030_second.sql'), '-- @up\nselect 2;\n-- @down\nselect 2;\n');
+      await writeFile(join(tempDir, '0001_initial_schema.sql'), 'select 1;\n');
+      const loaded = await loadMigrationFiles(tempDir);
+      expect(loaded.map((file) => file.name)).toEqual([
+        '0001_initial_schema.sql',
+        '2026-12-21_092030_second.sql',
+      ]);
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test('createMigrationFile writes file and prevents overwrite', async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'artha-make-migration-'));
+    const fixedDate = new Date('2026-12-21T09:00:00Z');
+    try {
+      const createdPath = await createMigrationFile({
+        name: 'create_invoices',
+        createTable: 'invoices',
+        migrationsDir: tempDir,
+        now: fixedDate,
+      });
+
+      const content = await readFile(createdPath, 'utf8');
+      expect(content).toContain('create table if not exists public.invoices');
+
+      await expect(
+        createMigrationFile({
+          name: 'create_invoices',
+          createTable: 'invoices',
+          migrationsDir: tempDir,
+          now: fixedDate,
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+});

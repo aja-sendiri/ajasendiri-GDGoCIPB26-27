@@ -1,0 +1,13 @@
+import { apiRequest } from '@/lib/api-client';
+import { is{{pascalCase name}}Response } from '../types/schema';
+import type { {{pascalCase name}}Response } from '../types/schema';
+
+export async function get{{pascalCase name}}(
+  signal?: AbortSignal,
+): Promise<{{pascalCase name}}Response> {
+  return apiRequest(
+    '/api/{{dashCase name}}',
+    is{{pascalCase name}}Response,
+    signal !== undefined ? { signal } : undefined,
+  );
+}

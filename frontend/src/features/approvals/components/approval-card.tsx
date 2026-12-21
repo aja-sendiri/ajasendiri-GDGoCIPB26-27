@@ -1,0 +1,125 @@
+import { CheckIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
+import { DetailGrid, DetailItem } from '@/components/custom/detail-item';
+import { StatusBadge } from '@/components/custom/status-badge';
+import type { SemanticStatus } from '@/components/custom/status-badge';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import type { ApprovalDecision } from '../hooks/useApprovals';
+import type { ActionDraft, ApprovalStatus } from '../types/schema';
+
+export interface ApprovalCardProps {
+  readonly draft: ActionDraft;
+  readonly onRequestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
+}
+
+const STATUS_TO_SEMANTIC: Record<ApprovalStatus, SemanticStatus> = {
+  pending_review: 'pending',
+  approved: 'approved',
+  rejected: 'rejected',
+  executed: 'completed',
+  failed: 'failed',
+};
+
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date);
+}
+
+export function ApprovalCard({ draft, onRequestDecision }: ApprovalCardProps) {
+  const isPending = draft.status === 'pending_review';
+  const hasBodyContent = draft.duplicate_warning !== null || draft.details.length > 0;
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-col gap-2">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <Badge variant="secondary">{draft.action_label}</Badge>
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">
+            Keyakinan {draft.confidence_score}%
+          </span>
+        </div>
+        <CardTitle className="text-base font-medium text-foreground">{draft.title}</CardTitle>
+        <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {draft.summary !== null && <span>{draft.summary}</span>}
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {formatTimestamp(draft.created_at)}
+          </span>
+        </CardDescription>
+      </CardHeader>
+
+      {hasBodyContent && (
+        <CardContent className="flex flex-col gap-4">
+          {draft.duplicate_warning !== null && (
+            <Alert>
+              <TriangleAlertIcon />
+              <AlertTitle>Potensi duplikat</AlertTitle>
+              <AlertDescription>{draft.duplicate_warning}</AlertDescription>
+            </Alert>
+          )}
+          {draft.details.length > 0 && (
+            <DetailGrid>
+              {draft.details.map((detail) => (
+                <DetailItem
+                  key={`${draft.id}-${detail.label}`}
+                  label={detail.label}
+                  value={detail.value}
+                  mono={detail.mono ?? false}
+                  fullWidth={detail.fullWidth ?? false}
+                />
+              ))}
+            </DetailGrid>
+          )}
+        </CardContent>
+      )}
+
+      <CardFooter className="flex-wrap justify-between gap-3">
+        {isPending ? (
+          <>
+            <span className="font-mono text-xs text-muted-foreground">{draft.action_type}</span>
+            <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onRequestDecision(draft, 'reject')}
+                className="min-h-11 w-full sm:min-h-9 sm:w-auto"
+              >
+                <XIcon data-icon="inline-start" />
+                Reject
+              </Button>
+              <Button
+                type="button"
+                variant="default"
+                onClick={() => onRequestDecision(draft, 'approve')}
+                className="min-h-11 w-full sm:min-h-9 sm:w-auto"
+              >
+                <CheckIcon data-icon="inline-start" />
+                Approve & Jalankan
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <StatusBadge status={STATUS_TO_SEMANTIC[draft.status]} />
+            <span className="font-mono text-xs text-muted-foreground">{draft.action_type}</span>
+          </>
+        )}
+      </CardFooter>
+    </Card>
+  );
+}

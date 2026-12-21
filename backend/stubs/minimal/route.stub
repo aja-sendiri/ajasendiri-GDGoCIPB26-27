@@ -1,0 +1,6 @@
+import { Hono } from 'hono';
+import { handleGet{{ pascal }} } from './{{ kebab }}.controller.js';
+
+export const {{ camel }}Route = new Hono();
+
+{{ camel }}Route.get('/', handleGet{{ pascal }});

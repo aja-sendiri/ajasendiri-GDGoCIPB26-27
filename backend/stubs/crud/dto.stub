@@ -1,0 +1,22 @@
+export interface {{ pascal }}IdParamDto {
+  readonly id: string;
+}
+
+export interface List{{ pascal }}QueryDto {
+  readonly page: number;
+  readonly limit: number;
+}
+
+export interface Create{{ pascal }}Dto {
+  readonly payload: Record<string, unknown>;
+}
+
+export interface Update{{ pascal }}Dto {
+  readonly payload: Record<string, unknown>;
+}
+
+export interface {{ pascal }}RecordDto {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}

@@ -1,0 +1,8 @@
+import type { Get{{ pascal }}QueryDto, {{ pascal }}ResultDto } from './{{ kebab }}.dto.js';
+
+export async function get{{ pascal }}(input: Get{{ pascal }}QueryDto): Promise<{{ pascal }}ResultDto> {
+  return {
+    scope: input.scope,
+    timestamp: new Date().toISOString(),
+  };
+}

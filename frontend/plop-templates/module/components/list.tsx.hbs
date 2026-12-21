@@ -1,0 +1,103 @@
+import { AlertCircleIcon, FolderIcon, Loader2Icon, RefreshCwIcon } from 'lucide-react';
+import { DetailGrid, DetailItem } from '@/components/custom/detail-item';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import { Skeleton } from '@/components/ui/skeleton';
+import type { {{pascalCase name}}ViewStatus } from '../hooks/use{{pascalCase name}}';
+import type { {{pascalCase name}}Item } from '../types/schema';
+
+export interface {{pascalCase name}}ListProps {
+  readonly status: {{pascalCase name}}ViewStatus;
+  readonly items: readonly {{pascalCase name}}Item[];
+  readonly errorMessage: string | null;
+  readonly isRefreshing: boolean;
+  readonly onRefresh: () => void;
+}
+
+export function {{pascalCase name}}List({
+  status,
+  items,
+  errorMessage,
+  isRefreshing,
+  onRefresh,
+}: {{pascalCase name}}ListProps) {
+  if (status === 'loading') {
+    return (
+      <div className="flex flex-col gap-4">
+        <Card>
+          <CardContent className="flex flex-col gap-3 pt-6">
+            <Skeleton className="h-5 w-1/3" />
+            <Skeleton className="h-4 w-2/3" />
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <Alert variant="destructive">
+        <AlertCircleIcon />
+        <AlertTitle>Gagal memuat {{label}}</AlertTitle>
+        <AlertDescription className="flex flex-col items-start gap-3">
+          <span>{errorMessage ?? 'Terjadi kesalahan saat memuat data.'}</span>
+          <Button type="button" variant="outline" size="sm" onClick={onRefresh} disabled={isRefreshing}>
+            {isRefreshing ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
+            Coba lagi
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  if (status === 'empty' || items.length === 0) {
+    return (
+      <Empty className="border border-dashed border-border bg-card">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <FolderIcon />
+          </EmptyMedia>
+          <EmptyTitle>Belum ada data {{label}}</EmptyTitle>
+          <EmptyDescription>
+            Data dari endpoint /api/{{dashCase name}} akan tampil di sini.
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button type="button" variant="outline" size="sm" onClick={onRefresh} disabled={isRefreshing}>
+            {isRefreshing ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
+            Muat ulang
+          </Button>
+        </EmptyContent>
+      </Empty>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {items.map((item) => (
+        <Card key={item.id}>
+          <CardContent className="pt-6">
+            <DetailGrid className="border-t-0 pt-0">
+{{#each (parseFields fields)}}
+              <DetailItem
+                label="{{fieldLabel this}}"
+                value={item.{{this}} ?? '-'}
+                {{#if (isIdField this)}}mono{{/if}}
+              />
+{{/each}}
+            </DetailGrid>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}

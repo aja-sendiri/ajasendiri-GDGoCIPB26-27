@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
-import { contextRoute } from '../modules/context/context.route.js';
+import { approvalsRoute } from '../modules/approvals/approvals.route.js';
 
 export const apiRoutes = new Hono();
 
-apiRoutes.route('/context', contextRoute);
+apiRoutes.route('/approvals', approvalsRoute);

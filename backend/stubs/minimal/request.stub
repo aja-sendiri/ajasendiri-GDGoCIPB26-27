@@ -1,0 +1,19 @@
+import type { Context } from 'hono';
+import { z } from 'zod';
+import { AppException } from '../../exceptions/app-exception.js';
+import type { Get{{ pascal }}QueryDto } from './{{ kebab }}.dto.js';
+
+const get{{ pascal }}QuerySchema = z.object({
+  scope: z.string().trim().max(50, 'Query parameter "scope" must be at most 50 characters').default('default'),
+});
+
+export function parseGet{{ pascal }}Request(c: Context): Get{{ pascal }}QueryDto {
+  const rawScope = c.req.query('scope');
+  const normalizedScope = rawScope === undefined || rawScope.trim() === '' ? undefined : rawScope;
+  const parsed = get{{ pascal }}QuerySchema.safeParse({ scope: normalizedScope });
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0];
+    throw new AppException(400, firstIssue?.message ?? 'Validation failed');
+  }
+  return parsed.data;
+}

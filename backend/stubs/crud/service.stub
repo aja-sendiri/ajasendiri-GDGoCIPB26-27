@@ -1,0 +1,34 @@
+import { AppException } from '../../exceptions/app-exception.js';
+import type {
+  Create{{ pascal }}Dto,
+  List{{ pascal }}QueryDto,
+  Update{{ pascal }}Dto,
+  {{ pascal }}RecordDto,
+} from './{{ kebab }}.dto.js';
+
+export async function list{{ pascal }}(
+  _query: List{{ pascal }}QueryDto,
+): Promise<{{ pascal }}RecordDto[]> {
+  throw new AppException(501, '{{ pascal }} list is not implemented');
+}
+
+export async function find{{ pascal }}ById(_id: string): Promise<{{ pascal }}RecordDto> {
+  throw new AppException(501, '{{ pascal }} detail is not implemented');
+}
+
+export async function create{{ pascal }}(
+  _input: Create{{ pascal }}Dto,
+): Promise<{{ pascal }}RecordDto> {
+  throw new AppException(501, '{{ pascal }} creation is not implemented');
+}
+
+export async function update{{ pascal }}(
+  _id: string,
+  _input: Update{{ pascal }}Dto,
+): Promise<{{ pascal }}RecordDto> {
+  throw new AppException(501, '{{ pascal }} update is not implemented');
+}
+
+export async function delete{{ pascal }}(_id: string): Promise<void> {
+  throw new AppException(501, '{{ pascal }} deletion is not implemented');
+}

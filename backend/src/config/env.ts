@@ -1,6 +1,8 @@
 export interface EnvConfig {
   readonly port: number;
   readonly frontendUrl: string;
+  readonly supabaseUrl: string;
+  readonly supabaseServiceRoleKey: string;
 }
 
 function parsePort(rawPort: string | undefined): number {
@@ -14,4 +16,6 @@ function parsePort(rawPort: string | undefined): number {
 export const env: EnvConfig = {
   port: parsePort(process.env.PORT),
   frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
+  supabaseUrl: process.env.SUPABASE_URL?.trim() ?? '',
+  supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '',
 };

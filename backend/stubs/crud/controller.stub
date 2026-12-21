@@ -1,0 +1,47 @@
+import type { Context } from 'hono';
+import { successResponse } from '../../helpers/response.js';
+import {
+  parseCreate{{ pascal }}Request,
+  parseList{{ pascal }}Request,
+  parseUpdate{{ pascal }}Request,
+  parse{{ pascal }}IdParam,
+} from './{{ kebab }}.request.js';
+import { to{{ pascal }}Collection, to{{ pascal }}Resource } from './{{ kebab }}.resource.js';
+import {
+  create{{ pascal }},
+  delete{{ pascal }},
+  find{{ pascal }}ById,
+  list{{ pascal }},
+  update{{ pascal }},
+} from './{{ kebab }}.service.js';
+
+export async function handleList{{ pascal }}(c: Context): Promise<Response> {
+  const query = parseList{{ pascal }}Request(c);
+  const records = await list{{ pascal }}(query);
+  return successResponse(c, to{{ pascal }}Collection(records));
+}
+
+export async function handleShow{{ pascal }}(c: Context): Promise<Response> {
+  const { id } = parse{{ pascal }}IdParam(c);
+  const record = await find{{ pascal }}ById(id);
+  return successResponse(c, to{{ pascal }}Resource(record));
+}
+
+export async function handleCreate{{ pascal }}(c: Context): Promise<Response> {
+  const input = await parseCreate{{ pascal }}Request(c);
+  const record = await create{{ pascal }}(input);
+  return successResponse(c, to{{ pascal }}Resource(record), '{{ pascal }} created', 201);
+}
+
+export async function handleUpdate{{ pascal }}(c: Context): Promise<Response> {
+  const { id } = parse{{ pascal }}IdParam(c);
+  const input = await parseUpdate{{ pascal }}Request(c);
+  const record = await update{{ pascal }}(id, input);
+  return successResponse(c, to{{ pascal }}Resource(record), '{{ pascal }} updated');
+}
+
+export async function handleDelete{{ pascal }}(c: Context): Promise<Response> {
+  const { id } = parse{{ pascal }}IdParam(c);
+  await delete{{ pascal }}(id);
+  return successResponse(c, null, '{{ pascal }} deleted');
+}

@@ -1,0 +1,11 @@
+import type { Context } from 'hono';
+import { successResponse } from '../../helpers/response.js';
+import { parseGet{{ pascal }}Request } from './{{ kebab }}.request.js';
+import { to{{ pascal }}Resource } from './{{ kebab }}.resource.js';
+import { get{{ pascal }} } from './{{ kebab }}.service.js';
+
+export async function handleGet{{ pascal }}(c: Context): Promise<Response> {
+  const query = parseGet{{ pascal }}Request(c);
+  const result = await get{{ pascal }}(query);
+  return successResponse(c, to{{ pascal }}Resource(result));
+}

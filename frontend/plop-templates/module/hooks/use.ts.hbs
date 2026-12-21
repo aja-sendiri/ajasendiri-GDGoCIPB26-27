@@ -1,0 +1,110 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ApiError } from '@/lib/api-client';
+import { get{{pascalCase name}} } from '../api/get{{pascalCase name}}';
+import type { {{pascalCase name}}Item } from '../types/schema';
+
+export type {{pascalCase name}}ViewStatus = 'loading' | 'empty' | 'error' | 'success';
+
+export interface Use{{pascalCase name}}Result {
+  readonly status: {{pascalCase name}}ViewStatus;
+  readonly items: readonly {{pascalCase name}}Item[];
+  readonly errorMessage: string | null;
+  readonly isRefreshing: boolean;
+  readonly refresh: () => void;
+}
+
+interface {{pascalCase name}}State {
+  readonly status: {{pascalCase name}}ViewStatus;
+  readonly items: readonly {{pascalCase name}}Item[];
+  readonly errorMessage: string | null;
+  readonly isRefreshing: boolean;
+}
+
+const INITIAL_STATE: {{pascalCase name}}State = {
+  status: 'loading',
+  items: [],
+  errorMessage: null,
+  isRefreshing: false,
+};
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
+}
+
+function resolveErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.message.trim() !== '') {
+    return error.message;
+  }
+
+  return 'Gagal memuat data {{label}}. Silakan coba lagi.';
+}
+
+export function use{{pascalCase name}}(): Use{{pascalCase name}}Result {
+  const [state, setState] = useState<{{pascalCase name}}State>(INITIAL_STATE);
+  const [requestCount, setRequestCount] = useState(0);
+
+  const refresh = useCallback(() => {
+    setState((previous) => ({
+      status: previous.status === 'success' ? 'success' : 'loading',
+      items: previous.status === 'success' ? previous.items : [],
+      errorMessage: null,
+      isRefreshing: true,
+    }));
+    setRequestCount((count) => count + 1);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadItems(): Promise<void> {
+      try {
+        const response = await get{{pascalCase name}}(controller.signal);
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        if (response.items.length === 0) {
+          setState({
+            status: 'empty',
+            items: [],
+            errorMessage: null,
+            isRefreshing: false,
+          });
+          return;
+        }
+
+        setState({
+          status: 'success',
+          items: response.items,
+          errorMessage: null,
+          isRefreshing: false,
+        });
+      } catch (error: unknown) {
+        if (controller.signal.aborted || isAbortError(error)) {
+          return;
+        }
+
+        setState({
+          status: 'error',
+          items: [],
+          errorMessage: resolveErrorMessage(error),
+          isRefreshing: false,
+        });
+      }
+    }
+
+    void loadItems();
+
+    return () => {
+      controller.abort();
+    };
+  }, [requestCount]);
+
+  return {
+    status: state.status,
+    items: state.items,
+    errorMessage: state.errorMessage,
+    isRefreshing: state.isRefreshing,
+    refresh,
+  };
+}

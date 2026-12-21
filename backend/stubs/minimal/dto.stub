@@ -1,0 +1,8 @@
+export interface Get{{ pascal }}QueryDto {
+  readonly scope: string;
+}
+
+export interface {{ pascal }}ResultDto {
+  readonly scope: string;
+  readonly timestamp: string;
+}

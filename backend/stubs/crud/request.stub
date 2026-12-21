@@ -1,0 +1,74 @@
+import type { Context } from 'hono';
+import { z } from 'zod';
+import { AppException } from '../../exceptions/app-exception.js';
+import type {
+  Create{{ pascal }}Dto,
+  List{{ pascal }}QueryDto,
+  Update{{ pascal }}Dto,
+  {{ pascal }}IdParamDto,
+} from './{{ kebab }}.dto.js';
+
+const {{ camel }}IdParamSchema = z.object({
+  id: z.string().trim().min(1, 'Parameter "id" is required'),
+});
+
+const list{{ pascal }}QuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+const create{{ pascal }}BodySchema = z.record(z.string(), z.unknown());
+const update{{ pascal }}BodySchema = z.record(z.string(), z.unknown());
+
+function formatValidationMessage(error: z.ZodError): string {
+  const firstIssue = error.issues[0];
+  if (firstIssue === undefined) {
+    return 'Validation failed';
+  }
+  return firstIssue.message;
+}
+
+async function readJsonBody(c: Context): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    throw new AppException(400, 'Request body must be valid JSON');
+  }
+}
+
+export function parse{{ pascal }}IdParam(c: Context): {{ pascal }}IdParamDto {
+  const parsed = {{ camel }}IdParamSchema.safeParse({ id: c.req.param('id') });
+  if (!parsed.success) {
+    throw new AppException(400, formatValidationMessage(parsed.error));
+  }
+  return parsed.data;
+}
+
+export function parseList{{ pascal }}Request(c: Context): List{{ pascal }}QueryDto {
+  const parsed = list{{ pascal }}QuerySchema.safeParse({
+    page: c.req.query('page'),
+    limit: c.req.query('limit'),
+  });
+  if (!parsed.success) {
+    throw new AppException(400, formatValidationMessage(parsed.error));
+  }
+  return parsed.data;
+}
+
+export async function parseCreate{{ pascal }}Request(c: Context): Promise<Create{{ pascal }}Dto> {
+  const rawBody = await readJsonBody(c);
+  const parsed = create{{ pascal }}BodySchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppException(400, formatValidationMessage(parsed.error));
+  }
+  return { payload: parsed.data };
+}
+
+export async function parseUpdate{{ pascal }}Request(c: Context): Promise<Update{{ pascal }}Dto> {
+  const rawBody = await readJsonBody(c);
+  const parsed = update{{ pascal }}BodySchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppException(400, formatValidationMessage(parsed.error));
+  }
+  return { payload: parsed.data };
+}

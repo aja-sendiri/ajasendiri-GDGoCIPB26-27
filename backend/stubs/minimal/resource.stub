@@ -1,0 +1,13 @@
+import type { {{ pascal }}ResultDto } from './{{ kebab }}.dto.js';
+
+export interface {{ pascal }}Resource {
+  readonly scope: string;
+  readonly timestamp: string;
+}
+
+export function to{{ pascal }}Resource(dto: {{ pascal }}ResultDto): {{ pascal }}Resource {
+  return {
+    scope: dto.scope,
+    timestamp: dto.timestamp,
+  };
+}

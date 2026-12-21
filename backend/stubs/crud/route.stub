@@ -1,0 +1,16 @@
+import { Hono } from 'hono';
+import {
+  handleCreate{{ pascal }},
+  handleDelete{{ pascal }},
+  handleList{{ pascal }},
+  handleShow{{ pascal }},
+  handleUpdate{{ pascal }},
+} from './{{ kebab }}.controller.js';
+
+export const {{ camel }}Route = new Hono();
+
+{{ camel }}Route.get('/', handleList{{ pascal }});
+{{ camel }}Route.get('/:id', handleShow{{ pascal }});
+{{ camel }}Route.post('/', handleCreate{{ pascal }});
+{{ camel }}Route.patch('/:id', handleUpdate{{ pascal }});
+{{ camel }}Route.delete('/:id', handleDelete{{ pascal }});

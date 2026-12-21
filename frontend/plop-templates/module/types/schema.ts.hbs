@@ -1,0 +1,18 @@
+import { z } from 'zod';
+
+export const {{camelCase name}}ItemSchema = z.object({
+{{#each (parseFields fields)}}
+  {{this}}: {{#if (isIdField this)}}z.string(){{else}}z.string().nullable(){{/if}},
+{{/each}}
+});
+
+export const {{camelCase name}}ResponseSchema = z.object({
+  items: z.array({{camelCase name}}ItemSchema),
+});
+
+export type {{pascalCase name}}Item = z.infer<typeof {{camelCase name}}ItemSchema>;
+export type {{pascalCase name}}Response = z.infer<typeof {{camelCase name}}ResponseSchema>;
+
+export function is{{pascalCase name}}Response(value: unknown): value is {{pascalCase name}}Response {
+  return {{camelCase name}}ResponseSchema.safeParse(value).success;
+}

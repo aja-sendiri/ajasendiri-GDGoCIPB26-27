@@ -1,0 +1,23 @@
+import { PageHeader } from '@/components/custom/page-header';
+import { {{pascalCase name}}List } from '../components/{{dashCase name}}-list';
+import { use{{pascalCase name}} } from '../hooks/use{{pascalCase name}}';
+
+export function {{pascalCase name}}Page() {
+  const state = use{{pascalCase name}}();
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="{{label}}"
+        description="Kelola data {{label}}."
+      />
+      <{{pascalCase name}}List
+        status={state.status}
+        items={state.items}
+        errorMessage={state.errorMessage}
+        isRefreshing={state.isRefreshing}
+        onRefresh={state.refresh}
+      />
+    </div>
+  );
+}
