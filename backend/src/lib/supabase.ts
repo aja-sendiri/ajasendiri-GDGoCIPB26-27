@@ -25,3 +25,24 @@ export function getSupabaseAdmin(): SupabaseClient {
 
   return cachedAdminClient;
 }
+
+export function createSupabaseUserClient(accessToken: string): SupabaseClient {
+  if (env.supabaseUrl === '' || env.supabaseAnonKey === '') {
+    throw new AppException(
+      500,
+      'Supabase user client configuration missing. Set SUPABASE_URL and SUPABASE_ANON_KEY in backend/.env.',
+    );
+  }
+
+  return createClient(env.supabaseUrl, env.supabaseAnonKey, {
+    global: {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+}
