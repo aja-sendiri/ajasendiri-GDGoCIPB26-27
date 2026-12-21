@@ -1,0 +1,99 @@
+export type ContextSourceType =
+  | 'xlsx'
+  | 'pdf'
+  | 'image'
+  | 'zip'
+  | 'chat_text';
+
+export type ContextAiStatus =
+  | 'pending'
+  | 'processing'
+  | 'completed'
+  | 'failed';
+
+export interface ContextIdParamDto {
+  readonly id: string;
+}
+
+export interface ListContextsQueryDto {
+  readonly workspace_id?: string | undefined;
+  readonly source_type?: ContextSourceType | undefined;
+  readonly ai_status?: ContextAiStatus | undefined;
+}
+
+export interface RegisterContextDto {
+  readonly workspace_id: string | null;
+  readonly file_name: string;
+  readonly source_type: ContextSourceType;
+  readonly storage_path: string | null;
+  readonly mime_type: string | null;
+  readonly file_size: number | null;
+  readonly content_hash: string;
+  readonly raw_text: string | null;
+}
+
+export interface UploadContextDto {
+  readonly workspace_id: string | null;
+  readonly file_name: string;
+  readonly mime_type: string;
+  readonly file_size: number;
+  readonly source_type: ContextSourceType;
+  readonly bytes: Uint8Array;
+}
+
+export interface CreateContextRecordInput {
+  readonly user_id: string;
+  readonly workspace_id: string | null;
+  readonly file_name: string;
+  readonly source_type: ContextSourceType;
+  readonly storage_path: string | null;
+  readonly mime_type: string | null;
+  readonly file_size: number | null;
+  readonly content_hash: string;
+  readonly ai_status: ContextAiStatus;
+  readonly ai_extracted_json: Record<string, unknown> | null;
+  readonly ai_confidence: number | null;
+  readonly error_message: string | null;
+}
+
+export interface ContextFileRowDto {
+  readonly id: string;
+  readonly user_id: string;
+  readonly workspace_id: string | null;
+  readonly file_name: string;
+  readonly source_type: ContextSourceType;
+  readonly storage_path: string | null;
+  readonly mime_type: string | null;
+  readonly file_size: number | string | null;
+  readonly content_hash: string;
+  readonly ai_status: ContextAiStatus;
+  readonly ai_extracted_json: Record<string, unknown> | null;
+  readonly ai_confidence: number | string | null;
+  readonly error_message: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export interface ContextAuditLogInputDto {
+  readonly user_id: string;
+  readonly entity_type: string;
+  readonly entity_id: string;
+  readonly event: string;
+  readonly metadata: Record<string, unknown>;
+}
+
+export interface ContextsRepository {
+  list(query: ListContextsQueryDto, userId: string | null): Promise<ContextFileRowDto[]>;
+  findById(id: string, userId: string | null): Promise<ContextFileRowDto | null>;
+  findDuplicateByHash(
+    contentHash: string,
+    userId: string,
+    workspaceId: string | null,
+  ): Promise<ContextFileRowDto | null>;
+  findDefaultUserId(): Promise<string | null>;
+  create(input: CreateContextRecordInput): Promise<ContextFileRowDto>;
+  deleteById(id: string, userId: string | null): Promise<boolean>;
+  uploadToStorage(path: string, bytes: Uint8Array, mimeType: string): Promise<void>;
+  removeFromStorage(path: string): Promise<void>;
+  recordAuditLog(entry: ContextAuditLogInputDto): Promise<void>;
+}
