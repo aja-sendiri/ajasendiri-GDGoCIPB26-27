@@ -1,4 +1,5 @@
 import { env } from '@/config/env';
+import { supabase } from '@/lib/supabase';
 import type { ApiResponse } from '@/types/api';
 
 export interface ApiRequestOptions {
@@ -85,6 +86,54 @@ function buildRequestUrl(path: string): string {
   return `${env.apiUrl}${normalizedPath}`;
 }
 
+async function executeFetch(requestUrl: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(requestUrl, init);
+  } catch (error: unknown) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+
+    const message = error instanceof Error ? error.message : 'Network request failed';
+    throw new ApiError(message, 0, 'NETWORK_ERROR');
+  }
+}
+
+async function attachSupabaseSessionHeader(headers: Headers): Promise<boolean> {
+  if (supabase === null || headers.has('Authorization')) {
+    return false;
+  }
+
+  const { data } = await supabase.auth.getSession();
+  const accessToken = data.session?.access_token;
+  if (typeof accessToken !== 'string' || accessToken === '') {
+    return false;
+  }
+
+  headers.set('Authorization', `Bearer ${accessToken}`);
+  return true;
+}
+
+async function refreshSupabaseAccessToken(): Promise<string | null> {
+  if (supabase === null) {
+    return null;
+  }
+
+  try {
+    const { data, error } = await supabase.auth.refreshSession();
+    const accessToken = data.session?.access_token;
+    if (error !== null || typeof accessToken !== 'string' || accessToken === '') {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      return null;
+    }
+
+    return accessToken;
+  } catch {
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+    return null;
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   isValidData: (data: unknown) => data is T,
@@ -95,6 +144,8 @@ export async function apiRequest<T>(
   if (!headers.has('Accept')) {
     headers.set('Accept', 'application/json');
   }
+
+  const attachedSupabaseToken = await attachSupabaseSessionHeader(headers);
 
   const init: RequestInit = {
     method: options?.method ?? 'GET',
@@ -113,16 +164,14 @@ export async function apiRequest<T>(
     init.credentials = options.credentials;
   }
 
-  let response: Response;
-  try {
-    response = await fetch(requestUrl, init);
-  } catch (error: unknown) {
-    if (isAbortError(error)) {
-      throw error;
-    }
+  let response = await executeFetch(requestUrl, init);
 
-    const message = error instanceof Error ? error.message : 'Network request failed';
-    throw new ApiError(message, 0, 'NETWORK_ERROR');
+  if (response.status === 401 && attachedSupabaseToken) {
+    const refreshedToken = await refreshSupabaseAccessToken();
+    if (refreshedToken !== null) {
+      headers.set('Authorization', `Bearer ${refreshedToken}`);
+      response = await executeFetch(requestUrl, { ...init, headers });
+    }
   }
 
   let payload: unknown;
