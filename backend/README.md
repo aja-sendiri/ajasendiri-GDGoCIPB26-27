@@ -1,49 +1,42 @@
 # Artha Backend
 
-Hono v5 API server running on Bun with modular 6-file architecture and Supabase Postgres.
-
-See [../CODEBASE.md](../CODEBASE.md) for the full architecture and response envelope contract.
+Hono API server on Bun using the modular 6-file pattern and Supabase Postgres. Check [backend/package.json](package.json) for current dependency versions and scripts, and [../docs/backend.md](../docs/backend.md) for architecture contracts, gotchas, and testing conventions.
 
 ## Setup
 
 ```bash
 cp .env.example .env
 bun install
+bun run migrate:status
 bun run dev
 ```
 
-Server listens on `http://localhost:3000` (configurable via `PORT`).
+Default URL: `http://localhost:3000` (configurable via `PORT`).
 
 ## Environment Variables
 
-| Key | Purpose |
-| :--- | :--- |
-| `PORT` | HTTP port (default `3000`) |
-| `FRONTEND_URL` | Allowed CORS origin (default `http://localhost:5173`) |
-| `SUPABASE_URL` | Supabase project URL |
-| `SUPABASE_ANON_KEY` | Supabase anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key (server-only) |
-| `DATABASE_URL` | Postgres connection URL for the migration CLI |
+Copy values into `backend/.env` (never commit `.env`):
 
-## Scripts & CLI Generators
+| Key | Read By | Notes |
+| :--- | :--- | :--- |
+| `PORT` | `src/config/env.ts` | Optional, default `3000` |
+| `FRONTEND_URL` | `src/config/env.ts` | Allowed CORS origin, default `http://localhost:5173` |
+| `SUPABASE_URL` | `src/config/env.ts` | Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | `src/config/env.ts` | Server-only admin key (bypasses RLS) |
+| `DATABASE_URL` | `src/cli/lib/db.ts` | Session pooler URI (port `5432`), migration CLI only |
+| `SUPABASE_ANON_KEY` | Reserved in `.env.example` | Not read by `src/config/env.ts` on `main` yet |
 
-| Command | Description |
-| :--- | :--- |
-| `bun run dev` | Start dev server with route watcher |
-| `bun run routes:sync` | Sync `src/modules/*` routes into `src/routes/index.ts` |
-| `bun run make:modules <name...> [--minimal] [--no-route] [--force]` | Scaffold 6-file module(s) from `stubs/` |
-| `bun run make:migration <name> [--create=<table>]` | Create timestamped SQL migration with `-- @up` / `-- @down` |
-| `bun run migrate` | Apply pending migrations |
-| `bun run migrate:status` | Show applied/pending/missing migrations |
-| `bun run migrate:rollback [--step=<n>]` | Roll back the latest batch(es) |
-| `bun run migrate:fresh [--force]` | Drop and re-run all migrations in `public` (destructive) |
-| `bun run test` | Run `bun test` suite |
-| `bun run typecheck` | Sync routes and run `tsc --noEmit` |
-| `bun run build` | Sync routes, typecheck, and bundle `dist/index.js` |
+## Common Scripts
 
-## Module Convention
+- Dev server with route watcher: `bun run dev`
+- Scaffold module(s): `bun run make:modules <name...> [--minimal] [--no-route] [--force]`
+- Sync routes: `bun run routes:sync`
+- Migrations: `bun run make:migration <name> [--create=<table>]`, `bun run migrate`, `bun run migrate:status`, `bun run migrate:rollback [--step=<n>]`, `bun run migrate:fresh [--force]`
+- Verification: `bun run test && bun run typecheck && bun run build`
 
-Every module under `src/modules/<name>/` uses 6 files:
-`<name>.route.ts`, `<name>.controller.ts`, `<name>.service.ts`, `<name>.request.ts`, `<name>.dto.ts`, `<name>.resource.ts`.
+## References
 
-Use `.js` extensions on all relative imports (`moduleResolution: "nodenext"`).
+- [../CODEBASE.md](../CODEBASE.md) - Repository overview and doc index
+- [../docs/backend.md](../docs/backend.md) - 6-file module contract, auth/RLS gotchas, testing pattern
+- [../docs/database.md](../docs/database.md) - Migrations, grants (`service_role`), RLS, Storage, Realtime
+- [../docs/research/agent-stack-best-practices.md](../docs/research/agent-stack-best-practices.md) - AI/queue/document-parsing guidance

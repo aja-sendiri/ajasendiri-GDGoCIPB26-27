@@ -1,8 +1,6 @@
 # Artha Frontend
 
-React 19 + Vite 8 + `react-router` v8 + Tailwind CSS v4 + shadcn/ui SPA.
-
-See [../CODEBASE.md](../CODEBASE.md) for the full architecture, naming, and styling contract.
+React + Vite SPA styled with Tailwind CSS v4 and shadcn/ui. Check [frontend/package.json](package.json) for current dependency versions and scripts, and [../docs/frontend.md](../docs/frontend.md) for architecture contracts, performance rules, and gotchas.
 
 ## Setup
 
@@ -12,30 +10,34 @@ bun install
 bun run dev
 ```
 
-App runs on `http://localhost:5173`.
+Default URL: `http://localhost:5173`.
 
 ## Environment Variables
 
-| Key | Purpose |
-| :--- | :--- |
-| `VITE_API_URL` | Backend base URL (default `http://localhost:3000`) |
-| `VITE_SUPABASE_URL` | Supabase project URL |
-| `VITE_SUPABASE_ANON_KEY` | Supabase public anon key |
+Copy values into `frontend/.env` (never commit `.env`):
 
-## Scripts
+| Key | Read By | Notes |
+| :--- | :--- | :--- |
+| `VITE_API_URL` | `src/config/env.ts` | Backend base URL, falls back to `http://localhost:3000` |
+| `VITE_SUPABASE_URL` | Reserved in `.env.example` | Not read by `src/config/env.ts` on `main` yet |
+| `VITE_SUPABASE_ANON_KEY` | Reserved in `.env.example` | Not read by `src/config/env.ts` on `main` yet |
 
-| Command | Description |
-| :--- | :--- |
-| `bun run dev` | Start Vite dev server with automatic feature route sync |
-| `bun run make:module` | Interactive Plop generator for a new `src/features/<name>/` module, route, and sidebar item |
-| `bun run features:sync` | Sync `src/features/*` routes into `src/routes/index.tsx` |
-| `bun run lint` | Sync features and run ESLint |
-| `bun run build` | Sync features, run `tsc -b`, and build `dist/` |
-| `bun run preview` | Preview the production build locally |
+## Common Scripts
 
-## Conventions
+- Dev server: `bun run dev`
+- Scaffold feature + route + sidebar entry: `bun run make:module`
+- Prune deleted features from routes/sidebar: `bun run features:sync` *(prune-only: does not register new folders automatically)*
+- Verification: `bun run lint && bun run build`
+- Preview production bundle: `bun run preview`
 
-- Put domain modules under `src/features/<name>/` (`api/`, `components/`, `hooks/`, `pages/`, `types/`, `index.ts`).
-- Always call the backend through `apiRequest<T>()` in `src/lib/api-client.ts` with runtime validation.
-- Use `@/` imports and semantic CSS tokens from `src/global.css` (emerald primary, light and dark modes).
-- Keep `cursor-pointer` on enabled interactive controls and `cursor-not-allowed` on disabled controls.
+## Key Notes
+
+- Use `@/` imports across `frontend/src/` and semantic tokens from `src/global.css`.
+- Route backend calls through `apiRequest<T>()` in `src/lib/api-client.ts` with runtime validation.
+- Write user-facing UI copy in Bahasa Indonesia with foreign technical terms in *italic* (see [../AGENTS.md](../AGENTS.md)).
+
+## References
+
+- [../CODEBASE.md](../CODEBASE.md) - Repository overview and doc index
+- [../docs/frontend.md](../docs/frontend.md) - Feature layout, `sync-features.js` gotchas, React perf rules
+- [../docs/quality.md](../docs/quality.md) - Accessibility, UX, and pre-launch checklist
