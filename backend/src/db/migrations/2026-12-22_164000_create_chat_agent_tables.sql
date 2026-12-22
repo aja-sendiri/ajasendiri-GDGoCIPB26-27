@@ -154,7 +154,16 @@ create policy "chat_messages_select_own" on public.chat_messages
 drop policy if exists "chat_messages_insert_own" on public.chat_messages;
 create policy "chat_messages_insert_own" on public.chat_messages
   for insert to authenticated
-  with check ((select auth.uid()) = user_id);
+  with check (
+    (select auth.uid()) = user_id
+    and role = 'user'
+    and exists (
+      select 1
+      from public.conversations c
+      where c.id = conversation_id
+        and c.user_id = (select auth.uid())
+    )
+  );
 
 drop policy if exists "agent_runs_select_own" on public.agent_runs;
 create policy "agent_runs_select_own" on public.agent_runs

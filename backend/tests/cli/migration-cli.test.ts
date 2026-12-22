@@ -84,6 +84,8 @@ describe('migration-files', () => {
     expect(chatMigration?.upSql).toContain('public.agent_run_events');
     expect(chatMigration?.upSql).toContain('unique (run_id, seq)');
     expect(chatMigration?.upSql).toContain('to service_role');
+    expect(chatMigration?.upSql).toContain("and role = 'user'");
+    expect(chatMigration?.upSql).toContain('from public.conversations c');
     expect(chatMigration?.downSql).toContain('drop table if exists public.conversations');
 
     const queueMigration = realFiles.find((file) =>
