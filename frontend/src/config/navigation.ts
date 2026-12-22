@@ -1,8 +1,10 @@
 import {
   BarChart3Icon,
+  BellIcon,
   CheckSquareIcon,
   FileTextIcon,
   FolderIcon,
+  LayoutDashboardIcon,
   MessageSquareIcon,
   PackageIcon,
   ReceiptIcon,
@@ -12,6 +14,8 @@ import {
 } from 'lucide-react';
 
 export type SidebarIconName =
+  | 'layout-dashboard'
+  | 'bell'
   | 'check-square'
   | 'package'
   | 'users'
@@ -34,6 +38,8 @@ export interface SidebarNavItem {
 }
 
 export const SIDEBAR_ICON_MAP: Record<SidebarIconName, LucideIcon> = {
+  'layout-dashboard': LayoutDashboardIcon,
+  bell: BellIcon,
   'check-square': CheckSquareIcon,
   package: PackageIcon,
   users: UsersIcon,
@@ -47,12 +53,47 @@ export const SIDEBAR_ICON_MAP: Record<SidebarIconName, LucideIcon> = {
 
 export const SIDEBAR_NAV_ITEMS: readonly SidebarNavItem[] = [
   {
+    id: 'dashboard',
+    label: 'Dashboard',
+    path: '/',
+    icon: 'layout-dashboard',
+    order: 1,
+  },
+  {
+    id: 'chat',
+    label: 'Chat AI',
+    path: '/chat',
+    icon: 'message-square',
+    order: 2,
+  },
+  {
     id: 'approvals',
     label: 'Approval',
     path: '/approvals',
     icon: 'check-square',
-    order: 1,
+    order: 3,
     badgeKey: 'pendingApprovals',
+  },
+  {
+    id: 'files',
+    label: 'Files',
+    path: '/files',
+    icon: 'folder',
+    order: 4,
+  },
+  {
+    id: 'notifications',
+    label: 'Notifikasi',
+    path: '/notifications',
+    icon: 'bell',
+    order: 5,
+  },
+  {
+    id: 'settings',
+    label: 'Pengaturan',
+    path: '/settings',
+    icon: 'settings',
+    order: 6,
   },
 ];
 
@@ -65,13 +106,18 @@ export function getOrderedSidebarItems(): readonly SidebarNavItem[] {
   });
 }
 
+export function isNavItemActive(pathname: string, itemPath: string): boolean {
+  if (itemPath === '/') {
+    return pathname === '/';
+  }
+  return pathname === itemPath || pathname.startsWith(`${itemPath}/`);
+}
+
 export function getDefaultRoutePath(): string {
   const firstItem = getOrderedSidebarItems()[0];
-  return firstItem?.path ?? '/approvals';
+  return firstItem?.path ?? '/';
 }
 
 export function findNavItemByPath(pathname: string): SidebarNavItem | undefined {
-  return getOrderedSidebarItems().find(
-    (item) => pathname === item.path || pathname.startsWith(`${item.path}/`),
-  );
+  return getOrderedSidebarItems().find((item) => isNavItemActive(pathname, item.path));
 }

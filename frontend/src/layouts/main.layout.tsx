@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { MoonIcon, SunIcon } from 'lucide-react';
+import { LogOutIcon, MoonIcon, SunIcon } from 'lucide-react';
 import { AppSidebar } from '@/components/custom/app-sidebar';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -12,6 +12,7 @@ interface MainLayoutProps {
   readonly pendingApprovalCount: number;
   readonly theme: ThemeMode;
   readonly onToggleTheme: () => void;
+  readonly onSignOut?: () => void;
 }
 
 export function MainLayout({
@@ -20,6 +21,7 @@ export function MainLayout({
   pendingApprovalCount,
   theme,
   onToggleTheme,
+  onSignOut,
 }: MainLayoutProps) {
   const isDark = theme === 'dark';
 
@@ -33,20 +35,34 @@ export function MainLayout({
             <Separator orientation="vertical" className="h-4" />
             <span className="truncate text-sm font-medium text-muted-foreground">{pageTitle}</span>
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onToggleTheme}
-            aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-            aria-pressed={isDark}
-            className="size-10 sm:size-8"
-          >
-            {isDark ? <SunIcon /> : <MoonIcon />}
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onToggleTheme}
+              aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+              aria-pressed={isDark}
+              className="size-10 sm:size-8"
+            >
+              {isDark ? <SunIcon /> : <MoonIcon />}
+            </Button>
+            {onSignOut !== undefined ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onSignOut}
+                aria-label="Keluar"
+                className="size-10 sm:size-8"
+              >
+                <LogOutIcon />
+              </Button>
+            ) : null}
+          </div>
         </header>
-        <main className="flex flex-1 flex-col gap-6 p-4 md:p-6">
-          <div className="flex w-full max-w-5xl flex-col gap-6">{children}</div>
+        <main className="flex flex-1 flex-col gap-6 p-4 md:p-6 lg:p-8">
+          <div className="flex w-full min-w-0 flex-col gap-6">{children}</div>
         </main>
       </SidebarInset>
     </SidebarProvider>

@@ -1,75 +1,43 @@
-# React + TypeScript + Vite
+# Artha Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React + Vite SPA styled with Tailwind CSS v4 and shadcn/ui. Check [frontend/package.json](package.json) for current dependency versions and scripts, and [../docs/frontend.md](../docs/frontend.md) for architecture contracts, performance rules, and gotchas.
 
-Currently, two official plugins are available:
+## Setup
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+cp .env.example .env
+bun install
+bun run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+Default URL: `http://localhost:5173`.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Environment Variables
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+Copy values into `frontend/.env` (never commit `.env`):
 
-```
+| Key | Read By | Notes |
+| :--- | :--- | :--- |
+| `VITE_API_URL` | `src/config/env.ts` | Backend base URL, falls back to `http://localhost:3000` |
+| `VITE_SUPABASE_URL` | Reserved in `.env.example` | Not read by `src/config/env.ts` on `main` yet |
+| `VITE_SUPABASE_ANON_KEY` | Reserved in `.env.example` | Not read by `src/config/env.ts` on `main` yet |
+
+## Common Scripts
+
+- Dev server: `bun run dev`
+- Scaffold feature + route + sidebar entry: `bun run make:module`
+- Prune deleted features from routes/sidebar: `bun run features:sync` *(prune-only: does not register new folders automatically)*
+- Verification: `bun run lint && bun run build`
+- Preview production bundle: `bun run preview`
+
+## Key Notes
+
+- Use `@/` imports across `frontend/src/` and semantic tokens from `src/global.css`.
+- Route backend calls through `apiRequest<T>()` in `src/lib/api-client.ts` with runtime validation.
+- Write user-facing UI copy in Bahasa Indonesia with foreign technical terms in *italic* (see [../AGENTS.md](../AGENTS.md)).
+
+## References
+
+- [../CODEBASE.md](../CODEBASE.md) - Repository overview and doc index
+- [../docs/frontend.md](../docs/frontend.md) - Feature layout, `sync-features.js` gotchas, React perf rules
+- [../docs/quality.md](../docs/quality.md) - Accessibility, UX, and pre-launch checklist

@@ -1,0 +1,77 @@
+# Frontend Architecture & Contracts
+
+Guide for `frontend/` (React + Vite SPA, Tailwind CSS v4, shadcn/ui). Check [frontend/package.json](../frontend/package.json) for current dependency versions and scripts.
+
+## Feature-Sliced Layout
+
+Generate new features with `cd frontend && bun run make:module` (Plop generator in [frontend/plopfile.js](../frontend/plopfile.js)).
+
+```text
+frontend/src/features/<name>/
+├── api/            # Calls apiRequest<T>() with runtime validation
+├── components/     # Feature-scoped UI components (kebab-case.tsx)
+├── hooks/          # Stateful feature hooks (use<Name>.ts)
+├── pages/          # Route-level composition (<name>.page.tsx)
+├── types/          # Domain DTOs and runtime type guards (schema.ts)
+└── index.ts        # Public barrel export for cross-feature consumption
+```
+
+### Imports, Modularity & TypeScript
+
+- **Use `@/` imports across the frontend**, including inside a feature folder, so refactors move cleanly. (Known drift on `main`: `frontend/src/features/approvals/` still uses relative `../` imports in several files; normalize them in a separate refactor task, not bundled with unrelated changes.)
+- Keep components, hooks, and API helpers focused on one responsibility. Split growing views or hooks into cohesive sub-modules rather than large all-in-one files.
+- `frontend/tsconfig.app.json` enforces `strict`, `verbatimModuleSyntax`, `noUnusedLocals`, `noUnusedParameters`, `erasableSyntaxOnly`, and `noFallthroughCasesInSwitch`.
+- Keep `.tsx` files focused on React components so `eslint-plugin-react-refresh` stays clean; place hooks, contexts, and type guards in adjacent `.ts` files.
+- Never assume TanStack Query is installed; `main` uses plain React hooks plus `apiRequest<T>()`.
+
+## Feature Sync Gotchas
+
+[frontend/plop-helpers/sync-features.js](../frontend/plop-helpers/sync-features.js) runs on `bun run features:sync`, `lint`, `build`, and via the Vite watcher:
+
+- **Prune-only behavior:** `features:sync` only **removes** route imports, `FEATURE_ROUTES` entries, and sidebar items whose feature directory no longer exists under `src/features/`. It does **not** add new features automatically; adding a feature uses Plop actions or manual edits to [frontend/src/routes/index.tsx](../frontend/src/routes/index.tsx) and [frontend/src/config/navigation.ts](../frontend/src/config/navigation.ts).
+- **Sidebar ID coupling:** `pruneDeletedSidebarItems()` matches each `SIDEBAR_NAV_ITEMS` entry's `id` against `src/features/<id>/`. A sidebar item whose `id` does not match an existing folder name under `src/features/` will be silently deleted on the next sync.
+
+## API Client Contract
+
+Route all backend calls through `apiRequest<T>(path, isValidData, options)` in [frontend/src/lib/api-client.ts](../frontend/src/lib/api-client.ts) instead of calling `fetch()` directly in components:
+
+- Validates JSON responses against `{ success, message, data }` with prototype-pollution guards (`isPlainObject`, `isApiEnvelope`).
+- Validates `payload.data` via the caller-supplied `isValidData` runtime guard before returning typed `T`.
+- Throws `ApiError` (`status`, `code`, `message`) for HTTP failures or malformed payloads.
+
+## Environment Variables
+
+| Key | Read By | Purpose |
+| :--- | :--- | :--- |
+| `VITE_API_URL` | `src/config/env.ts` | Backend base URL (falls back to `http://localhost:3000` if empty or invalid non-HTTP(S) URL) |
+| `VITE_SUPABASE_URL` | Reserved in `.env.example` | Not read by `src/config/env.ts` on `main` yet |
+| `VITE_SUPABASE_ANON_KEY` | Reserved in `.env.example` | Not read by `src/config/env.ts` on `main` yet |
+
+## Theme, Accessibility & UI Copy
+
+- Use semantic Tailwind CSS v4 tokens from [frontend/src/global.css](../frontend/src/global.css) (`oklch` variables for `:root` light and `.dark` dark modes, emerald primary) instead of hardcoded hex/rgb values.
+- Prefer shadcn/ui primitives under `src/components/ui/` and shared wrappers under `src/components/custom/`.
+- Keep `cursor-pointer` on enabled interactive elements (`button`, `a[href]`, `select`, checkboxes/radios, `[role="button"]`) and `cursor-not-allowed` on disabled controls (Tailwind CSS v4 defaults buttons to `cursor: default`).
+- Preserve visible `focus-visible` outlines, keyboard navigation, WCAG AA contrast, 44px minimum mobile touch targets, and explicit ARIA/label wiring (`<label htmlFor>`, `aria-label`, `aria-pressed`, `role="status"`, `role="alert"`).
+- Write user-facing UI copy and user-facing error messages in **Bahasa Indonesia** with foreign technical terms in *italic* (per Tech League 2026 guidebook p. 13 and [AGENTS.md](../AGENTS.md)), without em dashes (`—`). (Known drift on `main` / incoming branches: [navigation.ts](../frontend/src/config/navigation.ts) uses `'Approval'`, `plopfile.js` prompts are Indonesian, and `feat/auth` uses English UI/email copy that should be aligned during integration.)
+
+## React 19 + Vite Performance Rules
+
+Apply these SPA-relevant rules when writing or reviewing React code (ordered by impact):
+
+1. **Eliminate request waterfalls:** Check cheap synchronous guards before `await`. Run independent fetches concurrently with `Promise.all()`. Defer `await` into the branch that needs it.
+2. **Control bundle size:** Avoid importing large icon/utility barrels blindly and lazy-load heavy routes or rare panels with `React.lazy()` + `Suspense`. Keep dynamic import paths statically analyzable. Defer non-critical analytics or heavy third-party widgets.
+3. **Client data & storage discipline:** Deduplicate global event listeners, use `{ passive: true }` on scroll/touch listeners, cancel in-flight fetches with `AbortSignal`, and version/minimize any `localStorage` payload with runtime validation on read.
+4. **Minimize unnecessary re-renders:**
+   - Derive computed values during render rather than synchronizing them in `useEffect`.
+   - Put user-driven logic in event handlers, not effects.
+   - Use primitive effect dependencies, functional `setState` updates for stable callbacks, and lazy `useState(() => ...)` initializers for expensive defaults.
+   - Hoist default non-primitive props and static JSX outside components. Never define components inside components.
+   - Subscribe only to the slice/boolean a component needs; use `startTransition` or `useDeferredValue` for non-urgent updates and refs for transient high-frequency values.
+   - Avoid wrapping trivial primitives in `useMemo`/`memo`; split hooks when their dependencies change independently.
+5. **Rendering hygiene:** Use explicit ternary expressions (`cond ? <A /> : null`) instead of `&&` when the left side can be `0`/`NaN`. Animate wrapper `div`s rather than raw SVGs, consider `content-visibility` for long lists, and trim unnecessary SVG coordinate precision.
+6. **Hot-path JS hygiene:** Prefer `Map`/`Set` for repeated lookups, exit early, hoist `RegExp` literals out of loops, combine chained `filter`/`map` passes, check array length before heavy comparisons, and use immutable sorting (`toSorted()`).
+
+## Testing Gap
+
+`frontend/package.json` currently has no automated test runner script. Verify frontend changes with `cd frontend && bun run lint && bun run build`, plus targeted browser checks when changing UI flows, light/dark modes, or responsive layouts.

@@ -1,0 +1,59 @@
+# Database & Migrations
+
+Guide for Supabase Postgres schema, migrations, Storage, and Realtime. The SQL files under `backend/src/db/migrations/` are the authoritative schema definition.
+
+## Migration Workflow
+
+Run from `backend/`:
+
+- Create: `bun run make:migration <name> [--create=<table>]`
+- Apply pending: `bun run migrate`
+- Inspect status: `bun run migrate:status`
+- Roll back latest batch(es): `bun run migrate:rollback [--step=<n>]`
+- Destructive reset (`public` schema): `bun run migrate:fresh [--force]`
+
+### Format & Rules
+
+Every timestamped migration uses explicit markers:
+
+```sql
+-- @up
+-- forward SQL
+
+-- @down
+-- rollback SQL
+```
+
+- Never edit an already-applied migration; create a new timestamped migration for schema changes.
+- Keep migrations idempotent where practical (`if not exists`, `drop ... if exists`) and always write the matching `-- @down` rollback section.
+- Use `snake_case` for SQL identifiers and plural names for tables.
+
+## Connection Gotcha (CLI)
+
+[backend/src/cli/lib/db.ts](../backend/src/cli/lib/db.ts) connects with Bun `SQL` using `DATABASE_URL` (`prepare: false`, `max: 1`) and acquires a Postgres advisory lock (`748291645`) during migration runs. Use the **Supabase Session pooler URI (port `5432`)** in `backend/.env` rather than a transaction pooler or browser-facing URL.
+
+## Core Schema (`0001_initial_schema.sql`)
+
+[0001_initial_schema.sql](../backend/src/db/migrations/0001_initial_schema.sql) defines 9 core tables:
+
+- `public.profiles`
+- `public.contacts`
+- `public.products`
+- `public.documents`
+- `public.action_drafts` (unique constraint `uq_action_drafts_user_idempotency` on `(user_id, idempotency_key)`)
+- `public.transactions`
+- `public.stock_movements`
+- `public.notifications`
+- `public.audit_logs`
+
+Additional resources created in `0001_initial_schema.sql`:
+
+- Private Storage bucket: `receipts` (`public = false`), scoped by first folder segment matching `auth.uid()`.
+- Realtime publication (`supabase_realtime`): `public.notifications` and `public.action_drafts`.
+
+## Grants, RLS & Security Definer Rules
+
+- **Grant `service_role` on every new table:** Because the backend API uses `SUPABASE_SERVICE_ROLE_KEY`, add `grant select, insert, update, delete on public.<table> to service_role;` (plus matching `revoke` in `-- @down`), following [2026-12-21_094901_grant_service_role_access.sql](../backend/src/db/migrations/2026-12-21_094901_grant_service_role_access.sql). Without it, backend queries fail with permission errors even when `authenticated` policies exist.
+- **Keep RLS enabled on user-owned tables:** Grant minimum required privileges to `authenticated`, enable RLS, and compare ownership with `(select auth.uid()) = user_id` (matching `0001_initial_schema.sql`).
+- **Remember service role bypasses RLS:** RLS protects direct client/authenticated access only. Backend services must still scope every query by `user_id` explicitly (see [docs/backend.md](backend.md)).
+- **Harden `security definer` functions:** Pin `set search_path = ''`, schema-qualify all references, and explicitly `revoke execute on function ... from public, anon, authenticated;` unless client execution is intentional (matching `set_updated_at()` and `handle_new_user()` in `0001_initial_schema.sql`).
