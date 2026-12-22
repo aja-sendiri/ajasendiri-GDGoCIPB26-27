@@ -28,12 +28,27 @@ export interface AppSidebarProps {
   readonly pendingApprovalCount: number;
 }
 
+const EMPTY_FAILED_AVATAR_URLS: readonly string[] = [];
+
+interface FailedAvatarState {
+  readonly key: string;
+  readonly urls: readonly string[];
+}
+
 export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
   const { pathname } = useLocation();
   const { user } = useAuth();
-  const [failedAvatarUrls, setFailedAvatarUrls] = useState<readonly string[]>([]);
   const navItems = getOrderedSidebarItems();
   const profile = resolveSidebarUserProfile(user);
+  const profileIdentityKey = `${user?.id ?? 'anon'}::${profile.avatarUrls.join('|')}`;
+  const [failedAvatarState, setFailedAvatarState] = useState<FailedAvatarState>({
+    key: profileIdentityKey,
+    urls: EMPTY_FAILED_AVATAR_URLS,
+  });
+  const failedAvatarUrls =
+    failedAvatarState.key === profileIdentityKey
+      ? failedAvatarState.urls
+      : EMPTY_FAILED_AVATAR_URLS;
   const activeAvatarUrl =
     profile.avatarUrls.find((url) => !failedAvatarUrls.includes(url)) ?? null;
 
@@ -121,11 +136,15 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
                     alt=""
                     referrerPolicy="no-referrer"
                     onError={() =>
-                      setFailedAvatarUrls((previous) =>
-                        previous.includes(activeAvatarUrl)
+                      setFailedAvatarState((previous) => {
+                        const baseUrls =
+                          previous.key === profileIdentityKey
+                            ? previous.urls
+                            : EMPTY_FAILED_AVATAR_URLS;
+                        return baseUrls.includes(activeAvatarUrl)
                           ? previous
-                          : [...previous, activeAvatarUrl],
-                      )
+                          : { key: profileIdentityKey, urls: [...baseUrls, activeAvatarUrl] };
+                      })
                     }
                     className="size-8 shrink-0 rounded-lg object-cover ring-1 ring-sidebar-border"
                   />
