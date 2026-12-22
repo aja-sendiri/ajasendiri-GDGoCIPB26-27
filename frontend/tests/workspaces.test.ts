@@ -1,0 +1,150 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import {
+  WORKSPACE_HEADER_NAME,
+  apiRequest,
+  setActiveWorkspaceIdProvider,
+  shouldSkipWorkspaceHeader,
+} from '../src/lib/api-client';
+import {
+  canDeleteWorkspace,
+  clearStoredWorkspaceId,
+  getWorkspaceStorageKey,
+  isWorkspace,
+  isWorkspacesListResponse,
+  readStoredWorkspaceId,
+  resolveActiveWorkspaceId,
+  validateWorkspaceName,
+  writeStoredWorkspaceId,
+  type StorageLike,
+  type Workspace,
+} from '../src/features/workspaces/workspaces.types';
+
+const USER_A = '11111111-1111-4111-8111-111111111111';
+const USER_B = '22222222-2222-4222-8222-222222222222';
+const WS_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const WS_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const WS_STALE = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+function createMemoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: (key) => {
+      map.delete(key);
+    },
+  };
+}
+
+function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
+  return {
+    id: WS_1,
+    name: 'Kopi Senja - Malang',
+    slug: 'kopi-senja-malang',
+    is_default: true,
+    created_at: '2026-12-22T07:00:00.000Z',
+    updated_at: '2026-12-22T07:00:00.000Z',
+    ...overrides,
+  };
+}
+
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  setActiveWorkspaceIdProvider(null);
+  globalThis.fetch = originalFetch;
+});
+
+describe('workspaces types and storage helpers', () => {
+  test('scopes localStorage key per user and ignores corrupt values', () => {
+    const storage = createMemoryStorage();
+    expect(getWorkspaceStorageKey(USER_A)).not.toBe(getWorkspaceStorageKey(USER_B));
+
+    writeStoredWorkspaceId(USER_A, WS_1, storage);
+    writeStoredWorkspaceId(USER_B, WS_2, storage);
+    expect(readStoredWorkspaceId(USER_A, storage)).toBe(WS_1);
+    expect(readStoredWorkspaceId(USER_B, storage)).toBe(WS_2);
+
+    storage.setItem(getWorkspaceStorageKey(USER_A), 'corrupt-value');
+    expect(readStoredWorkspaceId(USER_A, storage)).toBeNull();
+
+    clearStoredWorkspaceId(USER_B, storage);
+    expect(readStoredWorkspaceId(USER_B, storage)).toBeNull();
+  });
+
+  test('resolves active workspace from valid stored ID, else default, else first', () => {
+    const wsNonDefault = makeWorkspace({ id: WS_1, is_default: false });
+    const wsDefault = makeWorkspace({ id: WS_2, is_default: true });
+
+    expect(resolveActiveWorkspaceId([wsNonDefault, wsDefault], WS_1)).toBe(WS_1);
+    expect(resolveActiveWorkspaceId([wsNonDefault, wsDefault], WS_STALE)).toBe(WS_2);
+    expect(resolveActiveWorkspaceId([wsNonDefault], null)).toBe(WS_1);
+    expect(resolveActiveWorkspaceId([], WS_1)).toBeNull();
+  });
+
+  test('validates workspace names and delete eligibility rules', () => {
+    expect(validateWorkspaceName('  Cabang Jakarta  ')).toEqual({
+      ok: true,
+      name: 'Cabang Jakarta',
+    });
+    expect(validateWorkspaceName('   ').ok).toBe(false);
+    expect(validateWorkspaceName('a'.repeat(81)).ok).toBe(false);
+
+    const single = makeWorkspace({ id: WS_1, is_default: true });
+    expect(canDeleteWorkspace([single], single).allowed).toBe(false);
+
+    const branch = makeWorkspace({ id: WS_2, name: 'Cabang 2', is_default: false });
+    expect(canDeleteWorkspace([single, branch], single).allowed).toBe(false);
+    expect(canDeleteWorkspace([single, branch], branch)).toEqual({
+      allowed: true,
+      reason: null,
+    });
+  });
+
+  test('validates workspace API envelopes at runtime', () => {
+    const valid = makeWorkspace();
+    expect(isWorkspace(valid)).toBe(true);
+    expect(isWorkspacesListResponse({ items: [valid] })).toBe(true);
+    expect(isWorkspace({ id: 'missing-fields' })).toBe(false);
+    expect(isWorkspacesListResponse({ items: [{ bad: true }] })).toBe(false);
+  });
+});
+
+describe('api-client X-Workspace-Id header injection', () => {
+  test('skips header for auth, workspaces, and health routes', () => {
+    expect(shouldSkipWorkspaceHeader('/api/auth/me')).toBe(true);
+    expect(shouldSkipWorkspaceHeader('/api/workspaces')).toBe(true);
+    expect(shouldSkipWorkspaceHeader('/api/workspaces/123')).toBe(true);
+    expect(shouldSkipWorkspaceHeader('/api/health')).toBe(true);
+    expect(shouldSkipWorkspaceHeader('/api/approvals')).toBe(false);
+    expect(shouldSkipWorkspaceHeader('/api/chat/conversations')).toBe(false);
+    expect(shouldSkipWorkspaceHeader('/api/contexts?source_type=pdf')).toBe(false);
+  });
+
+  test('attaches active X-Workspace-Id on scoped endpoints and omits on auth/workspaces', async () => {
+    const capturedHeaders: Array<{ url: string; header: string | null }> = [];
+    setActiveWorkspaceIdProvider(() => WS_1);
+
+    globalThis.fetch = async (input, init) => {
+      const headers = new Headers(init?.headers);
+      capturedHeaders.push({
+        url: String(input),
+        header: headers.get(WORKSPACE_HEADER_NAME),
+      });
+      return new Response(
+        JSON.stringify({ success: true, message: 'OK', data: { items: [] } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    await apiRequest('/api/approvals', isWorkspacesListResponse);
+    await apiRequest('/api/workspaces', isWorkspacesListResponse);
+    await apiRequest('/api/approvals', isWorkspacesListResponse, { workspaceId: WS_2 });
+
+    expect(capturedHeaders[0]?.header).toBe(WS_1);
+    expect(capturedHeaders[1]?.header).toBeNull();
+    expect(capturedHeaders[2]?.header).toBe(WS_2);
+  });
+});
