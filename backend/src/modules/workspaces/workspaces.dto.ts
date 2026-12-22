@@ -1,0 +1,57 @@
+export interface WorkspaceRowDto {
+  readonly id: string;
+  readonly owner_id: string;
+  readonly name: string;
+  readonly slug: string | null;
+  readonly is_default: boolean;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export interface WorkspaceResource {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string | null;
+  readonly is_default: boolean;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export interface WorkspacesListResource {
+  readonly items: readonly WorkspaceResource[];
+}
+
+export interface WorkspaceIdParamDto {
+  readonly id: string;
+}
+
+export interface CreateWorkspaceDto {
+  readonly name: string;
+  readonly slug: string | null;
+}
+
+export interface UpdateWorkspaceDto {
+  readonly name?: string | undefined;
+  readonly slug?: string | null | undefined;
+  readonly is_default?: boolean | undefined;
+}
+
+export type DeleteWorkspaceOutcome =
+  | 'deleted'
+  | 'not_found'
+  | 'is_default'
+  | 'last_workspace';
+
+export interface WorkspacesRepository {
+  listByOwner(ownerId: string): Promise<WorkspaceRowDto[]>;
+  findById(workspaceId: string): Promise<WorkspaceRowDto | null>;
+  findByIdForOwner(workspaceId: string, ownerId: string): Promise<WorkspaceRowDto | null>;
+  ensureDefaultForOwner(ownerId: string, defaultName: string): Promise<WorkspaceRowDto>;
+  create(ownerId: string, input: CreateWorkspaceDto): Promise<WorkspaceRowDto>;
+  updateAtomic(
+    workspaceId: string,
+    ownerId: string,
+    input: UpdateWorkspaceDto,
+  ): Promise<WorkspaceRowDto | null>;
+  deleteAtomic(workspaceId: string, ownerId: string): Promise<DeleteWorkspaceOutcome>;
+}
