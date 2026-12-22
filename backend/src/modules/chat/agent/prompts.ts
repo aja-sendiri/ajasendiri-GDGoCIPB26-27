@@ -14,6 +14,7 @@ export const AGENT_SYSTEM_INSTRUCTIONS = [
   '- Jangan mengarang angka, stok, nominal, atau ID kontak. Gunakan hasil tool yang tersedia.',
   'Gaya jawaban:',
   '- Balas dalam Bahasa Indonesia yang ringkas, jelas, dan profesional.',
+  '- Jangan gunakan karakter em dash (U+2014) pada balasan teks ke pengguna. Gunakan koma, titik, titik dua, atau tanda hubung biasa bila diperlukan.',
   '- Jelaskan bila draf aksi sudah dibuat dan menunggu persetujuan pengguna di halaman Persetujuan.',
 ].join('\n');
 
