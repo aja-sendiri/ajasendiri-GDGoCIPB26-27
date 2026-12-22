@@ -333,4 +333,134 @@ describe('worker runner', () => {
     expect(logs.some((entry) => entry.event === 'job_completed')).toBe(false);
     expect(logs.some((entry) => entry.event === 'lease_renew_failed')).toBe(true);
   });
+
+  test('stop waits for in-flight claimNextJob and drains claimed job before returning', async () => {
+    const job = makeJob({ id: 'job-in-flight-claim' });
+    let claimStartedResolve!: () => void;
+    const claimStarted = new Promise<void>((resolve) => {
+      claimStartedResolve = resolve;
+    });
+    let releaseClaim!: () => void;
+    const claimGate = new Promise<void>((resolve) => {
+      releaseClaim = resolve;
+    });
+    let claimedOnce = false;
+    let handlerCompleted = false;
+    const logs: WorkerLogEntry[] = [];
+
+    const queue: JobQueue = {
+      async enqueueAgentRun(payload) {
+        return makeJob({ payload: { ...payload } });
+      },
+      async enqueueApprovedAction(payload) {
+        return makeJob({ job_type: 'execute_approved_action', payload: { ...payload } });
+      },
+      async claimNextJob() {
+        if (claimedOnce) {
+          return null;
+        }
+        claimedOnce = true;
+        claimStartedResolve();
+        await claimGate;
+        return job;
+      },
+      async completeJob() {
+        return true;
+      },
+      async failJob() {
+        return null;
+      },
+      async reclaimExpiredLeases() {
+        return 0;
+      },
+      async renewLease() {
+        return true;
+      },
+    };
+
+    const runner = createWorkerRunner({
+      queue,
+      handlers: {
+        async agent_run() {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          handlerCompleted = true;
+        },
+        async execute_approved_action() {
+          return;
+        },
+      },
+      workerId: 'worker-test',
+      pollIntervalMs: 50,
+      leaseSeconds: 60,
+      concurrency: 1,
+      onLog: (entry) => logs.push(entry),
+    });
+
+    runner.start();
+    await claimStarted;
+    const stopPromise = runner.stop();
+    releaseClaim();
+    await stopPromise;
+
+    expect(handlerCompleted).toBe(true);
+    expect(runner.getActiveCount()).toBe(0);
+    expect(logs.some((entry) => entry.event === 'worker_stopped')).toBe(true);
+  });
+
+  test('ignores late renewLease false resolution after job has completed', async () => {
+    const job = makeJob({ id: 'job-late-renew' });
+    let resolveRenew!: (value: boolean) => void;
+    const logs: WorkerLogEntry[] = [];
+
+    const queue: JobQueue = {
+      async enqueueAgentRun(payload) {
+        return makeJob({ payload: { ...payload } });
+      },
+      async enqueueApprovedAction(payload) {
+        return makeJob({ job_type: 'execute_approved_action', payload: { ...payload } });
+      },
+      async claimNextJob() {
+        return job;
+      },
+      async completeJob() {
+        return true;
+      },
+      async failJob() {
+        return null;
+      },
+      async reclaimExpiredLeases() {
+        return 0;
+      },
+      async renewLease() {
+        return new Promise<boolean>((resolve) => {
+          resolveRenew = resolve;
+        });
+      },
+    };
+
+    const runner = createWorkerRunner({
+      queue,
+      handlers: {
+        async agent_run() {
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        },
+        async execute_approved_action() {
+          return;
+        },
+      },
+      workerId: 'worker-test',
+      pollIntervalMs: 50,
+      leaseSeconds: 15,
+      concurrency: 1,
+      heartbeatIntervalMs: 50,
+      onLog: (entry) => logs.push(entry),
+    });
+
+    await runner.processOne();
+    resolveRenew(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(logs.some((entry) => entry.event === 'job_completed')).toBe(true);
+    expect(logs.some((entry) => entry.event === 'lease_renew_failed')).toBe(false);
+  });
 });

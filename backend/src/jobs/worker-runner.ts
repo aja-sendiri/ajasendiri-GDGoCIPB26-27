@@ -91,15 +91,16 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let reclaimTimer: ReturnType<typeof setInterval> | null = null;
   const inFlight = new Set<Promise<void>>();
-  let claimLoopActive = false;
+  let claimLoopPromise: Promise<void> | null = null;
 
   async function executeClaimedJob(job: JobRecord): Promise<void> {
     const abortController = new AbortController();
     let heartbeatBusy = false;
     let leaseLost = false;
+    let finished = false;
 
     const handleLeaseLoss = (error?: unknown): void => {
-      if (leaseLost) {
+      if (leaseLost || finished) {
         return;
       }
       leaseLost = true;
@@ -119,18 +120,24 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
     };
 
     const heartbeatTimer = setInterval(() => {
-      if (heartbeatBusy || leaseLost) {
+      if (heartbeatBusy || leaseLost || finished) {
         return;
       }
       heartbeatBusy = true;
       void queue
         .renewLease(job.id, workerId, safeLeaseSeconds)
         .then((renewed) => {
+          if (finished) {
+            return;
+          }
           if (!renewed) {
             handleLeaseLoss();
           }
         })
         .catch((error: unknown) => {
+          if (finished) {
+            return;
+          }
           log({
             level: 'error',
             event: 'lease_renew_failed',
@@ -214,6 +221,7 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
         error: sanitizedError,
       });
     } finally {
+      finished = true;
       clearInterval(heartbeatTimer);
     }
   }
@@ -277,35 +285,39 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
     }, delayMs);
   }
 
-  async function runPollPass(): Promise<void> {
-    if (stopping || claimLoopActive) {
-      return;
+  function runPollPass(): Promise<void> {
+    if (stopping || claimLoopPromise !== null) {
+      return claimLoopPromise ?? Promise.resolve();
     }
 
-    claimLoopActive = true;
-    let claimedAny = false;
-    try {
-      while (!stopping && inFlight.size < safeConcurrency) {
-        const job = await queue.claimNextJob(workerId, safeLeaseSeconds);
-        if (job === null) {
-          break;
+    const loop = (async () => {
+      let claimedAny = false;
+      try {
+        while (!stopping && inFlight.size < safeConcurrency) {
+          const job = await queue.claimNextJob(workerId, safeLeaseSeconds);
+          if (job === null) {
+            break;
+          }
+          claimedAny = true;
+          trackJob(job);
         }
-        claimedAny = true;
-        trackJob(job);
+      } catch (error: unknown) {
+        log({
+          level: 'error',
+          event: 'poll_error',
+          workerId,
+          error: sanitizeJobError(error),
+        });
+      } finally {
+        claimLoopPromise = null;
+        if (!stopping) {
+          schedulePoll(claimedAny && inFlight.size < safeConcurrency ? 0 : safePollMs);
+        }
       }
-    } catch (error: unknown) {
-      log({
-        level: 'error',
-        event: 'poll_error',
-        workerId,
-        error: sanitizeJobError(error),
-      });
-    } finally {
-      claimLoopActive = false;
-      if (!stopping) {
-        schedulePoll(claimedAny && inFlight.size < safeConcurrency ? 0 : safePollMs);
-      }
-    }
+    })();
+
+    claimLoopPromise = loop;
+    return loop;
   }
 
   return {
@@ -329,6 +341,9 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
 
     async stop(): Promise<void> {
       if (stopping) {
+        if (claimLoopPromise !== null) {
+          await claimLoopPromise;
+        }
         await Promise.allSettled([...inFlight]);
         return;
       }
@@ -345,6 +360,9 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
       if (reclaimTimer !== null) {
         clearInterval(reclaimTimer);
         reclaimTimer = null;
+      }
+      if (claimLoopPromise !== null) {
+        await claimLoopPromise;
       }
       await Promise.allSettled([...inFlight]);
       log({
