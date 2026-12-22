@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  buildExecutorTx,
   createExecuteApprovalJobHandler,
   executeApprovalDraft,
 } from '../../src/jobs/handlers/execute-approval.js';
+import { buildExecutorTx } from '../../src/jobs/handlers/execute-approval.repository.js';
 import type {
   ApprovalExecutorRepository,
   ApprovalExecutorTx,

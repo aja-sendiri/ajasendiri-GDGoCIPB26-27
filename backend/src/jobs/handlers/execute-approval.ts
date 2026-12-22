@@ -1,7 +1,5 @@
 import { z } from 'zod';
-import { approvalActionTypeSchema, approvalStatusSchema } from '../../modules/approvals/approvals.request.js';
-import { getJobSqlClient } from '../job-queue.js';
-import { createBunSqlExecutor, sanitizeJobError } from '../postgres-job-queue.js';
+import { sanitizeJobError } from '../postgres-job-queue.js';
 import type { JobHandler } from '../worker-runner.js';
 import {
   DomainExecutionError,
@@ -11,6 +9,7 @@ import {
   type ExecutableDraftRow,
   type ExecuteApprovalOutcome,
 } from './execute-approval.dto.js';
+import { createPostgresApprovalExecutorRepository } from './execute-approval.repository.js';
 import {
   executeFollowupMessage,
   executeInvoiceDraft,
@@ -19,34 +18,9 @@ import {
   resolveDraftAmount,
 } from './execute-draft-actions.js';
 
-const DRAFT_SELECT_COLUMNS =
-  'id, user_id, action_type, title, summary, payload, total_amount, contact_id, status';
-
 const executeJobPayloadSchema = z.object({
   draft_id: z.uuid(),
   user_id: z.uuid(),
-});
-
-const executableDraftRowSchema = z.object({
-  id: z.string(),
-  user_id: z.string(),
-  action_type: approvalActionTypeSchema,
-  title: z.string(),
-  summary: z.string().nullable(),
-  payload: z.record(z.string(), z.unknown()).default({}),
-  total_amount: z.union([z.number(), z.string()]).nullable(),
-  contact_id: z.string().nullable(),
-  status: approvalStatusSchema,
-});
-
-const productRowSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  stock_qty: z.union([z.number(), z.string()]).transform(Number),
-});
-
-const idRowSchema = z.object({
-  id: z.string(),
 });
 
 const stockItemSchema = z.object({
@@ -55,214 +29,6 @@ const stockItemSchema = z.object({
   delta_qty: z.number().finite().optional(),
   reason: z.string().trim().max(300).optional(),
 });
-
-export function buildExecutorTx(
-  txExecutor: { query(text: string, values?: readonly unknown[]): Promise<readonly unknown[]> },
-): ApprovalExecutorTx {
-  return {
-    async claimApprovedDraft(draftId, userId) {
-      const rows = await txExecutor.query(
-        `update public.action_drafts
-         set status = 'executing'
-         where id = $1
-           and user_id = $2
-           and status = 'approved'
-         returning ${DRAFT_SELECT_COLUMNS}`,
-        [draftId, userId],
-      );
-      if (rows[0] === undefined) {
-        return null;
-      }
-      const parsed = executableDraftRowSchema.safeParse(rows[0]);
-      if (!parsed.success) {
-        throw new Error('Claimed action draft row failed validation.');
-      }
-      return parsed.data;
-    },
-
-    async upsertTransaction(input) {
-      const rows = await txExecutor.query(
-        `insert into public.transactions (user_id, action_draft_id, contact_id, type, reference_no, total_amount, status, items)
-         values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
-         on conflict (action_draft_id) do update
-           set total_amount = excluded.total_amount,
-               status = excluded.status,
-               items = excluded.items
-         where public.transactions.user_id = $1
-         returning id`,
-        [
-          input.user_id,
-          input.action_draft_id,
-          input.contact_id,
-          input.type,
-          input.reference_no,
-          input.total_amount,
-          input.status,
-          JSON.stringify(input.items),
-        ],
-      );
-      const parsed = idRowSchema.safeParse(rows[0]);
-      if (!parsed.success) {
-        throw new Error('Failed to upsert transaction row.');
-      }
-      return parsed.data;
-    },
-
-    async getProductForUser(productId, userId) {
-      const rows = await txExecutor.query(
-        'select id, name, stock_qty from public.products where id = $1 and user_id = $2 limit 1 for update',
-        [productId, userId],
-      );
-      if (rows[0] === undefined) {
-        return null;
-      }
-      const parsed = productRowSchema.safeParse(rows[0]);
-      if (!parsed.success) {
-        throw new Error('Product row failed validation.');
-      }
-      return parsed.data;
-    },
-
-    async adjustProductStock(productId, userId, deltaQty) {
-      const rows = await txExecutor.query(
-        `update public.products
-         set stock_qty = stock_qty + $3
-         where id = $1
-           and user_id = $2
-           and ($3 >= 0 or stock_qty + $3 >= 0)
-         returning id, name, stock_qty`,
-        [productId, userId, deltaQty],
-      );
-      if (rows[0] === undefined) {
-        return null;
-      }
-      const parsed = productRowSchema.safeParse(rows[0]);
-      if (!parsed.success) {
-        throw new Error('Updated product row failed validation.');
-      }
-      return parsed.data;
-    },
-
-    async insertStockMovement(input) {
-      await txExecutor.query(
-        `insert into public.stock_movements (user_id, product_id, transaction_id, delta_qty, reason)
-         values ($1, $2, $3, $4, $5)`,
-        [input.user_id, input.product_id, input.transaction_id, input.delta_qty, input.reason],
-      );
-    },
-
-    async markDraftExecuted(draftId, userId, executedAt) {
-      const rows = await txExecutor.query(
-        `update public.action_drafts
-         set status = 'executed',
-             executed_at = $3::timestamptz
-         where id = $1
-           and user_id = $2
-           and status = 'executing'
-         returning id`,
-        [draftId, userId, executedAt],
-      );
-      return rows.length > 0;
-    },
-
-    async insertAuditLog(entry) {
-      await txExecutor.query(
-        `insert into public.audit_logs (user_id, entity_type, entity_id, event, metadata)
-         values ($1, $2, $3, $4, $5::jsonb)`,
-        [
-          entry.user_id,
-          entry.entity_type,
-          entry.entity_id,
-          entry.event,
-          JSON.stringify(entry.metadata),
-        ],
-      );
-    },
-
-    async insertNotification(input) {
-      await txExecutor.query(
-        `insert into public.notifications (user_id, action_draft_id, channel, title, body)
-         values ($1, $2, $3, $4, $5)`,
-        [input.user_id, input.action_draft_id, input.channel, input.title, input.body],
-      );
-    },
-  };
-}
-
-export function createPostgresApprovalExecutorRepository(): ApprovalExecutorRepository {
-  return {
-    async findDraft(draftId, userId) {
-      const executor = createBunSqlExecutor(getJobSqlClient());
-      const rows = await executor.query(
-        `select ${DRAFT_SELECT_COLUMNS}
-         from public.action_drafts
-         where id = $1 and user_id = $2
-         limit 1`,
-        [draftId, userId],
-      );
-      if (rows[0] === undefined) {
-        return null;
-      }
-      const parsed = executableDraftRowSchema.safeParse(rows[0]);
-      if (!parsed.success) {
-        throw new Error('Action draft row failed validation.');
-      }
-      return parsed.data;
-    },
-
-    async runInTransaction<T>(fn: (tx: ApprovalExecutorTx) => Promise<T>): Promise<T> {
-      const sql = getJobSqlClient();
-      return sql.begin(async (tx) => fn(buildExecutorTx(createBunSqlExecutor(tx))));
-    },
-
-    async markDraftFailed(draftId, userId, sanitizedError, auditEntry, notification) {
-      const sql = getJobSqlClient();
-      return sql.begin(async (tx) => {
-        const txExecutor = createBunSqlExecutor(tx);
-        const rows = await txExecutor.query(
-          `update public.action_drafts
-           set status = 'failed',
-               summary = coalesce(summary, $3)
-           where id = $1
-             and user_id = $2
-             and status in ('approved', 'executing')
-           returning id`,
-          [draftId, userId, sanitizedError],
-        );
-
-        if (rows.length === 0) {
-          return false;
-        }
-
-        await txExecutor.query(
-          `insert into public.audit_logs (user_id, entity_type, entity_id, event, metadata)
-           values ($1, $2, $3, $4, $5::jsonb)`,
-          [
-            auditEntry.user_id,
-            auditEntry.entity_type,
-            auditEntry.entity_id,
-            auditEntry.event,
-            JSON.stringify(auditEntry.metadata),
-          ],
-        );
-
-        await txExecutor.query(
-          `insert into public.notifications (user_id, action_draft_id, channel, title, body)
-           values ($1, $2, $3, $4, $5)`,
-          [
-            notification.user_id,
-            notification.action_draft_id,
-            notification.channel,
-            notification.title,
-            notification.body,
-          ],
-        );
-
-        return rows.length > 0;
-      });
-    },
-  };
-}
 
 async function applyStockDeltas(
   tx: ApprovalExecutorTx,
