@@ -47,10 +47,10 @@ Routes mount under `/api` in [backend/src/app.ts](../backend/src/app.ts) (`corsM
 - `/api/workspaces` ([workspaces.route.ts](../backend/src/modules/workspaces/workspaces.route.ts)):
   - `GET /api/workspaces` (`requireAuth`, auto-ensures one default workspace if missing)
   - `GET /api/workspaces/:id` (`requireAuth`, owner check via `assertWorkspaceAccess`)
-  - `POST /api/workspaces` (`requireAuth`)
-  - `PATCH /api/workspaces/:id` (`requireAuth`, atomic default promotion)
+  - `POST /api/workspaces` (`requireAuth`, accepts optional whitelisted `icon` defaulting to `'store'`)
+  - `PATCH /api/workspaces/:id` (`requireAuth`, supports `name`, `slug`, `icon`, and atomic default promotion)
   - `PATCH /api/workspaces/:id/default` (`requireAuth`)
-  - `DELETE /api/workspaces/:id` (`requireAuthStrict`, blocks deleting default or last workspace with `409`)
+  - `DELETE /api/workspaces/:id` (`requireAuthStrict`, blocks deleting default or last workspace with `409`; direct PostgREST `DELETE` is revoked from `authenticated` and storage cleanup runs best-effort with structured logging)
 - `/api/approvals` ([approvals.route.ts](../backend/src/modules/approvals/approvals.route.ts), requires `requireAuth` + `requireWorkspace`):
   - `GET /api/approvals`
   - `GET /api/approvals/:id`
