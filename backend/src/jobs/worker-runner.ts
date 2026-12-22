@@ -290,6 +290,7 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
       return claimLoopPromise ?? Promise.resolve();
     }
 
+    let loopDone = false;
     const loop = (async () => {
       let claimedAny = false;
       try {
@@ -309,6 +310,7 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
           error: sanitizeJobError(error),
         });
       } finally {
+        loopDone = true;
         claimLoopPromise = null;
         if (!stopping) {
           schedulePoll(claimedAny && inFlight.size < safeConcurrency ? 0 : safePollMs);
@@ -316,7 +318,9 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
       }
     })();
 
-    claimLoopPromise = loop;
+    if (!loopDone) {
+      claimLoopPromise = loop;
+    }
     return loop;
   }
 

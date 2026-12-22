@@ -463,4 +463,67 @@ describe('worker runner', () => {
     expect(logs.some((entry) => entry.event === 'job_completed')).toBe(true);
     expect(logs.some((entry) => entry.event === 'lease_renew_failed')).toBe(false);
   });
+
+  test('continues polling and completes subsequent jobs after poll tick fires at full concurrency', async () => {
+    const pendingJobs: JobRecord[] = [
+      makeJob({ id: 'job-seq-1' }),
+      makeJob({ id: 'job-seq-2' }),
+    ];
+    const completedIds: string[] = [];
+
+    const queue: JobQueue = {
+      async enqueueAgentRun(payload) {
+        return makeJob({ payload: { ...payload } });
+      },
+      async enqueueApprovedAction(payload) {
+        return makeJob({ job_type: 'execute_approved_action', payload: { ...payload } });
+      },
+      async claimNextJob() {
+        return pendingJobs.shift() ?? null;
+      },
+      async completeJob(jobId) {
+        completedIds.push(jobId);
+        return true;
+      },
+      async failJob() {
+        return null;
+      },
+      async reclaimExpiredLeases() {
+        return 0;
+      },
+      async renewLease() {
+        return true;
+      },
+    };
+
+    const runner = createWorkerRunner({
+      queue,
+      handlers: {
+        async agent_run({ job }) {
+          if (job.id === 'job-seq-1') {
+            await new Promise((resolve) => setTimeout(resolve, 140));
+          }
+        },
+        async execute_approved_action() {
+          return;
+        },
+      },
+      workerId: 'worker-concurrency-test',
+      pollIntervalMs: 30,
+      leaseSeconds: 30,
+      concurrency: 1,
+      onLog: () => {
+        return;
+      },
+    });
+
+    runner.start();
+    const deadline = Date.now() + 600;
+    while (completedIds.length < 2 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    await runner.stop();
+
+    expect(completedIds).toEqual(['job-seq-1', 'job-seq-2']);
+  });
 });
