@@ -218,11 +218,28 @@ export async function uploadContextFile(
   return { row, duplicateMatch };
 }
 
+export function isDeletableContextStoragePath(
+  path: string,
+  ownerId: string,
+  workspaceId: string,
+  allowLegacyDefault = false,
+): boolean {
+  if (isOwnedStoragePath(path, ownerId, workspaceId)) {
+    return true;
+  }
+  return allowLegacyDefault && isOwnedStoragePath(path, ownerId, 'default');
+}
+
+export interface DeleteContextOptions {
+  readonly isDefaultWorkspace?: boolean | undefined;
+}
+
 export async function deleteContextFile(
   id: string,
   userId: string,
   workspaceId: string,
   repo: ContextsRepository = supabaseContextsRepository,
+  options?: DeleteContextOptions,
 ): Promise<void> {
   const existing = await repo.findById(id, userId, workspaceId);
   if (existing === null) {
@@ -234,9 +251,15 @@ export async function deleteContextFile(
     throw new AppException(404, 'Context file not found');
   }
 
+  const allowLegacyDefault = options?.isDefaultWorkspace === true;
   if (
     existing.storage_path !== null &&
-    isOwnedStoragePath(existing.storage_path, userId, workspaceId)
+    isDeletableContextStoragePath(
+      existing.storage_path,
+      userId,
+      workspaceId,
+      allowLegacyDefault,
+    )
   ) {
     await repo.removeFromStorage(existing.storage_path);
   }

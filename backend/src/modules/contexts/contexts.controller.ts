@@ -64,8 +64,10 @@ export async function handleUploadContext(c: ScopedContext): Promise<Response> {
 
 export async function handleDeleteContext(c: ScopedContext): Promise<Response> {
   const userId = c.get('user').id;
-  const workspaceId = c.get('workspaceId');
+  const workspace = c.get('workspace');
   const { id } = parseContextIdParam(c);
-  await deleteContextFile(id, userId, workspaceId);
+  await deleteContextFile(id, userId, workspace.id, undefined, {
+    isDefaultWorkspace: workspace.is_default,
+  });
   return successResponse(c, null, 'Context file deleted');
 }

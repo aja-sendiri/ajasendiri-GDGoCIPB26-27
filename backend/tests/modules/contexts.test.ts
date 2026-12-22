@@ -484,6 +484,103 @@ describe('contexts storage path and image guards', () => {
     assert.deepEqual(removedPaths, []);
   });
 
+  it('deletes legacy default storage path only when isDefaultWorkspace is true and still blocks register', async () => {
+    const { repo, removedPaths } = createMockRepository();
+
+    await assert.rejects(
+      registerContextFile(
+        {
+          workspace_id: null,
+          file_name: 'legacy.pdf',
+          source_type: 'pdf',
+          storage_path: `${USER_ID}/default/legacy.pdf`,
+          mime_type: 'application/pdf',
+          file_size: 10,
+          content_hash: 'e'.repeat(64),
+          raw_text: null,
+        },
+        USER_ID,
+        WORKSPACE_A,
+        repo,
+      ),
+      (err: unknown) => err instanceof AppException && err.statusCode === 403,
+    );
+
+    const legacyNonDefault = await repo.create({
+      user_id: USER_ID,
+      workspace_id: WORKSPACE_A,
+      file_name: 'legacy-1.pdf',
+      source_type: 'pdf',
+      storage_path: `${USER_ID}/default/legacy-1.pdf`,
+      mime_type: 'application/pdf',
+      file_size: 10,
+      content_hash: 'f'.repeat(64),
+      ai_status: 'pending',
+      ai_extracted_json: null,
+      ai_confidence: null,
+      error_message: null,
+    });
+    await deleteContextFile(legacyNonDefault.id, USER_ID, WORKSPACE_A, repo, {
+      isDefaultWorkspace: false,
+    });
+    assert.deepEqual(removedPaths, []);
+
+    const legacyDefault = await repo.create({
+      user_id: USER_ID,
+      workspace_id: WORKSPACE_A,
+      file_name: 'legacy-2.pdf',
+      source_type: 'pdf',
+      storage_path: `${USER_ID}/default/legacy-2.pdf`,
+      mime_type: 'application/pdf',
+      file_size: 10,
+      content_hash: '1'.repeat(64),
+      ai_status: 'pending',
+      ai_extracted_json: null,
+      ai_confidence: null,
+      error_message: null,
+    });
+    await deleteContextFile(legacyDefault.id, USER_ID, WORKSPACE_A, repo, {
+      isDefaultWorkspace: true,
+    });
+    assert.deepEqual(removedPaths, [`${USER_ID}/default/legacy-2.pdf`]);
+
+    const otherWsFile = await repo.create({
+      user_id: USER_ID,
+      workspace_id: WORKSPACE_A,
+      file_name: 'other-ws.pdf',
+      source_type: 'pdf',
+      storage_path: `${USER_ID}/${WORKSPACE_B}/other-ws.pdf`,
+      mime_type: 'application/pdf',
+      file_size: 10,
+      content_hash: '2'.repeat(64),
+      ai_status: 'pending',
+      ai_extracted_json: null,
+      ai_confidence: null,
+      error_message: null,
+    });
+    const traversalFile = await repo.create({
+      user_id: USER_ID,
+      workspace_id: WORKSPACE_A,
+      file_name: 'traversal.pdf',
+      source_type: 'pdf',
+      storage_path: `${USER_ID}/default/../secret.pdf`,
+      mime_type: 'application/pdf',
+      file_size: 10,
+      content_hash: '3'.repeat(64),
+      ai_status: 'pending',
+      ai_extracted_json: null,
+      ai_confidence: null,
+      error_message: null,
+    });
+    await deleteContextFile(otherWsFile.id, USER_ID, WORKSPACE_A, repo, {
+      isDefaultWorkspace: true,
+    });
+    await deleteContextFile(traversalFile.id, USER_ID, WORKSPACE_A, repo, {
+      isDefaultWorkspace: true,
+    });
+    assert.deepEqual(removedPaths, [`${USER_ID}/default/legacy-2.pdf`]);
+  });
+
   it('accepts raster images only and rejects SVG', () => {
     assert.equal(inferSourceType('nota.png', 'image/png'), 'image');
     assert.throws(() => inferSourceType('logo.svg', 'image/svg+xml'));

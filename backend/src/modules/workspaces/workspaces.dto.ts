@@ -42,6 +42,11 @@ export type DeleteWorkspaceOutcome =
   | 'is_default'
   | 'last_workspace';
 
+export interface DeleteWorkspaceResult {
+  readonly outcome: DeleteWorkspaceOutcome;
+  readonly storagePaths: readonly string[];
+}
+
 export interface WorkspacesRepository {
   listByOwner(ownerId: string): Promise<WorkspaceRowDto[]>;
   findById(workspaceId: string): Promise<WorkspaceRowDto | null>;
@@ -53,5 +58,6 @@ export interface WorkspacesRepository {
     ownerId: string,
     input: UpdateWorkspaceDto,
   ): Promise<WorkspaceRowDto | null>;
-  deleteAtomic(workspaceId: string, ownerId: string): Promise<DeleteWorkspaceOutcome>;
+  deleteAtomic(workspaceId: string, ownerId: string): Promise<DeleteWorkspaceResult>;
+  removeContextFilesFromStorage(paths: readonly string[]): Promise<void>;
 }

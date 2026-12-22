@@ -32,8 +32,13 @@ import {
 const OWNER_A = '11111111-1111-4111-8111-111111111111';
 const OWNER_B = '22222222-2222-4222-8222-222222222222';
 
-function createFakeWorkspacesRepo(seed: readonly WorkspaceRowDto[] = []) {
+function createFakeWorkspacesRepo(
+  seed: readonly WorkspaceRowDto[] = [],
+  storagePathsByWorkspace: ReadonlyMap<string, readonly string[]> = new Map(),
+) {
   const rows: WorkspaceRowDto[] = seed.map((row) => ({ ...row }));
+  const removedStorageCalls: Array<readonly string[]> = [];
+  let storageShouldThrow = false;
   let counter = 1;
 
   const nextId = (): string => {
@@ -147,23 +152,40 @@ function createFakeWorkspacesRepo(seed: readonly WorkspaceRowDto[] = []) {
       const owned = rows.filter((row) => row.owner_id === ownerId);
       const target = owned.find((row) => row.id === workspaceId);
       if (target === undefined) {
-        return 'not_found';
+        return { outcome: 'not_found', storagePaths: [] };
       }
       if (owned.length <= 1) {
-        return 'last_workspace';
+        return { outcome: 'last_workspace', storagePaths: [] };
       }
       if (target.is_default) {
-        return 'is_default';
+        return { outcome: 'is_default', storagePaths: [] };
       }
       const idx = rows.findIndex((row) => row.id === workspaceId);
       if (idx !== -1) {
         rows.splice(idx, 1);
       }
-      return 'deleted';
+      return {
+        outcome: 'deleted',
+        storagePaths: storagePathsByWorkspace.get(workspaceId) ?? [],
+      };
+    },
+
+    async removeContextFilesFromStorage(paths) {
+      removedStorageCalls.push(paths);
+      if (storageShouldThrow) {
+        throw new Error('storage unavailable');
+      }
     },
   };
 
-  return { repo, rows };
+  return {
+    repo,
+    rows,
+    removedStorageCalls,
+    failStorageRemove: () => {
+      storageShouldThrow = true;
+    },
+  };
 }
 
 function makeFakeAuth(userId: string): MiddlewareHandler<{ Variables: AuthVariables }> {
@@ -395,5 +417,58 @@ describe('workspaces module', () => {
       method: 'DELETE',
     });
     expect(deleteDefaultRes.status).toBe(409);
+  });
+
+  test('deleteWorkspace cleans safe owned and legacy default storage paths best-effort', async () => {
+    const wsDefault: WorkspaceRowDto = {
+      id: '33333333-3333-4333-8333-000000000001',
+      owner_id: OWNER_A,
+      name: 'Utama',
+      slug: 'utama',
+      is_default: true,
+      created_at: '2026-12-22T10:00:00.000Z',
+      updated_at: '2026-12-22T10:00:00.000Z',
+    };
+    const wsBranch: WorkspaceRowDto = {
+      id: '33333333-3333-4333-8333-000000000002',
+      owner_id: OWNER_A,
+      name: 'Cabang',
+      slug: 'cabang',
+      is_default: false,
+      created_at: '2026-12-22T10:01:00.000Z',
+      updated_at: '2026-12-22T10:01:00.000Z',
+    };
+    const storageMap = new Map<string, readonly string[]>([
+      [
+        wsBranch.id,
+        [
+          `${OWNER_A}/${wsBranch.id}/nota.pdf`,
+          `${OWNER_A}/${wsBranch.id}/nota.pdf`,
+          `${OWNER_A}/default/legacy.pdf`,
+          `${OWNER_A}/${wsDefault.id}/other.pdf`,
+          `${OWNER_B}/${wsBranch.id}/foreign.pdf`,
+          `${OWNER_A}/${wsBranch.id}/../escape.pdf`,
+        ],
+      ],
+    ]);
+
+    const { repo, removedStorageCalls, failStorageRemove } = createFakeWorkspacesRepo(
+      [wsDefault, wsBranch],
+      storageMap,
+    );
+
+    await expect(deleteWorkspace(OWNER_A, wsDefault.id, repo)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    await expect(deleteWorkspace(OWNER_B, wsBranch.id, repo)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    expect(removedStorageCalls.length).toBe(0);
+
+    failStorageRemove();
+    await deleteWorkspace(OWNER_A, wsBranch.id, repo);
+    expect(removedStorageCalls).toEqual([
+      [`${OWNER_A}/${wsBranch.id}/nota.pdf`, `${OWNER_A}/default/legacy.pdf`],
+    ]);
   });
 });

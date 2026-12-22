@@ -6,12 +6,13 @@ import { timestampSchema } from '../../lib/db-helpers.js';
 import { getSupabaseAdmin } from '../../lib/supabase.js';
 import type {
   CreateWorkspaceDto,
-  DeleteWorkspaceOutcome,
+  DeleteWorkspaceResult,
   UpdateWorkspaceDto,
   WorkspaceRowDto,
   WorkspacesRepository,
 } from './workspaces.dto.js';
 import { deriveWorkspaceSlug } from './workspaces.request.js';
+import { removeContextFilesInChunks } from './workspaces.storage.js';
 
 const WORKSPACE_COLUMNS =
   'id, owner_id, name, slug, is_default, created_at, updated_at';
@@ -27,6 +28,7 @@ const workspaceRowSchema = z.object({
 });
 
 const workspaceRowsSchema = z.array(workspaceRowSchema);
+const storagePathRowsSchema = z.array(z.object({ storage_path: z.string() }));
 
 function parseRow(raw: unknown): WorkspaceRowDto {
   const parsed = workspaceRowSchema.safeParse(raw);
@@ -267,7 +269,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
   async deleteAtomic(
     workspaceId: string,
     ownerId: string,
-  ): Promise<DeleteWorkspaceOutcome> {
+  ): Promise<DeleteWorkspaceResult> {
     const sql = getJobSqlClient();
     return sql.begin(async (tx) => {
       const executor = createBunSqlExecutor(tx);
@@ -286,14 +288,34 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
       const workspaces = parseRows(lockedRows);
       const target = workspaces.find((row) => row.id === workspaceId);
       if (target === undefined) {
-        return 'not_found';
+        return { outcome: 'not_found', storagePaths: [] };
       }
       if (workspaces.length <= 1) {
-        return 'last_workspace';
+        return { outcome: 'last_workspace', storagePaths: [] };
       }
       if (target.is_default) {
-        return 'is_default';
+        return { outcome: 'is_default', storagePaths: [] };
       }
+
+      const fileRows = await executor.query(
+        `select cf.storage_path
+         from public.context_files cf
+         where cf.user_id = $1
+           and cf.workspace_id = $2
+           and cf.storage_path is not null
+           and not exists (
+             select 1
+             from public.context_files other
+             where other.user_id = $1
+               and other.workspace_id <> $2
+               and other.storage_path = cf.storage_path
+           )`,
+        [ownerId, workspaceId],
+      );
+      const parsedPaths = storagePathRowsSchema.safeParse(fileRows);
+      const storagePaths = parsedPaths.success
+        ? parsedPaths.data.map((row) => row.storage_path)
+        : [];
 
       const deletedRows = await executor.query(
         `delete from public.workspaces
@@ -301,7 +323,14 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
          returning id`,
         [workspaceId, ownerId],
       );
-      return deletedRows.length > 0 ? 'deleted' : 'not_found';
+      if (deletedRows.length === 0) {
+        return { outcome: 'not_found', storagePaths: [] };
+      }
+      return { outcome: 'deleted', storagePaths };
     });
+  },
+
+  async removeContextFilesFromStorage(paths: readonly string[]): Promise<void> {
+    await removeContextFilesInChunks(paths);
   },
 };

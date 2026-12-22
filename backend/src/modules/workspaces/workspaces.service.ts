@@ -1,4 +1,5 @@
 import { AppException } from '../../exceptions/app-exception.js';
+import { isDeletableContextStoragePath } from '../contexts/contexts.service.js';
 import type {
   CreateWorkspaceDto,
   UpdateWorkspaceDto,
@@ -93,7 +94,7 @@ export async function deleteWorkspace(
   workspaceId: string,
   repo: WorkspacesRepository = supabaseWorkspacesRepository,
 ): Promise<void> {
-  const outcome = await repo.deleteAtomic(workspaceId, userId);
+  const { outcome, storagePaths } = await repo.deleteAtomic(workspaceId, userId);
   if (outcome === 'not_found') {
     throw new AppException(404, 'Workspace tidak ditemukan.');
   }
@@ -104,6 +105,31 @@ export async function deleteWorkspace(
     throw new AppException(
       409,
       'Workspace default tidak dapat dihapus. Pindahkan default terlebih dahulu.',
+    );
+  }
+
+  const safePaths = Array.from(
+    new Set(
+      storagePaths.filter((path) =>
+        isDeletableContextStoragePath(path, userId, workspaceId, true),
+      ),
+    ),
+  );
+  if (safePaths.length === 0) {
+    return;
+  }
+
+  try {
+    await repo.removeContextFilesFromStorage(safePaths);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(
+      JSON.stringify({
+        event: 'workspace_storage_cleanup_failed',
+        workspace_id: workspaceId,
+        count: safePaths.length,
+        message,
+      }),
     );
   }
 }
