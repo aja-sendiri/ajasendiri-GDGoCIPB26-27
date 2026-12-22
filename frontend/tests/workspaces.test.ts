@@ -97,10 +97,13 @@ describe('workspaces types and storage helpers', () => {
 
     const branch = makeWorkspace({ id: WS_2, name: 'Cabang 2', is_default: false });
     expect(canDeleteWorkspace([single, branch], single).allowed).toBe(false);
+    expect(canDeleteWorkspace([single, branch], single).reason).toContain('Utama');
+    expect(canDeleteWorkspace([single], single).reason).toContain('terakhir');
     expect(canDeleteWorkspace([single, branch], branch)).toEqual({
       allowed: true,
       reason: null,
     });
+    expect(resolveActiveWorkspaceId([single], branch.id)).toBe(single.id);
   });
 
   test('validates workspace API envelopes at runtime', () => {
