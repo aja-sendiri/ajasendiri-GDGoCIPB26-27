@@ -625,6 +625,55 @@ describe('chat HTTP module and SSE replay', () => {
     );
     expect(terminalResult).toBeNull();
     expect(terminalEvents.length).toBe(0);
+
+    const sequence: string[] = [];
+    let insertAttempt = 0;
+    const retriedResult = await cancelRunInTransaction(
+      {
+        async query(text) {
+          const normalized = text.replace(/\s+/g, ' ').trim().toLowerCase();
+          if (normalized.startsWith('update public.agent_runs')) {
+            sequence.push('update_run');
+            return [activeRun];
+          }
+          if (normalized === 'savepoint sp_cancel_event') {
+            sequence.push('savepoint');
+            return [];
+          }
+          if (normalized === 'rollback to savepoint sp_cancel_event') {
+            sequence.push('rollback_savepoint');
+            return [];
+          }
+          if (normalized === 'release savepoint sp_cancel_event') {
+            sequence.push('release_savepoint');
+            return [];
+          }
+          if (normalized.startsWith('insert into public.agent_run_events')) {
+            insertAttempt += 1;
+            if (insertAttempt === 1) {
+              sequence.push('insert_conflict');
+              throw Object.assign(new Error('duplicate seq'), { code: '23505' });
+            }
+            sequence.push('insert_ok');
+            return [{ id: 'ev-2' }];
+          }
+          return [];
+        },
+      },
+      RUN_ID,
+      OWNER_ID,
+    );
+    expect(retriedResult?.status).toBe('cancelled');
+    expect(sequence).toEqual([
+      'update_run',
+      'savepoint',
+      'insert_conflict',
+      'rollback_savepoint',
+      'release_savepoint',
+      'savepoint',
+      'insert_ok',
+      'release_savepoint',
+    ]);
   });
 
   test('SSE emits : keep-alive\\n\\n while run is active and terminates cleanly when run completes', async () => {

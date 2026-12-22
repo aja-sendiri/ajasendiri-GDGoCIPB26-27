@@ -161,6 +161,7 @@ export async function cancelRunInTransaction(
   });
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
+    await txExecutor.query('savepoint sp_cancel_event');
     try {
       await txExecutor.query(
         `insert into public.agent_run_events (run_id, user_id, seq, event_type, payload)
@@ -173,16 +174,20 @@ export async function cancelRunInTransaction(
          )`,
         [runId, userId, payloadJson],
       );
+      await txExecutor.query('release savepoint sp_cancel_event');
       break;
     } catch (error: unknown) {
+      await txExecutor.query('rollback to savepoint sp_cancel_event');
       const isConflict =
         typeof error === 'object' &&
         error !== null &&
         (('code' in error && error.code === '23505') ||
           ('errno' in error && error.errno === '23505'));
       if (!isConflict || attempt === 4) {
+        await txExecutor.query('release savepoint sp_cancel_event');
         throw error;
       }
+      await txExecutor.query('release savepoint sp_cancel_event');
     }
   }
 
