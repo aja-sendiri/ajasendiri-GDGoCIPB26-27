@@ -1,6 +1,4 @@
-import { useState, type FormEvent } from 'react';
 import { PlusIcon, RefreshCwIcon } from 'lucide-react';
-import { toast } from 'sonner';
 import { ConfirmActionDialog } from '@/components/custom/confirm-action-dialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -12,26 +10,10 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ApiError } from '@/lib/api-client';
-import { useWorkspace } from '../workspace-context-value';
-import {
-  DEFAULT_WORKSPACE_ICON,
-  canDeleteWorkspace,
-  hasWorkspaceEditChanges,
-  validateWorkspaceName,
-  type UpdateWorkspacePayload,
-  type Workspace,
-  type WorkspaceIcon,
-} from '../workspaces.types';
+import { useWorkspaceSettings } from '../hooks/useWorkspaceSettings';
+import { canDeleteWorkspace } from '../workspaces.types';
 import { CreateWorkspaceDialog } from './create-workspace-dialog';
 import { WorkspaceSettingsRow } from './workspace-settings-row';
-
-function resolveActionError(error: unknown, fallback: string): string {
-  if (error instanceof ApiError && error.message.trim() !== '') {
-    return error.message;
-  }
-  return fallback;
-}
 
 export function WorkspaceSettingsSection() {
   const {
@@ -39,102 +21,25 @@ export function WorkspaceSettingsSection() {
     activeWorkspaceId,
     loading,
     error,
-    setActiveWorkspaceId,
-    refreshWorkspaces,
-    updateWorkspace,
-    deleteWorkspace,
-  } = useWorkspace();
-
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingName, setEditingName] = useState('');
-  const [editingIcon, setEditingIcon] = useState<WorkspaceIcon>(DEFAULT_WORKSPACE_ICON);
-  const [editingError, setEditingError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Workspace | null>(null);
-
-  const startEdit = (workspace: Workspace) => {
-    setEditingId(workspace.id);
-    setEditingName(workspace.name);
-    setEditingIcon(workspace.icon);
-    setEditingError(null);
-  };
-
-  const cancelEdit = () => {
-    setEditingId(null);
-    setEditingName('');
-    setEditingIcon(DEFAULT_WORKSPACE_ICON);
-    setEditingError(null);
-  };
-
-  const submitEdit = async (event: FormEvent<HTMLFormElement>, workspace: Workspace) => {
-    event.preventDefault();
-    if (busyId !== null) {
-      return;
-    }
-
-    const validation = validateWorkspaceName(editingName);
-    if (!validation.ok) {
-      setEditingError(validation.error);
-      return;
-    }
-
-    if (!hasWorkspaceEditChanges(workspace, validation.name, editingIcon)) {
-      cancelEdit();
-      return;
-    }
-
-    const payload: UpdateWorkspacePayload = {
-      ...(validation.name !== workspace.name ? { name: validation.name } : {}),
-      ...(editingIcon !== workspace.icon ? { icon: editingIcon } : {}),
-    };
-
-    setBusyId(workspace.id);
-    setEditingError(null);
-    try {
-      await updateWorkspace(workspace.id, payload);
-      toast.success('Workspace diperbarui', { description: validation.name });
-      cancelEdit();
-    } catch (err: unknown) {
-      setEditingError(resolveActionError(err, 'Gagal memperbarui workspace.'));
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleSetDefault = async (workspace: Workspace) => {
-    if (busyId !== null || workspace.is_default) {
-      return;
-    }
-
-    setBusyId(workspace.id);
-    try {
-      await updateWorkspace(workspace.id, { is_default: true });
-      toast.success('Workspace utama diperbarui', { description: workspace.name });
-    } catch (err: unknown) {
-      toast.error(resolveActionError(err, 'Gagal mengubah workspace utama.'));
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleConfirmDelete = async () => {
-    if (deleteTarget === null || busyId !== null) {
-      return;
-    }
-
-    const target = deleteTarget;
-    setDeleteTarget(null);
-    setBusyId(target.id);
-    try {
-      await deleteWorkspace(target.id);
-      toast.success('Workspace dihapus', { description: target.name });
-    } catch (err: unknown) {
-      toast.error(resolveActionError(err, 'Gagal menghapus workspace.'));
-    } finally {
-      setBusyId(null);
-    }
-  };
+    createOpen,
+    setCreateOpen,
+    editingId,
+    editingName,
+    editingIcon,
+    editingError,
+    busyId,
+    deleteTarget,
+    setDeleteTarget,
+    selectActive,
+    refresh,
+    startEdit,
+    cancelEdit,
+    handleEditingNameChange,
+    handleEditingIconChange,
+    submitEdit,
+    handleSetDefault,
+    handleConfirmDelete,
+  } = useWorkspaceSettings();
 
   return (
     <>
@@ -168,7 +73,7 @@ export function WorkspaceSettingsSection() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => void refreshWorkspaces()}
+                  onClick={refresh}
                   className="min-h-11 sm:min-h-8"
                 >
                   <RefreshCwIcon className="size-4" />
@@ -203,23 +108,13 @@ export function WorkspaceSettingsSection() {
               editingName={editingName}
               editingIcon={editingIcon}
               editingError={editingError}
-              onEditingNameChange={(value) => {
-                setEditingName(value);
-                if (editingError !== null) {
-                  setEditingError(null);
-                }
-              }}
-              onEditingIconChange={(icon) => {
-                setEditingIcon(icon);
-                if (editingError !== null) {
-                  setEditingError(null);
-                }
-              }}
-              onSubmitEdit={(event, target) => void submitEdit(event, target)}
+              onEditingNameChange={handleEditingNameChange}
+              onEditingIconChange={handleEditingIconChange}
+              onSubmitEdit={submitEdit}
               onCancelEdit={cancelEdit}
-              onSelectActive={setActiveWorkspaceId}
+              onSelectActive={selectActive}
               onStartEdit={startEdit}
-              onSetDefault={(target) => void handleSetDefault(target)}
+              onSetDefault={handleSetDefault}
               onRequestDelete={setDeleteTarget}
             />
           ))}
@@ -243,7 +138,7 @@ export function WorkspaceSettingsSection() {
         }
         confirmLabel="Hapus Workspace"
         variant="destructive"
-        onConfirm={() => void handleConfirmDelete()}
+        onConfirm={handleConfirmDelete}
       />
     </>
   );

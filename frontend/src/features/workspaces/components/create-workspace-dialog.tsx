@@ -118,9 +118,14 @@ export function CreateWorkspaceDialog({
               autoFocus
               disabled={submitting}
               aria-invalid={errorMessage !== null}
+              aria-describedby={
+                errorMessage !== null
+                  ? 'create-workspace-name-hint create-workspace-name-error'
+                  : 'create-workspace-name-hint'
+              }
               className="min-h-11 sm:min-h-9"
             />
-            <span className="text-xs text-muted-foreground">
+            <span id="create-workspace-name-hint" className="text-xs text-muted-foreground">
               Maksimal {WORKSPACE_NAME_MAX_LENGTH} karakter.
             </span>
           </div>
@@ -128,7 +133,7 @@ export function CreateWorkspaceDialog({
           <WorkspaceIconPicker value={icon} onChange={setIcon} disabled={submitting} />
 
           {errorMessage !== null ? (
-            <Alert variant="destructive">
+            <Alert id="create-workspace-name-error" variant="destructive">
               <AlertDescription>{errorMessage}</AlertDescription>
             </Alert>
           ) : null}

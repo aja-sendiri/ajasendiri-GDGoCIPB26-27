@@ -53,6 +53,7 @@ export function WorkspaceSettingsRow({
   const nameValidation = validateWorkspaceName(editingName);
   const hasChanges = hasWorkspaceEditChanges(workspace, editingName, editingIcon);
   const saveDisabled = isBusy || !nameValidation.ok || !hasChanges;
+  const errorId = `rename-workspace-error-${workspace.id}`;
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border bg-background p-4">
@@ -77,6 +78,7 @@ export function WorkspaceSettingsRow({
               autoFocus
               disabled={isBusy}
               aria-invalid={editingError !== null}
+              aria-describedby={editingError !== null ? errorId : undefined}
               className="min-h-11 sm:min-h-9"
             />
           </div>
@@ -88,7 +90,9 @@ export function WorkspaceSettingsRow({
           />
 
           {editingError !== null ? (
-            <span className="text-xs text-destructive">{editingError}</span>
+            <span id={errorId} role="alert" className="text-xs text-destructive">
+              {editingError}
+            </span>
           ) : null}
 
           <div className="flex items-center gap-2">
@@ -128,6 +132,7 @@ export function WorkspaceSettingsRow({
                 type="button"
                 variant="outline"
                 disabled={isBusy}
+                aria-label={`Gunakan ${workspace.name}`}
                 onClick={() => onSelectActive(workspace.id)}
                 className="min-h-11 sm:min-h-8"
               >
@@ -140,6 +145,7 @@ export function WorkspaceSettingsRow({
               type="button"
               variant="outline"
               disabled={isBusy}
+              aria-label={`Ubah ${workspace.name}`}
               onClick={() => onStartEdit(workspace)}
               className="min-h-11 sm:min-h-8"
             >
@@ -152,6 +158,7 @@ export function WorkspaceSettingsRow({
                 type="button"
                 variant="outline"
                 disabled={isBusy}
+                aria-label={`Jadikan Utama ${workspace.name}`}
                 onClick={() => onSetDefault(workspace)}
                 className="min-h-11 sm:min-h-8"
               >
@@ -165,6 +172,7 @@ export function WorkspaceSettingsRow({
               variant="destructive"
               disabled={!deleteRule.allowed || isBusy}
               title={deleteRule.reason ?? undefined}
+              aria-label={`Hapus ${workspace.name}`}
               onClick={() => onRequestDelete(workspace)}
               className="min-h-11 sm:min-h-8"
             >

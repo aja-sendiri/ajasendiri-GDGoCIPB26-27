@@ -116,7 +116,9 @@ describe('migration-files', () => {
     expect(workspaceMigration?.upSql).toContain('uq_agent_runs_workspace_idempotency');
     expect(workspaceMigration?.upSql).toContain('insert into public.workspaces');
     expect(workspaceMigration?.downSql).toContain('drop constraint if exists context_files_workspace_id_fkey');
-    expect(workspaceMigration?.downSql).toContain('alter table public.context_files\n  alter column workspace_id drop not null');
+    expect(workspaceMigration?.downSql).toMatch(
+      /alter table public\.context_files\r?\n\s+alter column workspace_id drop not null/,
+    );
     expect(workspaceMigration?.downSql).not.toContain('alter table public.context_files drop column');
     expect(workspaceMigration?.downSql).toContain('revoke select, insert, update, delete on public.workspaces from service_role');
     expect(workspaceMigration?.downSql).toContain('drop table if exists public.workspaces');
