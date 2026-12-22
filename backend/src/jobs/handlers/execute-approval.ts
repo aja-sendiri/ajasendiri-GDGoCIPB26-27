@@ -60,6 +60,26 @@ export function buildExecutorTx(
   txExecutor: { query(text: string, values?: readonly unknown[]): Promise<readonly unknown[]> },
 ): ApprovalExecutorTx {
   return {
+    async claimApprovedDraft(draftId, userId) {
+      const rows = await txExecutor.query(
+        `update public.action_drafts
+         set status = 'executing'
+         where id = $1
+           and user_id = $2
+           and status = 'approved'
+         returning ${DRAFT_SELECT_COLUMNS}`,
+        [draftId, userId],
+      );
+      if (rows[0] === undefined) {
+        return null;
+      }
+      const parsed = executableDraftRowSchema.safeParse(rows[0]);
+      if (!parsed.success) {
+        throw new Error('Claimed action draft row failed validation.');
+      }
+      return parsed.data;
+    },
+
     async upsertTransaction(input) {
       const rows = await txExecutor.query(
         `insert into public.transactions (user_id, action_draft_id, contact_id, type, reference_no, total_amount, status, items)
@@ -190,41 +210,6 @@ export function createPostgresApprovalExecutorRepository(): ApprovalExecutorRepo
       return parsed.data;
     },
 
-    async claimApprovedDraft(draftId, userId) {
-      const executor = createBunSqlExecutor(getJobSqlClient());
-      const rows = await executor.query(
-        `update public.action_drafts
-         set status = 'executing'
-         where id = $1
-           and user_id = $2
-           and status = 'approved'
-         returning ${DRAFT_SELECT_COLUMNS}`,
-        [draftId, userId],
-      );
-      if (rows[0] === undefined) {
-        return null;
-      }
-      const parsed = executableDraftRowSchema.safeParse(rows[0]);
-      if (!parsed.success) {
-        throw new Error('Claimed action draft row failed validation.');
-      }
-      return parsed.data;
-    },
-
-    async releaseDraftClaim(draftId, userId) {
-      const executor = createBunSqlExecutor(getJobSqlClient());
-      const rows = await executor.query(
-        `update public.action_drafts
-         set status = 'approved'
-         where id = $1
-           and user_id = $2
-           and status = 'executing'
-         returning id`,
-        [draftId, userId],
-      );
-      return rows.length > 0;
-    },
-
     async runInTransaction<T>(fn: (tx: ApprovalExecutorTx) => Promise<T>): Promise<T> {
       const sql = getJobSqlClient();
       return sql.begin(async (tx) => fn(buildExecutorTx(createBunSqlExecutor(tx))));
@@ -240,7 +225,7 @@ export function createPostgresApprovalExecutorRepository(): ApprovalExecutorRepo
                summary = coalesce(summary, $3)
            where id = $1
              and user_id = $2
-             and status = 'executing'
+             and status in ('approved', 'executing')
            returning id`,
           [draftId, userId, sanitizedError],
         );
@@ -442,82 +427,86 @@ export async function executeApprovalDraft(
   if (existing.status === 'executed') {
     return { status: 'noop_already_executed', draftId };
   }
-
-  const claimed = await repo.claimApprovedDraft(draftId, userId);
-  if (claimed === null) {
-    const latest = await repo.findDraft(draftId, userId);
-    if (latest?.status === 'executed') {
-      return { status: 'noop_already_executed', draftId };
-    }
-    return {
-      status: 'skipped',
-      draftId,
-      reason: latest === null ? 'draft_not_found' : `status_${latest.status}`,
-    };
+  if (existing.status !== 'approved') {
+    return { status: 'skipped', draftId, reason: `status_${existing.status}` };
   }
 
   const executedAt = new Date().toISOString();
+  let claimedDraft: ExecutableDraftRow | null = null;
 
   try {
-    await repo.runInTransaction(async (tx) => {
+    const claimedOutcome = await repo.runInTransaction<ExecuteApprovalOutcome>(async (tx) => {
+      const claimed = await tx.claimApprovedDraft(draftId, userId);
+      if (claimed === null) {
+        return { status: 'skipped', draftId, reason: 'draft_not_claimable' };
+      }
+
+      claimedDraft = claimed;
       await dispatchByActionType(tx, claimed, executedAt);
+      return {
+        status: 'executed',
+        draftId: claimed.id,
+        actionType: claimed.action_type,
+      };
     });
 
-    return {
-      status: 'executed',
-      draftId: claimed.id,
-      actionType: claimed.action_type,
-    };
+    if (claimedOutcome.status === 'skipped') {
+      const latest = await repo.findDraft(draftId, userId);
+      if (latest?.status === 'executed') {
+        return { status: 'noop_already_executed', draftId };
+      }
+      return {
+        status: 'skipped',
+        draftId,
+        reason: latest === null ? 'draft_not_found' : `status_${latest.status}`,
+      };
+    }
+
+    return claimedOutcome;
   } catch (error: unknown) {
     if (error instanceof DraftStateConflictError) {
       return {
         status: 'skipped',
-        draftId: claimed.id,
+        draftId,
         reason: 'draft_state_changed',
       };
     }
 
     if (error instanceof DomainExecutionError) {
+      const targetDraft = claimedDraft ?? existing;
       const reason = error.message;
       await repo.markDraftFailed(
-        claimed.id,
-        claimed.user_id,
+        targetDraft.id,
+        targetDraft.user_id,
         reason,
         {
-          user_id: claimed.user_id,
+          user_id: targetDraft.user_id,
           entity_type: 'action_draft',
-          entity_id: claimed.id,
+          entity_id: targetDraft.id,
           event: 'approval_failed',
           metadata: {
-            action_type: claimed.action_type,
+            action_type: targetDraft.action_type,
             reason,
             detail: reason,
           },
         },
         {
-          user_id: claimed.user_id,
-          action_draft_id: claimed.id,
+          user_id: targetDraft.user_id,
+          action_draft_id: targetDraft.id,
           channel: 'in_app',
           title: 'Eksekusi draf gagal',
-          body: `Draf "${claimed.title}" gagal dijalankan: ${reason}`,
+          body: `Draf "${targetDraft.title}" gagal dijalankan: ${reason}`,
         },
       );
 
       return {
         status: 'failed',
-        draftId: claimed.id,
+        draftId: targetDraft.id,
         reason,
       };
     }
 
-    const sanitizedDetail = sanitizeJobError(error);
-    try {
-      await repo.releaseDraftClaim(claimed.id, claimed.user_id);
-    } catch {
-      void 0;
-    }
-
-    throw new Error(sanitizedDetail);
+    throw new Error(sanitizeJobError(error));
   }
 }
 

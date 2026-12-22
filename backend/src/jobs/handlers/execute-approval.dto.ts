@@ -40,6 +40,7 @@ export interface NotificationInsertInput {
 }
 
 export interface ApprovalExecutorTx {
+  claimApprovedDraft(draftId: string, userId: string): Promise<ExecutableDraftRow | null>;
   upsertTransaction(input: TransactionUpsertInput): Promise<{ readonly id: string }>;
   adjustProductStock(
     productId: string,
@@ -58,8 +59,6 @@ export interface ApprovalExecutorTx {
 
 export interface ApprovalExecutorRepository {
   findDraft(draftId: string, userId: string): Promise<ExecutableDraftRow | null>;
-  claimApprovedDraft(draftId: string, userId: string): Promise<ExecutableDraftRow | null>;
-  releaseDraftClaim(draftId: string, userId: string): Promise<boolean>;
   runInTransaction<T>(fn: (tx: ApprovalExecutorTx) => Promise<T>): Promise<T>;
   markDraftFailed(
     draftId: string,

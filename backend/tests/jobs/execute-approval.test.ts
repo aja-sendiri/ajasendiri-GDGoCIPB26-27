@@ -45,7 +45,7 @@ function createFakeExecutorRepo(
   const auditLogs: AuditLogInputDto[] = [];
   const notifications: NotificationInsertInput[] = [];
   let failOnTransaction = false;
-  let releaseCalls = 0;
+  let failMidTransaction = false;
   let markFailedCalls = 0;
   let failAdjustProduct = false;
   let failMarkExecuted = false;
@@ -57,26 +57,6 @@ function createFakeExecutorRepo(
         return null;
       }
       return { ...row };
-    },
-
-    async claimApprovedDraft(draftId, userId) {
-      const row = drafts.get(draftId);
-      if (row === undefined || row.user_id !== userId || row.status !== 'approved') {
-        return null;
-      }
-      const executing = { ...row, status: 'executing' as const };
-      drafts.set(draftId, executing);
-      return { ...executing };
-    },
-
-    async releaseDraftClaim(draftId, userId) {
-      releaseCalls += 1;
-      const row = drafts.get(draftId);
-      if (row === undefined || row.user_id !== userId || row.status !== 'executing') {
-        return false;
-      }
-      drafts.set(draftId, { ...row, status: 'approved' });
-      return true;
     },
 
     async runInTransaction(fn) {
@@ -95,7 +75,20 @@ function createFakeExecutorRepo(
       const snapshotNotif = [...notifications];
 
       const tx: ApprovalExecutorTx = {
+        async claimApprovedDraft(draftId, userId) {
+          const row = drafts.get(draftId);
+          if (row === undefined || row.user_id !== userId || row.status !== 'approved') {
+            return null;
+          }
+          const executing = { ...row, status: 'executing' as const };
+          drafts.set(draftId, executing);
+          return { ...executing };
+        },
         async upsertTransaction(input) {
+          if (failMidTransaction) {
+            failMidTransaction = false;
+            throw new Error('connection reset mid-tx postgres://admin:secret@db.internal:5432/postgres');
+          }
           const existing = transactions.get(input.action_draft_id);
           const id = existing?.id ?? `tx-${transactions.size + 1}`;
           transactions.set(input.action_draft_id, { ...input, id });
@@ -161,7 +154,11 @@ function createFakeExecutorRepo(
     async markDraftFailed(draftId, userId, _sanitizedError, auditEntry, notification) {
       markFailedCalls += 1;
       const row = drafts.get(draftId);
-      if (row === undefined || row.user_id !== userId || row.status !== 'executing') {
+      if (
+        row === undefined ||
+        row.user_id !== userId ||
+        (row.status !== 'approved' && row.status !== 'executing')
+      ) {
         return false;
       }
       drafts.set(draftId, { ...row, status: 'failed' });
@@ -179,10 +176,12 @@ function createFakeExecutorRepo(
     movements,
     auditLogs,
     notifications,
-    getReleaseCalls: () => releaseCalls,
     getMarkFailedCalls: () => markFailedCalls,
     triggerInfraError: () => {
       failOnTransaction = true;
+    },
+    triggerMidTransactionError: () => {
+      failMidTransaction = true;
     },
     triggerAdjustStockNull: () => {
       failAdjustProduct = true;
@@ -334,7 +333,6 @@ describe('post-approval executor', () => {
       expect(thrown.message).not.toContain('secret');
       expect(thrown.message).not.toContain('db.internal');
     }
-    expect(env.getReleaseCalls()).toBe(1);
     expect(env.getMarkFailedCalls()).toBe(0);
     expect(env.drafts.get(DRAFT_ID)?.status).toBe('approved');
     expect(env.notifications.length).toBe(0);
@@ -379,5 +377,45 @@ describe('post-approval executor', () => {
     expect(conflictEnv.notifications.length).toBe(0);
     expect(conflictEnv.getMarkFailedCalls()).toBe(0);
     expect(conflictEnv.products.get(PRODUCT_ID)?.stock_qty).toBe(5);
+  });
+
+  test('mid-transaction crash rolls back executing claim to approved for retry and concurrent execution runs once', async () => {
+    const midTxEnv = createFakeExecutorRepo(
+      [makeDraft({ id: 'd-mid-tx', action_type: 'record_purchase' })],
+      [{ id: PRODUCT_ID, user_id: OWNER_ID, name: 'Arabika', stock_qty: 5 }],
+    );
+    midTxEnv.triggerMidTransactionError();
+
+    let midTxError: unknown;
+    try {
+      await executeApprovalDraft('d-mid-tx', OWNER_ID, midTxEnv.repo);
+    } catch (error: unknown) {
+      midTxError = error;
+    }
+    expect(midTxError).toBeInstanceOf(Error);
+    if (midTxError instanceof Error) {
+      expect(midTxError.message).not.toContain('secret');
+    }
+    expect(midTxEnv.drafts.get('d-mid-tx')?.status).toBe('approved');
+    expect(midTxEnv.getMarkFailedCalls()).toBe(0);
+
+    const retryOut = await executeApprovalDraft('d-mid-tx', OWNER_ID, midTxEnv.repo);
+    expect(retryOut.status).toBe('executed');
+    expect(midTxEnv.drafts.get('d-mid-tx')?.status).toBe('executed');
+    expect(midTxEnv.products.get(PRODUCT_ID)?.stock_qty).toBe(15);
+
+    const concurrentEnv = createFakeExecutorRepo(
+      [makeDraft({ id: 'd-conc', action_type: 'record_purchase' })],
+      [{ id: PRODUCT_ID, user_id: OWNER_ID, name: 'Arabika', stock_qty: 5 }],
+    );
+    const [first, second] = await Promise.all([
+      executeApprovalDraft('d-conc', OWNER_ID, concurrentEnv.repo),
+      executeApprovalDraft('d-conc', OWNER_ID, concurrentEnv.repo),
+    ]);
+    const statuses = [first.status, second.status].sort();
+    expect(statuses[0]).toBe('executed');
+    expect(statuses[1] === 'skipped' || statuses[1] === 'noop_already_executed').toBe(true);
+    expect(concurrentEnv.products.get(PRODUCT_ID)?.stock_qty).toBe(15);
+    expect(concurrentEnv.movements.length).toBe(1);
   });
 });
