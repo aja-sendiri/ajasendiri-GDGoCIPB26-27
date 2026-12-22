@@ -64,6 +64,7 @@ export interface ChatRepository {
     userId: string,
     input: EnqueueMessageDto,
     jobQueue: JobQueue,
+    rateLimits?: { readonly dailyLimit: number; readonly burstLimitPerMin: number },
   ): Promise<EnqueueMessageResult>;
   findRunById(runId: string, userId: string): Promise<AgentRunRecord | null>;
   listToolCallsForRun(runId: string, userId: string): Promise<ToolCallRecord[]>;

@@ -37,6 +37,7 @@ export interface ChatControllerDeps {
   readonly jobQueue?: JobQueue | undefined;
   readonly ssePollIntervalMs?: number | undefined;
   readonly sseKeepAliveMs?: number | undefined;
+  readonly sseMaxStreamDurationMs?: number | undefined;
 }
 
 export function createChatHandlers(deps: ChatControllerDeps = {}) {
@@ -125,6 +126,7 @@ export function createChatHandlers(deps: ChatControllerDeps = {}) {
         repo,
         pollIntervalMs: deps.ssePollIntervalMs,
         keepAliveMs: deps.sseKeepAliveMs,
+        maxStreamDurationMs: deps.sseMaxStreamDurationMs,
       });
     },
   };

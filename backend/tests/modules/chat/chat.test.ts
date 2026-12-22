@@ -13,7 +13,10 @@ import type {
 } from '../../../src/modules/chat/agent/agent.dto.js';
 import type { ChatRepository, ConversationRecord } from '../../../src/modules/chat/chat.dto.js';
 import { createChatRouter } from '../../../src/modules/chat/chat.route.js';
-import { cancelRunInTransaction } from '../../../src/modules/chat/chat.service.js';
+import {
+  cancelRunInTransaction,
+  enqueueMessageRunInTransaction,
+} from '../../../src/modules/chat/chat.service.js';
 
 const OWNER_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ID = '22222222-2222-4222-8222-222222222222';
@@ -674,6 +677,39 @@ describe('chat HTTP module and SSE replay', () => {
       'insert_ok',
       'release_savepoint',
     ]);
+
+    const fatalError = new Error('fatal connection lost');
+    let thrownFatal: unknown;
+    try {
+      await cancelRunInTransaction(
+        {
+          async query(text) {
+            const normalized = text.replace(/\s+/g, ' ').trim().toLowerCase();
+            if (normalized.startsWith('update public.agent_runs')) {
+              return [activeRun];
+            }
+            if (normalized === 'savepoint sp_cancel_event') {
+              return [];
+            }
+            if (normalized.startsWith('insert into public.agent_run_events')) {
+              throw fatalError;
+            }
+            if (
+              normalized === 'rollback to savepoint sp_cancel_event' ||
+              normalized === 'release savepoint sp_cancel_event'
+            ) {
+              throw new Error('secondary savepoint error');
+            }
+            return [];
+          },
+        },
+        RUN_ID,
+        OWNER_ID,
+      );
+    } catch (error: unknown) {
+      thrownFatal = error;
+    }
+    expect(thrownFatal).toBe(fatalError);
   });
 
   test('SSE emits : keep-alive\\n\\n while run is active and terminates cleanly when run completes', async () => {
@@ -703,5 +739,399 @@ describe('chat HTTP module and SSE replay', () => {
     const text = await sseRes.text();
     expect(text).toContain(': keep-alive\n\n');
     expect(text).toContain('event: done');
+  });
+
+  test('enqueueMessageRunInTransaction serializes with advisory lock, allows idempotent replay when full, and enforces limits', async () => {
+    const ops: string[] = [];
+    const replayResult = await enqueueMessageRunInTransaction(
+      {
+        async query(text) {
+          const normalized = text.replace(/\s+/g, ' ').trim().toLowerCase();
+          if (normalized.includes('pg_advisory_xact_lock')) {
+            ops.push('lock');
+            return [];
+          }
+          if (normalized.includes('from public.conversations')) {
+            ops.push('conv');
+            return [{ id: CONV_ID }];
+          }
+          if (normalized.includes('from public.agent_runs where user_id = $1 and idempotency_key')) {
+            ops.push('idempotency');
+            return [
+              {
+                id: RUN_ID,
+                conversation_id: CONV_ID,
+                trigger_message_id: MSG_ID,
+                status: 'queued',
+              },
+            ];
+          }
+          if (normalized.includes('count(*)')) {
+            ops.push('count');
+            return [{ total: 999 }];
+          }
+          return [];
+        },
+      },
+      OWNER_ID,
+      { conversation_id: CONV_ID, content: 'Retry', idempotency_key: 'k-existing' },
+      {
+        async enqueueAgentRun() {
+          throw new Error('Should not enqueue on replay');
+        },
+        async enqueueApprovedAction() {
+          throw new Error('Unused');
+        },
+        async claimNextJob() {
+          return null;
+        },
+        async completeJob() {
+          return false;
+        },
+        async failJob() {
+          return null;
+        },
+        async reclaimExpiredLeases() {
+          return 0;
+        },
+        async renewLease() {
+          return false;
+        },
+      },
+      { dailyLimit: 5, burstLimitPerMin: 2 },
+    );
+    expect(replayResult.idempotent_replay).toBe(true);
+    expect(ops).toEqual(['lock', 'conv', 'idempotency']);
+
+    const limitOps: string[] = [];
+    let countCall = 0;
+    let limitErr: unknown;
+    try {
+      await enqueueMessageRunInTransaction(
+        {
+          async query(text) {
+            const normalized = text.replace(/\s+/g, ' ').trim().toLowerCase();
+            if (normalized.includes('pg_advisory_xact_lock')) {
+              limitOps.push('lock');
+              return [];
+            }
+            if (normalized.includes('from public.conversations')) {
+              limitOps.push('conv');
+              return [{ id: CONV_ID }];
+            }
+            if (normalized.includes('from public.agent_runs where user_id = $1 and idempotency_key')) {
+              limitOps.push('idempotency');
+              return [];
+            }
+            if (normalized.includes('count(*)')) {
+              countCall += 1;
+              limitOps.push(`count_${countCall}`);
+              return [{ total: countCall === 1 ? 2 : 2 }];
+            }
+            return [];
+          },
+        },
+        OWNER_ID,
+        { conversation_id: CONV_ID, content: 'Fresh', idempotency_key: 'k-new' },
+        {
+          async enqueueAgentRun() {
+            throw new Error('Should not enqueue');
+          },
+          async enqueueApprovedAction() {
+            throw new Error('Unused');
+          },
+          async claimNextJob() {
+            return null;
+          },
+          async completeJob() {
+            return false;
+          },
+          async failJob() {
+            return null;
+          },
+          async reclaimExpiredLeases() {
+            return 0;
+          },
+          async renewLease() {
+            return false;
+          },
+        },
+        { dailyLimit: 5, burstLimitPerMin: 2 },
+      );
+    } catch (error: unknown) {
+      limitErr = error;
+    }
+    expect(limitErr).toBeInstanceOf(AppException);
+    if (limitErr instanceof AppException) {
+      expect(limitErr.statusCode).toBe(429);
+    }
+    expect(limitOps).toEqual(['lock', 'conv', 'idempotency', 'count_1']);
+
+    const fullOps: string[] = [];
+    let fullCountCall = 0;
+    const insertedOut = await enqueueMessageRunInTransaction(
+      {
+        async query(text) {
+          const normalized = text.replace(/\s+/g, ' ').trim().toLowerCase();
+          if (normalized.includes('pg_advisory_xact_lock')) {
+            fullOps.push('lock');
+            return [];
+          }
+          if (normalized.includes('from public.conversations')) {
+            fullOps.push('conv');
+            return [{ id: CONV_ID }];
+          }
+          if (normalized.includes('from public.agent_runs where user_id = $1 and idempotency_key')) {
+            fullOps.push('idempotency');
+            return [];
+          }
+          if (normalized.includes('count(*)')) {
+            fullCountCall += 1;
+            fullOps.push(`count_${fullCountCall}`);
+            return [{ total: 0 }];
+          }
+          if (normalized.startsWith('insert into public.chat_messages')) {
+            fullOps.push('insert_message');
+            return [{ id: MSG_ID }];
+          }
+          if (normalized.startsWith('insert into public.agent_runs')) {
+            fullOps.push('insert_run');
+            return [
+              {
+                id: RUN_ID,
+                conversation_id: CONV_ID,
+                trigger_message_id: MSG_ID,
+                status: 'queued',
+              },
+            ];
+          }
+          if (normalized.startsWith('update public.conversations')) {
+            fullOps.push('update_conv');
+            return [];
+          }
+          return [];
+        },
+      },
+      OWNER_ID,
+      { conversation_id: CONV_ID, content: 'Fresh', idempotency_key: 'k-ok' },
+      {
+        async enqueueAgentRun() {
+          fullOps.push('enqueue_job');
+          return {
+            id: 'job-1',
+            job_type: 'agent_run',
+            payload: {},
+            idempotency_key: `agent_run:${RUN_ID}`,
+            status: 'queued',
+            attempts: 0,
+            max_attempts: 3,
+            run_after: new Date().toISOString(),
+            locked_at: null,
+            locked_until: null,
+            worker_id: null,
+            last_error: null,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+        },
+        async enqueueApprovedAction() {
+          throw new Error('Unused');
+        },
+        async claimNextJob() {
+          return null;
+        },
+        async completeJob() {
+          return false;
+        },
+        async failJob() {
+          return null;
+        },
+        async reclaimExpiredLeases() {
+          return 0;
+        },
+        async renewLease() {
+          return false;
+        },
+      },
+      { dailyLimit: 5, burstLimitPerMin: 2 },
+    );
+    expect(insertedOut.idempotent_replay).toBe(false);
+    expect(fullOps).toEqual([
+      'lock',
+      'conv',
+      'idempotency',
+      'count_1',
+      'count_2',
+      'insert_message',
+      'insert_run',
+      'enqueue_job',
+      'update_conv',
+    ]);
+
+    let dailyCountCall = 0;
+    let dailyErr: unknown;
+    try {
+      await enqueueMessageRunInTransaction(
+        {
+          async query(text) {
+            const normalized = text.replace(/\s+/g, ' ').trim().toLowerCase();
+            if (normalized.includes('from public.conversations')) {
+              return [{ id: CONV_ID }];
+            }
+            if (normalized.includes('count(*)')) {
+              dailyCountCall += 1;
+              return [{ total: dailyCountCall === 1 ? 0 : 5 }];
+            }
+            return [];
+          },
+        },
+        OWNER_ID,
+        { conversation_id: CONV_ID, content: 'Daily', idempotency_key: 'k-daily' },
+        {
+          async enqueueAgentRun() {
+            throw new Error('Should not enqueue');
+          },
+          async enqueueApprovedAction() {
+            throw new Error('Unused');
+          },
+          async claimNextJob() {
+            return null;
+          },
+          async completeJob() {
+            return false;
+          },
+          async failJob() {
+            return null;
+          },
+          async reclaimExpiredLeases() {
+            return 0;
+          },
+          async renewLease() {
+            return false;
+          },
+        },
+        { dailyLimit: 5, burstLimitPerMin: 2 },
+      );
+    } catch (error: unknown) {
+      dailyErr = error;
+    }
+    expect(dailyErr).toBeInstanceOf(AppException);
+    if (dailyErr instanceof AppException) {
+      expect(dailyErr.statusCode).toBe(429);
+    }
+  });
+
+  test('SSE drains more than 100 missed events and emits reconnect on maxStreamDurationMs', async () => {
+    const env = createFakeChatEnv();
+    await env.testApp.request('/api/chat/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ title: 'Batch Test' }),
+    });
+    await env.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ conversation_id: CONV_ID, content: 'Many events' }),
+    });
+
+    const nowIso = new Date().toISOString();
+    for (let seq = 1; seq <= 205; seq += 1) {
+      env.events.push({
+        id: `e-${seq}`,
+        run_id: RUN_ID,
+        user_id: OWNER_ID,
+        seq,
+        event_type: 'step_completed',
+        payload: { seq },
+        created_at: nowIso,
+      });
+    }
+    if (env.runs[0] !== undefined) {
+      env.runs[0] = { ...env.runs[0], status: 'completed' };
+    }
+
+    const batchRes = await env.testApp.request(`/api/chat/runs/${RUN_ID}/events`, {
+      headers: { 'x-test-user': OWNER_ID },
+    });
+    const batchText = await batchRes.text();
+    expect(batchText).toContain('id: 1\n');
+    expect(batchText).toContain('id: 150\n');
+    expect(batchText).toContain('id: 205\n');
+    expect(batchText).toContain('event: done');
+
+    const reconnectEnv = createFakeChatEnv();
+    const reconnectApp = new Hono();
+    reconnectApp.onError(errorHandler);
+    await reconnectEnv.testApp.request('/api/chat/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ title: 'Reconnect Test' }),
+    });
+    await reconnectEnv.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ conversation_id: CONV_ID, content: 'Long stream' }),
+    });
+    const repo = {
+      async createConversation() {
+        throw new Error('Unused');
+      },
+      async listConversations() {
+        return [];
+      },
+      async findConversationById() {
+        return null;
+      },
+      async listMessages() {
+        return [];
+      },
+      async findLatestRunForConversation() {
+        return null;
+      },
+      async findExistingRunByIdempotencyKey() {
+        return null;
+      },
+      async countRunsSince() {
+        return 0;
+      },
+      async enqueueMessageRunAtomic() {
+        throw new Error('Unused');
+      },
+      async findRunById(id: string, userId: string) {
+        return reconnectEnv.runs.find((row) => row.id === id && row.user_id === userId) ?? null;
+      },
+      async listToolCallsForRun() {
+        return [];
+      },
+      async cancelRun() {
+        return null;
+      },
+      async listRunEventsAfter() {
+        return [];
+      },
+    } satisfies ChatRepository;
+
+    const authMw: MiddlewareHandler<{ Variables: AuthVariables }> = async (c, next) => {
+      c.set('user', { id: OWNER_ID, email: 'test@example.com', role: 'authenticated' });
+      c.set('accessToken', 'fake');
+      await next();
+    };
+    reconnectApp.route(
+      '/api/chat',
+      createChatRouter({
+        authMiddleware: authMw,
+        repo,
+        ssePollIntervalMs: 15,
+        sseKeepAliveMs: 200,
+        sseMaxStreamDurationMs: 40,
+      }),
+    );
+
+    const reconRes = await reconnectApp.request(`/api/chat/runs/${RUN_ID}/events`, {
+      headers: { 'x-test-user': OWNER_ID },
+    });
+    const reconText = await reconRes.text();
+    expect(reconText).toContain('event: reconnect');
+    expect(reconText).toContain('"last_seq":0');
   });
 });
