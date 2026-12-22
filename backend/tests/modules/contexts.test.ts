@@ -10,11 +10,19 @@ import type {
   CreateContextRecordInput,
   ListContextsQueryDto,
 } from '../../src/modules/contexts/contexts.dto.js';
-import { assertFileSignature, parseContextLocally } from '../../src/modules/contexts/contexts.parser.js';
+import {
+  assertFileSignature,
+  parseContextLocally,
+} from '../../src/modules/contexts/contexts.parser.js';
+import {
+  inferSourceType,
+  resolveStoredMimeType,
+} from '../../src/modules/contexts/contexts.request.js';
 import { toContextCreateResource } from '../../src/modules/contexts/contexts.resource.js';
 import {
   computeSha256Hex,
   deleteContextFile,
+  isOwnedStoragePath,
   registerContextFile,
   uploadContextFile,
 } from '../../src/modules/contexts/contexts.service.js';
@@ -330,5 +338,71 @@ describe('contexts guards', () => {
     );
     assert.equal(uploadedPaths.length, 1);
     assert.deepEqual(removedPaths, uploadedPaths);
+  });
+});
+
+describe('contexts storage path and image guards', () => {
+  it('accepts only clean paths inside the owner folder', () => {
+    assert.equal(isOwnedStoragePath(`${USER_ID}/default/nota.pdf`, USER_ID), true);
+    const unsafe = [
+      `${USER_ID}/../other-user/default/nota.pdf`,
+      `${USER_ID}/./nota.pdf`,
+      `${USER_ID}//nota.pdf`,
+      `${USER_ID}/default\\..\\nota.pdf`,
+      `${USER_ID}/%2e%2e/nota.pdf`,
+      `${USER_ID}/default/no\u0000ta.pdf`,
+      `${USER_ID}`,
+      `other-user/${USER_ID}/nota.pdf`,
+      `/${USER_ID}/nota.pdf`,
+    ];
+    for (const path of unsafe) {
+      assert.equal(isOwnedStoragePath(path, USER_ID), false, path);
+    }
+  });
+
+  it('does not touch storage when deleting a row with an unsafe path', async () => {
+    const { repo, rows, removedPaths } = createMockRepository();
+    const created = await repo.create({
+      user_id: USER_ID,
+      workspace_id: null,
+      file_name: 'legacy.pdf',
+      source_type: 'pdf',
+      storage_path: `${USER_ID}/../other-user/nota.pdf`,
+      mime_type: 'application/pdf',
+      file_size: 10,
+      content_hash: 'c'.repeat(64),
+      ai_status: 'pending',
+      ai_extracted_json: null,
+      ai_confidence: null,
+      error_message: null,
+    });
+    await deleteContextFile(created.id, USER_ID, repo);
+    assert.equal(rows.length, 0);
+    assert.deepEqual(removedPaths, []);
+  });
+
+  it('accepts raster images only and rejects SVG', () => {
+    assert.equal(inferSourceType('nota.png', 'image/png'), 'image');
+    assert.throws(() => inferSourceType('logo.svg', 'image/svg+xml'));
+  });
+
+  it('checks image magic bytes', () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    const gif = new TextEncoder().encode('GIF89a');
+    const bmp = new TextEncoder().encode('BM');
+    const webp = new TextEncoder().encode('RIFF\u0000\u0000\u0000\u0000WEBP');
+    for (const bytes of [png, jpeg, gif, bmp, webp]) {
+      assert.doesNotThrow(() => assertFileSignature('image', 'nota', bytes));
+    }
+    const html = new TextEncoder().encode('<html><script>alert(1)</script>');
+    assert.throws(() => assertFileSignature('image', 'nota.png', html));
+  });
+
+  it('stores a MIME type derived from the verified source type', () => {
+    assert.equal(resolveStoredMimeType('chat_text', 'chat.txt', 'text/html'), 'text/plain; charset=utf-8');
+    assert.equal(resolveStoredMimeType('pdf', 'nota.pdf', 'text/html'), 'application/pdf');
+    assert.equal(resolveStoredMimeType('xlsx', 'stok.csv', 'text/html'), 'text/csv; charset=utf-8');
+    assert.equal(resolveStoredMimeType('image', 'nota.png', 'IMAGE/PNG'), 'image/png');
   });
 });

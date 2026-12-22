@@ -22,20 +22,32 @@ const MAX_SAMPLE_ROWS = 20;
 const MAX_TEXT_PREVIEW = 4000;
 const MAX_ZIP_LISTED_ENTRIES = 100;
 const MAX_ZIP_ENTRIES = 1000;
-const MAX_ZIP_UNCOMPRESSED_BYTES = 200 * 1024 * 1024; // anti zip-bomb (xlsx juga zip)
+const MAX_ZIP_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
 const MAX_PDF_PAGES = 200;
 
-function startsWith(bytes: Uint8Array, signature: readonly number[]): boolean {
-  return signature.every((byte, index) => bytes[index] === byte);
+function startsWith(bytes: Uint8Array, signature: readonly number[], offset = 0): boolean {
+  return signature.every((byte, index) => bytes[offset + index] === byte);
 }
 
-const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04]; // "PK\x03\x04"
-const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d]; // "%PDF-"
+const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04];
+const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d];
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
+const GIF_SIGNATURE = [0x47, 0x49, 0x46, 0x38];
+const BMP_SIGNATURE = [0x42, 0x4d];
+const RIFF_SIGNATURE = [0x52, 0x49, 0x46, 0x46];
+const WEBP_SIGNATURE = [0x57, 0x45, 0x42, 0x50];
 
-/**
- * Tolak berkas yang isinya tidak cocok dengan ekstensinya (mis. .exe diganti nama jadi .pdf)
- * sebelum disimpan ke Storage.
- */
+function isRasterImage(bytes: Uint8Array): boolean {
+  return (
+    startsWith(bytes, PNG_SIGNATURE) ||
+    startsWith(bytes, JPEG_SIGNATURE) ||
+    startsWith(bytes, GIF_SIGNATURE) ||
+    startsWith(bytes, BMP_SIGNATURE) ||
+    (startsWith(bytes, RIFF_SIGNATURE) && startsWith(bytes, WEBP_SIGNATURE, 8))
+  );
+}
+
 export function assertFileSignature(
   sourceType: ContextSourceType,
   fileName: string,
@@ -44,16 +56,24 @@ export function assertFileSignature(
   const isCsv = fileName.toLowerCase().endsWith('.csv');
   let ok = true;
 
-  if (sourceType === 'pdf') ok = startsWith(bytes, PDF_SIGNATURE);
+  if (sourceType === 'image') ok = isRasterImage(bytes);
+  else if (sourceType === 'pdf') ok = startsWith(bytes, PDF_SIGNATURE);
   else if (sourceType === 'zip' || (sourceType === 'xlsx' && !isCsv)) {
     ok = startsWith(bytes, ZIP_SIGNATURE);
   } else if (sourceType === 'chat_text' || isCsv) {
-    ok = !bytes.subarray(0, 8192).includes(0); // teks tidak boleh mengandung byte NUL
+    ok = !bytes.subarray(0, 8192).includes(0);
   }
 
   if (!ok) {
     throw new AppException(400, 'Isi berkas tidak sesuai dengan formatnya. Pastikan berkas tidak rusak.');
   }
+}
+
+function readUncompressedSize(entry: object): number {
+  if (!('_data' in entry)) return 0;
+  const data = entry._data;
+  if (typeof data !== 'object' || data === null || !('uncompressedSize' in data)) return 0;
+  return typeof data.uncompressedSize === 'number' ? data.uncompressedSize : 0;
 }
 
 async function loadSafeZip(bytes: Uint8Array): Promise<JSZip> {
@@ -63,11 +83,7 @@ async function loadSafeZip(bytes: Uint8Array): Promise<JSZip> {
     throw new Error(`Arsip berisi lebih dari ${MAX_ZIP_ENTRIES} berkas`);
   }
 
-  // shortcut: _data is JSZip's private field (documented in its .d.ts); swap if JSZip changes it.
-  const totalUncompressed = entries.reduce((sum, entry) => {
-    const data = (entry as unknown as { _data?: { uncompressedSize?: number } })._data;
-    return sum + (data?.uncompressedSize ?? 0);
-  }, 0);
+  const totalUncompressed = entries.reduce((sum, entry) => sum + readUncompressedSize(entry), 0);
   if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
     throw new Error('Isi arsip terlalu besar setelah diekstrak');
   }
@@ -75,7 +91,6 @@ async function loadSafeZip(bytes: Uint8Array): Promise<JSZip> {
   return zip;
 }
 
-/** Pecah satu baris CSV, menghormati tanda kutip ("a, b" tetap satu sel). */
 function splitCsvLine(line: string): string[] {
   const cells: string[] = [];
   let current = '';
@@ -127,7 +142,7 @@ async function parseSpreadsheet(
     return parseCsvPreview(bytes);
   }
 
-  await loadSafeZip(bytes); // cek zip-bomb sebelum ExcelJS mengekstrak semuanya
+  await loadSafeZip(bytes);
   const workbook = new ExcelJS.Workbook();
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
@@ -178,7 +193,6 @@ async function parsePdf(bytes: Uint8Array): Promise<Record<string, unknown>> {
 
 async function parseZip(bytes: Uint8Array): Promise<Record<string, unknown>> {
   const zip = await loadSafeZip(bytes);
-  // JSZip sudah menormalkan nama "../x" saat load, jadi aman ditampilkan.
   const fileEntries = Object.values(zip.files).filter((entry) => !entry.dir);
 
   return {

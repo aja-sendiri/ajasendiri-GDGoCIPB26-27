@@ -9,7 +9,15 @@ import type {
   UploadContextDto,
 } from './contexts.dto.js';
 
-export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
+export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+
+const RASTER_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/bmp',
+]);
 
 export const contextSourceTypeSchema = z.enum([
   'xlsx',
@@ -95,6 +103,25 @@ async function readJsonBody(c: Context): Promise<unknown> {
   }
 }
 
+const SOURCE_TYPE_MIMES: Record<Exclude<ContextSourceType, 'image'>, string> = {
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pdf: 'application/pdf',
+  zip: 'application/zip',
+  chat_text: 'text/plain; charset=utf-8',
+};
+
+export function resolveStoredMimeType(
+  sourceType: ContextSourceType,
+  fileName: string,
+  mimeType: string,
+): string {
+  if (sourceType === 'image') return mimeType.toLowerCase();
+  if (sourceType === 'xlsx' && fileName.toLowerCase().endsWith('.csv')) {
+    return 'text/csv; charset=utf-8';
+  }
+  return SOURCE_TYPE_MIMES[sourceType];
+}
+
 export function inferSourceType(fileName: string, mimeType: string): ContextSourceType {
   const lowerName = fileName.toLowerCase();
   const lowerMime = mimeType.toLowerCase();
@@ -121,10 +148,7 @@ export function inferSourceType(fileName: string, mimeType: string): ContextSour
     return 'zip';
   }
 
-  if (
-    lowerMime.startsWith('image/') ||
-    /\.(png|jpe?g|webp|gif|bmp)$/i.test(lowerName)
-  ) {
+  if (RASTER_IMAGE_MIMES.has(lowerMime)) {
     return 'image';
   }
 
@@ -247,7 +271,7 @@ export async function parseUploadContextRequest(c: Context): Promise<UploadConte
   return {
     workspace_id: workspaceId,
     file_name: fileName,
-    mime_type: mimeType,
+    mime_type: resolveStoredMimeType(sourceType, fileName, mimeType),
     file_size: rawFile.size,
     source_type: sourceType,
     bytes,
