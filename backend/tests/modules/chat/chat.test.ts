@@ -1,0 +1,471 @@
+import { describe, expect, test } from 'bun:test';
+import { Hono, type MiddlewareHandler } from 'hono';
+import { app } from '../../../src/app.js';
+import { AppException } from '../../../src/exceptions/app-exception.js';
+import type { JobQueue } from '../../../src/jobs/job-queue.dto.js';
+import type { AuthVariables } from '../../../src/middleware/auth.js';
+import { errorHandler } from '../../../src/middleware/error-handler.js';
+import type {
+  AgentRunEventRecord,
+  AgentRunRecord,
+  ChatMessageRecord,
+  ToolCallRecord,
+} from '../../../src/modules/chat/agent/agent.dto.js';
+import type { ChatRepository, ConversationRecord } from '../../../src/modules/chat/chat.dto.js';
+import { createChatRouter } from '../../../src/modules/chat/chat.route.js';
+
+const OWNER_ID = '11111111-1111-4111-8111-111111111111';
+const OTHER_ID = '22222222-2222-4222-8222-222222222222';
+const CONV_ID = '33333333-3333-4333-8333-333333333333';
+const RUN_ID = '44444444-4444-4444-8444-444444444444';
+const MSG_ID = '55555555-5555-4555-8555-555555555555';
+
+function createFakeChatEnv() {
+  const conversations: ConversationRecord[] = [];
+  const messages: ChatMessageRecord[] = [];
+  const runs: AgentRunRecord[] = [];
+  const toolCalls: ToolCallRecord[] = [];
+  const events: AgentRunEventRecord[] = [];
+  const enqueuedJobs: string[] = [];
+  let convSeq = 0;
+  let msgSeq = 0;
+  let runSeq = 0;
+
+  const repo: ChatRepository = {
+    async createConversation(userId, title) {
+      convSeq += 1;
+      const nowIso = new Date().toISOString();
+      const row: ConversationRecord = {
+        id:
+          convSeq === 1
+            ? CONV_ID
+            : `33333333-3333-4333-8333-${String(convSeq).padStart(12, '0')}`,
+        user_id: userId,
+        title,
+        status: 'active',
+        metadata: {},
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      conversations.push(row);
+      return row;
+    },
+    async listConversations(userId, limit) {
+      return conversations.filter((row) => row.user_id === userId).slice(0, limit);
+    },
+    async findConversationById(id, userId) {
+      return conversations.find((row) => row.id === id && row.user_id === userId) ?? null;
+    },
+    async listMessages(conversationId, userId, limit) {
+      return messages
+        .filter((row) => row.conversation_id === conversationId && row.user_id === userId)
+        .slice(-limit);
+    },
+    async findLatestRunForConversation(conversationId, userId) {
+      const matched = runs.filter(
+        (row) => row.conversation_id === conversationId && row.user_id === userId,
+      );
+      return matched[matched.length - 1] ?? null;
+    },
+    async enqueueMessageRunAtomic(userId, input, jobQueue) {
+      const conv = conversations.find(
+        (row) => row.id === input.conversation_id && row.user_id === userId,
+      );
+      if (conv === undefined) {
+        throw new AppException(404, 'Percakapan tidak ditemukan.');
+      }
+
+      const runKey = `run:${input.idempotency_key}`;
+      const existingRun = runs.find(
+        (row) => row.user_id === userId && row.idempotency_key === runKey,
+      );
+      if (existingRun !== undefined) {
+        return {
+          conversation_id: existingRun.conversation_id,
+          message_id: existingRun.trigger_message_id ?? '',
+          run_id: existingRun.id,
+          status: existingRun.status,
+          idempotent_replay: true,
+        };
+      }
+
+      msgSeq += 1;
+      const nowIso = new Date().toISOString();
+      const messageId =
+        msgSeq === 1 ? MSG_ID : `55555555-5555-4555-8555-${String(msgSeq).padStart(12, '0')}`;
+      messages.push({
+        id: messageId,
+        conversation_id: input.conversation_id,
+        user_id: userId,
+        role: 'user',
+        content: input.content,
+        parts: [{ type: 'text', text: input.content }],
+        metadata: {},
+        idempotency_key: `msg:${input.idempotency_key}`,
+        created_at: nowIso,
+      });
+
+      runSeq += 1;
+      const runId =
+        runSeq === 1 ? RUN_ID : `44444444-4444-4444-8444-${String(runSeq).padStart(12, '0')}`;
+      const runRow: AgentRunRecord = {
+        id: runId,
+        conversation_id: input.conversation_id,
+        user_id: userId,
+        trigger_message_id: messageId,
+        assistant_message_id: null,
+        status: 'queued',
+        provider: 'openai-compatible',
+        model: 'secret-internal-model',
+        steps_used: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        error_message: null,
+        idempotency_key: runKey,
+        metadata: { internal_trace: 'strip-me' },
+        started_at: null,
+        completed_at: null,
+        cancelled_at: null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      runs.push(runRow);
+
+      await jobQueue.enqueueAgentRun({
+        run_id: runId,
+        conversation_id: input.conversation_id,
+        user_id: userId,
+        trigger_message_id: messageId,
+      });
+
+      return {
+        conversation_id: input.conversation_id,
+        message_id: messageId,
+        run_id: runId,
+        status: 'queued',
+        idempotent_replay: false,
+      };
+    },
+    async findRunById(runId, userId) {
+      return runs.find((row) => row.id === runId && row.user_id === userId) ?? null;
+    },
+    async listToolCallsForRun(runId, userId) {
+      return toolCalls.filter((row) => row.run_id === runId && row.user_id === userId);
+    },
+    async cancelRun(runId, userId) {
+      const idx = runs.findIndex(
+        (row) =>
+          row.id === runId &&
+          row.user_id === userId &&
+          (row.status === 'queued' || row.status === 'running'),
+      );
+      const current = runs[idx];
+      if (idx === -1 || current === undefined) {
+        return null;
+      }
+      const updated: AgentRunRecord = {
+        ...current,
+        status: 'cancelled',
+        cancelled_at: new Date().toISOString(),
+      };
+      runs[idx] = updated;
+      return updated;
+    },
+    async listRunEventsAfter(runId, userId, afterSeq, limit) {
+      return events
+        .filter((ev) => ev.run_id === runId && ev.user_id === userId && ev.seq > afterSeq)
+        .sort((a, b) => a.seq - b.seq)
+        .slice(0, limit);
+    },
+  };
+
+  const jobQueue: JobQueue = {
+    async enqueueAgentRun(payload) {
+      enqueuedJobs.push(payload.run_id);
+      const nowIso = new Date().toISOString();
+      return {
+        id: `job-${enqueuedJobs.length}`,
+        job_type: 'agent_run',
+        payload: { ...payload },
+        idempotency_key: `agent_run:${payload.run_id}`,
+        status: 'queued',
+        attempts: 0,
+        max_attempts: 3,
+        run_after: nowIso,
+        locked_at: null,
+        locked_until: null,
+        worker_id: null,
+        last_error: null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+    },
+    async enqueueApprovedAction() {
+      throw new Error('Unused');
+    },
+    async claimNextJob() {
+      return null;
+    },
+    async completeJob() {
+      return false;
+    },
+    async failJob() {
+      return null;
+    },
+    async reclaimExpiredLeases() {
+      return 0;
+    },
+    async renewLease() {
+      return false;
+    },
+  };
+
+  const authMiddleware: MiddlewareHandler<{ Variables: AuthVariables }> = async (c, next) => {
+    const rawUser = c.req.header('x-test-user');
+    if (rawUser === undefined) {
+      throw new AppException(401, 'Missing auth header');
+    }
+    c.set('user', { id: rawUser, email: 'test@example.com', role: 'authenticated' });
+    c.set('accessToken', 'fake-token');
+    await next();
+  };
+
+  const testApp = new Hono();
+  testApp.onError(errorHandler);
+  testApp.route(
+    '/api/chat',
+    createChatRouter({
+      authMiddleware,
+      repo,
+      jobQueue,
+      ssePollIntervalMs: 15,
+      sseKeepAliveMs: 40,
+    }),
+  );
+
+  return { testApp, runs, toolCalls, events, enqueuedJobs };
+}
+
+describe('chat HTTP module and SSE replay', () => {
+  test('all /api/chat routes reject unauthenticated requests with 401 envelope', async () => {
+    const routes: ReadonlyArray<{ readonly method: string; readonly path: string }> = [
+      { method: 'POST', path: '/api/chat/conversations' },
+      { method: 'GET', path: '/api/chat/conversations' },
+      { method: 'GET', path: `/api/chat/conversations/${CONV_ID}` },
+      { method: 'POST', path: '/api/chat/messages' },
+      { method: 'GET', path: `/api/chat/runs/${RUN_ID}` },
+      { method: 'POST', path: `/api/chat/runs/${RUN_ID}/cancel` },
+      { method: 'GET', path: `/api/chat/runs/${RUN_ID}/events` },
+    ];
+
+    for (const route of routes) {
+      const response = await app.request(route.path, { method: route.method });
+      expect(response.status).toBe(401);
+      const body: unknown = await response.json();
+      expect(body).toMatchObject({ success: false });
+    }
+  });
+
+  test('supports conversation creation, 202 idempotent enqueue, cross-tenant 404, and resource stripping', async () => {
+    const env = createFakeChatEnv();
+
+    const createRes = await env.testApp.request('/api/chat/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ title: 'Stok Kopi' }),
+    });
+    expect(createRes.status).toBe(201);
+    const createText = await createRes.text();
+    expect(createText).not.toContain(OWNER_ID);
+    const createdJson = JSON.parse(createText) as { data: { id: string } };
+    expect(createdJson.data.id).toBe(CONV_ID);
+
+    const listRes = await env.testApp.request('/api/chat/conversations', {
+      headers: { 'x-test-user': OWNER_ID },
+    });
+    expect(listRes.status).toBe(200);
+    expect((await env.testApp.request('/api/chat/conversations', { headers: { 'x-test-user': OTHER_ID } })).status).toBe(200);
+
+    const firstMsg = await env.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({
+        conversation_id: CONV_ID,
+        content: 'Cek stok kopi Arabika',
+        idempotency_key: 'client-key-1',
+      }),
+    });
+    expect(firstMsg.status).toBe(202);
+    const firstBody = (await firstMsg.json()) as { data: { run_id: string; status: string } };
+    expect(firstBody.data.run_id).toBe(RUN_ID);
+    expect(firstBody.data.status).toBe('queued');
+
+    const replayMsg = await env.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({
+        conversation_id: CONV_ID,
+        content: 'Cek stok kopi Arabika',
+        idempotency_key: 'client-key-1',
+      }),
+    });
+    expect(replayMsg.status).toBe(202);
+    const replayBody = (await replayMsg.json()) as { data: { run_id: string } };
+    expect(replayBody.data.run_id).toBe(RUN_ID);
+    expect(env.enqueuedJobs.length).toBe(1);
+
+    env.toolCalls.push({
+      id: 'tc-row-1',
+      run_id: RUN_ID,
+      user_id: OWNER_ID,
+      tool_call_id: 'tc-1',
+      tool_name: 'read_products',
+      step_number: 1,
+      status: 'completed',
+      args: { secret_internal_arg: 'strip-me-arg' },
+      result_summary: { count: 1 },
+      error_message: null,
+      latency_ms: 12,
+      created_at: new Date().toISOString(),
+    });
+
+    const detailRes = await env.testApp.request(`/api/chat/conversations/${CONV_ID}`, {
+      headers: { 'x-test-user': OWNER_ID },
+    });
+    expect(detailRes.status).toBe(200);
+    const detailRaw = await detailRes.text();
+    expect(detailRaw).not.toContain(OWNER_ID);
+    expect(detailRaw).not.toContain('strip-me');
+
+    const runRes = await env.testApp.request(`/api/chat/runs/${RUN_ID}`, {
+      headers: { 'x-test-user': OWNER_ID },
+    });
+    expect(runRes.status).toBe(200);
+    const runRaw = await runRes.text();
+    expect(runRaw).not.toContain(OWNER_ID);
+    expect(runRaw).not.toContain('strip-me-arg');
+    expect(runRaw).not.toContain('secret-internal-model');
+
+    expect(
+      (await env.testApp.request(`/api/chat/conversations/${CONV_ID}`, { headers: { 'x-test-user': OTHER_ID } })).status,
+    ).toBe(404);
+    expect(
+      (await env.testApp.request(`/api/chat/runs/${RUN_ID}`, { headers: { 'x-test-user': OTHER_ID } })).status,
+    ).toBe(404);
+    expect(
+      (
+        await env.testApp.request(`/api/chat/runs/${RUN_ID}/cancel`, {
+          method: 'POST',
+          headers: { 'x-test-user': OTHER_ID },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await env.testApp.request(`/api/chat/runs/${RUN_ID}/events`, { headers: { 'x-test-user': OTHER_ID } })).status,
+    ).toBe(404);
+  });
+
+  test('cancel guards terminal state with 409 and rejects invalid inputs with 400', async () => {
+    const env = createFakeChatEnv();
+
+    await env.testApp.request('/api/chat/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ title: 'Test' }),
+    });
+    await env.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ conversation_id: CONV_ID, content: 'Halo' }),
+    });
+
+    const firstCancel = await env.testApp.request(`/api/chat/runs/${RUN_ID}/cancel`, {
+      method: 'POST',
+      headers: { 'x-test-user': OWNER_ID },
+    });
+    expect(firstCancel.status).toBe(200);
+
+    const secondCancel = await env.testApp.request(`/api/chat/runs/${RUN_ID}/cancel`, {
+      method: 'POST',
+      headers: { 'x-test-user': OWNER_ID },
+    });
+    expect(secondCancel.status).toBe(409);
+
+    expect(
+      (await env.testApp.request('/api/chat/conversations/bad-uuid', { headers: { 'x-test-user': OWNER_ID } })).status,
+    ).toBe(400);
+    expect(
+      (await env.testApp.request('/api/chat/runs/bad-uuid', { headers: { 'x-test-user': OWNER_ID } })).status,
+    ).toBe(400);
+    expect(
+      (
+        await env.testApp.request('/api/chat/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+          body: JSON.stringify({ conversation_id: CONV_ID, content: '   ' }),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await env.testApp.request(`/api/chat/runs/${RUN_ID}/events?afterSeq=-1`, {
+          headers: { 'x-test-user': OWNER_ID },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await env.testApp.request(`/api/chat/runs/${RUN_ID}/events?afterSeq=1.5`, {
+          headers: { 'x-test-user': OWNER_ID },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await env.testApp.request(`/api/chat/runs/${RUN_ID}/events`, {
+          headers: { 'x-test-user': OWNER_ID, 'Last-Event-ID': 'not-a-number' },
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  test('SSE endpoint replays events strictly after max(Last-Event-ID, afterSeq) and closes on terminal status', async () => {
+    const env = createFakeChatEnv();
+    await env.testApp.request('/api/chat/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ title: 'SSE Test' }),
+    });
+    await env.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ conversation_id: CONV_ID, content: 'Proses' }),
+    });
+
+    const nowIso = new Date().toISOString();
+    env.events.push(
+      { id: 'e1', run_id: RUN_ID, user_id: OWNER_ID, seq: 1, event_type: 'run_started', payload: {}, created_at: nowIso },
+      { id: 'e2', run_id: RUN_ID, user_id: OWNER_ID, seq: 2, event_type: 'tool_call_started', payload: { tool: 'read_products' }, created_at: nowIso },
+      { id: 'e3', run_id: RUN_ID, user_id: OWNER_ID, seq: 3, event_type: 'run_completed', payload: {}, created_at: nowIso },
+    );
+    if (env.runs[0] !== undefined) {
+      env.runs[0] = { ...env.runs[0], status: 'completed' };
+    }
+
+    const sseRes = await env.testApp.request(`/api/chat/runs/${RUN_ID}/events?afterSeq=1`, {
+      headers: { 'x-test-user': OWNER_ID, 'Last-Event-ID': '2' },
+    });
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+    expect(sseRes.headers.get('cache-control')).toContain('no-cache');
+    expect(sseRes.headers.get('x-accel-buffering')).toBe('no');
+
+    const body = await sseRes.text();
+    expect(body).not.toContain('run_started');
+    expect(body).not.toContain('tool_call_started');
+    expect(body).toContain('id: 3');
+    expect(body).toContain('event: run_completed');
+    expect(body).toContain('event: done');
+    expect(body).not.toContain(OWNER_ID);
+  });
+});
