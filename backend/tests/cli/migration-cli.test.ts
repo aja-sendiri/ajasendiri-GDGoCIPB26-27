@@ -133,6 +133,45 @@ describe('migration-files', () => {
       .filter((line) => line.startsWith('--') && line !== '-- @up' && line !== '-- @down');
     expect(nonDirectiveCommentLines).toEqual([]);
 
+    const workspaceIconMigration = realFiles.find((file) =>
+      file.name.endsWith('_add_icon_to_workspaces_and_tighten_rls.sql'),
+    );
+    expect(workspaceIconMigration).toBeDefined();
+    expect(workspaceIconMigration?.hasMarkers).toBe(true);
+    expect(workspaceIconMigration?.upSql).toContain("add column if not exists icon text not null default 'store'");
+    expect(workspaceIconMigration?.upSql).toContain('chk_workspaces_icon');
+    for (const iconKey of [
+      'store',
+      'coffee',
+      'utensils',
+      'shopping-bag',
+      'warehouse',
+      'building-2',
+      'briefcase',
+      'factory',
+      'truck',
+      'package',
+      'sparkles',
+      'layers',
+    ]) {
+      expect(workspaceIconMigration?.upSql).toContain(`'${iconKey}'`);
+    }
+    expect(workspaceIconMigration?.upSql).toContain('drop policy if exists "workspaces_delete_own" on public.workspaces');
+    expect(workspaceIconMigration?.upSql).toContain('revoke delete on public.workspaces from authenticated');
+    expect(workspaceIconMigration?.downSql).toContain('grant delete on public.workspaces to authenticated');
+    expect(workspaceIconMigration?.downSql).toContain('create policy "workspaces_delete_own" on public.workspaces');
+    expect(workspaceIconMigration?.downSql).toContain('drop constraint if exists chk_workspaces_icon');
+    expect(workspaceIconMigration?.downSql).toContain('drop column if exists icon');
+    const rawIconSql = await readFile(
+      join(DEFAULT_MIGRATIONS_DIR, workspaceIconMigration?.name ?? ''),
+      'utf8',
+    );
+    const iconCommentLines = rawIconSql
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('--') && line !== '-- @up' && line !== '-- @down');
+    expect(iconCommentLines).toEqual([]);
+
     const tempDir = await mkdtemp(join(tmpdir(), 'artha-migrations-'));
     try {
       await writeFile(join(tempDir, '2026-12-21_092030_second.sql'), '-- @up\nselect 2;\n-- @down\nselect 2;\n');
