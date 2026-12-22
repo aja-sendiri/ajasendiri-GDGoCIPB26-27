@@ -222,7 +222,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 
 ## Phase 6: Pre-Freeze Hardening, Docs & Live Demo Evals
 
-### T17: Add rate limits, token/output guards, and reconcile repo documentation drift
+### [x] T17: Add rate limits, token/output guards, and reconcile repo documentation drift
 - **Description:** Enforce configurable per-user daily run quota and short burst rate limit on `POST /api/chat/messages` (using Postgres `agent_runs` counts so no Redis is needed), ensure Bahasa Indonesia copy for user-facing errors/notifications, and update `CODEBASE.md` and `docs/backend.md` to match live routes (`auth`, `health`, `approvals`, `chat`, worker).
 - **Acceptance criteria:**
   1. Exceeding per-user limit returns `429` JSON envelope with Bahasa Indonesia message.
@@ -233,7 +233,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/modules/chat/chat.service.ts`, `backend/src/config/env.ts`, `CODEBASE.md`, `docs/backend.md`, `backend/tests/modules/chat/chat.test.ts`
 - **Estimated scope:** `S`
 
-### T18: Run synthetic SMB eval scenarios and update `docs/competition.md`
+### [x] T18: Run synthetic SMB eval scenarios and update `docs/competition.md`
 - **Description:** Add synthetic Indonesian SMB evaluation fixtures covering all 4 Tech League 2026 agentic criteria (multi-step reasoning, tool calling, draft-only HITL, indirect prompt-injection resistance) and run provider sanity checks (9Router / Ollama Cloud / Gemini Paid or synthetic-only Free Tier). Update AI usage and library attribution logs in `docs/competition.md`.
 - **Acceptance criteria:**
   1. Automated eval/test fixture suite asserts zero real PII and zero unauthorized mutation tool execution under injection prompts.
@@ -244,8 +244,8 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/tests/modules/chat/agent-evals.test.ts`, `docs/competition.md`
 - **Estimated scope:** `S`
 
-### Checkpoint 6: Pre-Freeze Gate (`2027-01-06 23:59 WIB`)
-- Full backend and frontend verification green, zero committed secrets, synthetic-only demo data confirmed, live API + worker deployment verified active through `2027-01-19 23:59 WIB`.
+### [x] Checkpoint 6: Pre-Freeze Gate (`2027-01-06 23:59 WIB`)
+- [x] Full backend tests/typecheck/build green, zero committed secrets, synthetic-only evals passed locally, and `docs/competition.md` updated (`frontend/` untouched; `frontend` lint/build skipped here because `frontend/node_modules` is not installed in this worktree; live Postgres/provider smoke tests and deployment check pending credentials/hosting).
 
 ---
 

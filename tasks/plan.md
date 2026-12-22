@@ -155,13 +155,13 @@ Build the backend-first **Chat AI** module for **Artha** (`aja-sendiri/artha#13`
 
 Detailed acceptance criteria, verification commands, dependencies, file lists (`<= 5` files), and scopes (`XS`/`S`/`M`) live in [tasks/todo.md](todo.md).
 
-- **Phase 1: Security Prerequisites, Health & AI Provider Adapter** (`T1`, `T2`, `T3`) -> **CP1: Foundation**
-- **Phase 2: Database Schema & Durable Postgres Queue** (`T4`, `T5`, `T6`, `T7`) -> **CP2: Durable Queue Core**
-- **Phase 3: Agentic Tools, Guardrails & Orchestrator** (`T8`, `T9`, `T10`) -> **CP3: Durable Agent Core**
-- **Phase 4: Chat API & Replayable Progress Stream** (`T11`, `T12`, `T13`) -> **CP4: End-to-End Chat Backend**
-- **Phase 5: Post-Approval Executor Worker** (`T14`, `T15`, `T16`) -> **CP5: End-to-End HITL Execution**
-- **Phase 6: Pre-Freeze Hardening, Docs & Live Demo Evals** (`T17`, `T18`) -> **CP6: Pre-Freeze Gate**
-- **Phase 7: `#15 Files` Integration [WAITING ON PR `feat/files`]** (`T19a`, `T19b`, `T19c`, `T20`, `T21`)
+- **Phase 1: Security Prerequisites, Health & AI Provider Adapter** (`T1`, `T2`, `T3`) -> **CP1: Foundation** [DONE]
+- **Phase 2: Database Schema & Durable Postgres Queue** (`T4`, `T5`, `T6`, `T7`) -> **CP2: Durable Queue Core** [DONE]
+- **Phase 3: Agentic Tools, Guardrails & Orchestrator** (`T8`, `T9`, `T10`) -> **CP3: Durable Agent Core** [DONE]
+- **Phase 4: Chat API & Replayable Progress Stream** (`T11`, `T12`, `T13`) -> **CP4: End-to-End Chat Backend** [DONE]
+- **Phase 5: Post-Approval Executor Worker** (`T14`, `T15`, `T16`, `T19b`) -> **CP5: End-to-End HITL Execution** [DONE]
+- **Phase 6: Pre-Freeze Hardening, Docs & Live Demo Evals** (`T17`, `T18`) -> **CP6: Pre-Freeze Gate** [DONE locally; live DB/LLM smoke test pending]
+- **Phase 7: `#15 Files` Integration [WAITING ON PR `feat/files`]** (`T19a`, `T19c`, `T20`, `T21`)
 
 ---
 

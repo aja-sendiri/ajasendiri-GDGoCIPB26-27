@@ -93,7 +93,11 @@ Perbarui bagian ini setiap kali menambah *library*, *template*, aset, atau memak
 | Komponen UI / *Template* | `shadcn/ui` (*primitives* di `frontend/src/components/ui/`), `@fontsource-variable/geist` | Cek lisensi resmi (`MIT` / `OFL` - verifikasi ulang sebelum *submission*) | Komponen dasar UI dan *font* cadangan yang dikustomisasi |
 | Aset gambar / ikon / data *dummy* | `[Isi oleh tim jika menambah foto/ilustrasi/dataset]` | `[Lisensi / sintetis]` | `[Halaman atau fitur]` |
 
-## 7. Data Pribadi & Konten
+## 7. Data Pribadi, Privasi Penyedia AI & Status Evaluasi Agen
 
 - Seluruh data pada akun demo, *seed*, tangkapan layar Proposal, Poster, Video Demonstrasi, dan *Pitch Deck* **wajib berupa data sintetis/fiktif** atau *open data* sesuai lisensi.
 - Data pribadi nyata hanya diperbolehkan dengan bukti persetujuan tertulis dari pemilik data.
+- **Catatan privasi *provider* LLM:** *Gemini Free Tier* tidak mengecualikan Indonesia dari kebijakan peningkatan produk berbasis data pengguna. Oleh karena itu, jangan mengirim data pribadi nyata ke *Gemini Free Tier*; gunakan *Paid Tier*, *Ollama Cloud*, atau *endpoint* *9Router* yang terverifikasi untuk data nyata, dan batasi demo/pengembangan pada data sintetis.
+- **Ringkasan hasil evaluasi (`T18`):**
+  - **Uji *mock*/unit lokal (`backend/tests/modules/chat/agent-evals.test.ts`):** Lulus untuk ke-4 kriteria *agentic* (dekomposisi *multi-step*, *tool calling* ber-*closure* `userId`, *draft-only* HITL `pending_review`, serta ketahanan *indirect prompt injection* dengan *wrapping* `<untrusted_data level="2">` dan *stripping* *field* terlarang) memakai data sintetis tanpa PII nyata.
+  - **Uji *provider* AI *live* & Postgres *live*:** **Belum dijalankan** pada *worktree* lokal ini karena `DATABASE_URL` dan *API key* penyedia AI tidak diset; wajib dijalankan pada lingkungan *staging*/demo sebelum *code freeze* `2027-01-06 23.59 WIB`.
