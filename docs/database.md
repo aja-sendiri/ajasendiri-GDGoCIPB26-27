@@ -39,7 +39,7 @@ Every timestamped migration uses explicit markers:
 - `public.profiles`
 - `public.contacts`
 - `public.products`
-- `public.documents` (dilebur ke `public.context_files` oleh migrasi `2026-12-22_152411_unify_documents_into_context_files.sql`)
+- `public.documents` (dropped and replaced by `public.context_files` in `2026-12-22_152411_unify_documents_into_context_files.sql`)
 - `public.action_drafts` (unique constraint `uq_action_drafts_user_idempotency` on `(user_id, idempotency_key)`)
 - `public.transactions`
 - `public.stock_movements`
@@ -48,8 +48,8 @@ Every timestamped migration uses explicit markers:
 
 Additional resources created in `0001_initial_schema.sql`:
 
-- Private Storage bucket: `receipts` (policy dicabut oleh migrasi unify; pakai bucket `context-files` dari `2026-12-21_160500_create_context_files_table.sql`).
-- Berkas usaha disimpan di `public.context_files`; `action_drafts.context_file_id` adalah FK ke tabel ini (menggantikan `document_id`).
+- Private Storage bucket: `receipts` (policies revoked by the unify migration; use the `context-files` bucket from `2026-12-21_160500_create_context_files_table.sql`, and delete `receipts` from the Supabase Dashboard because Supabase blocks deleting buckets via SQL).
+- Business files live in `public.context_files`; `action_drafts.context_file_id` references it (replacing `document_id`).
 - Realtime publication (`supabase_realtime`): `public.notifications` and `public.action_drafts`.
 
 ## Grants, RLS & Security Definer Rules
