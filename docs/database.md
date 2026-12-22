@@ -43,7 +43,7 @@ Every timestamped migration uses explicit markers:
 - `public.action_drafts` (unique constraint `uq_action_drafts_user_idempotency` on `(user_id, idempotency_key)`)
 - `public.transactions`
 - `public.stock_movements`
-- `public.notifications`
+- `public.notifications` (`channel` is `in_app`, `email`, or `both` and `telegram_message_id` is renamed to `email_message_id` in `2026-12-22_230521_switch_notifications_channel_to_email.sql`)
 - `public.audit_logs`
 
 Additional resources created in `0001_initial_schema.sql`:
