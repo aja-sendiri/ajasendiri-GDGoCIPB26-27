@@ -9,7 +9,7 @@ Proyek ini dikembangkan untuk cabang *Software Development* **Tech League 2026**
 ### Tersedia di *branch* `main` saat ini
 - **Alur Persetujuan (*Approvals* HITL):** Daftar, detail, pembuatan draf, keputusan *approve*/*reject* atomik (`pending_review` -> `approved` / `rejected`), penghapusan draf, pencegahan duplikasi via `idempotency_key`, dan pencatatan *audit log* (`public.audit_logs`).
 - **Arsitektur *Backend* Modular (6-file):** API server Hono dengan validasi *Zod*, pembatasan *field* respons (`*.resource.ts`), format *envelope* seragam `{ success, message, data }`, dan pola *dependency injection* repositori untuk *unit test*.
-- **Antarmuka *Frontend Feature-Sliced*:** SPA React + Vite dengan *design token* `oklch` (*light* dan *dark mode*), validasi *runtime* respons API via `apiRequest<T>()`, dan komponen aksesibel berbasis `shadcn/ui`.
+- **Antarmuka *Frontend Feature-Sliced*:** SPA React + Vite+ dengan *design token* `oklch` (*light* dan *dark mode*), validasi *runtime* respons API via `apiRequest<T>()`, dan komponen aksesibel berbasis `shadcn/ui`.
 - **Fondasi Basis Data & *Tooling* CLI:** 9 tabel inti Supabase Postgres, *private Storage bucket* `receipts`, publikasi *Realtime* (`notifications`, `action_drafts`), CLI migrasi (`-- @up` / `-- @down`), dan generator modul untuk *backend* serta *frontend*.
 
 ### Dalam Pengembangan / Rencana (*Planned*)
@@ -24,7 +24,7 @@ Versi eksak seluruh dependensi mengacu pada [backend/package.json](backend/packa
 
 - ***Runtime* & *Package Manager*:** Bun
 - ***Backend*:** Hono, Zod, `@supabase/supabase-js`, TypeScript (`nodenext`), `bun test`
-- ***Frontend*:** React, React Router, Vite, Tailwind CSS v4, `shadcn/ui` (`radix-ui`), `lucide-react`, `sonner`, `react-hook-form`, Zod
+- ***Frontend*:** React, React Router, Vite+ (`vite-plus`, *bundler* & *lint-only* Oxlint), Tailwind CSS v4, `shadcn/ui` (`radix-ui`), `lucide-react`, `sonner`, `react-hook-form`, Zod, `bun test`
 - **Basis Data, *Auth* & *Storage*:** Supabase (Postgres, Auth, Storage, Realtime)
 - **Dependensi AI, *Queue* & Dokumen (terpasang, belum di-*wire* di `main`):** `ai`, `@ai-sdk/groq`, `@ai-sdk/react`, `bullmq`, `ioredis`, `unpdf`, `exceljs`, `jszip`
 
@@ -75,7 +75,7 @@ bun run dev
 
 ```bash
 cd backend && bun run test && bun run typecheck && bun run build
-cd frontend && bun run lint && bun run build
+cd frontend && bun run test && bun run lint && bun run build
 ```
 
 ## Contoh Penggunaan (*Usage Example*)

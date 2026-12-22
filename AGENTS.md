@@ -49,5 +49,5 @@ Verify live facts directly from `backend/package.json`, `frontend/package.json`,
 - Inspect `git status` and `git diff` before staging specific paths (avoid blind `git add .`, `git add -A`, or `git commit -a`).
 - Run matching verification before concluding changes:
   - Backend: `cd backend && bun run test && bun run typecheck && bun run build`
-  - Frontend: `cd frontend && bun run lint && bun run build`
+  - Frontend: `cd frontend && bun run test && bun run lint && bun run build`
   - Docs-only: verify relative markdown links, check claims against live files, and confirm no secrets or restricted strings appear.

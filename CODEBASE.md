@@ -6,7 +6,7 @@ Compact architecture index for **Artha** (`main` branch). Read the linked doc un
 
 - **Product:** Human-in-the-Loop (HITL) AI operations copilot for Indonesian SMBs (UMKM), built for **Tech League 2026 - Software Development** (GDGoC IPB University).
 - **Runtime:** Bun (`bun@1.4.0` declared in `frontend/package.json`; local runtime verified on `1.4.5`).
-- **Packages:** Independent `backend/` (Hono API server on `:3000`) and `frontend/` (React + Vite SPA on `:5173`), with no root `package.json` and no cross-package relative imports.
+- **Packages:** Independent `backend/` (Hono API server on `:3000`) and `frontend/` (React + Vite+ SPA on `:5173`), with no root `package.json` and no cross-package relative imports.
   - Note: Empty/legacy local directories (`apps/`, `packages/`, `research/`) are outside the active source layout.
 
 ## Documentation Map
@@ -44,7 +44,7 @@ Compact architecture index for **Artha** (`main` branch). Read the linked doc un
 ## Known Drifts & Gaps
 
 - **No CI workflow:** `.github/workflows/` does not exist yet; run backend and frontend verification scripts locally.
-- **No frontend test runner:** `frontend/package.json` has `lint` and `build`, without a `test` script.
+- **Frontend toolchain:** `frontend/` runs on `vite-plus` (`vp dev`, `vp build`, `vp preview`, lint-only `vp check` via `check.fmt: false` and `tsc -b` in `build`) plus `bun test` (`bun run test`).
 - **Relative imports in `approvals`:** `frontend/src/features/approvals/` still uses `../` imports instead of `@/` (tracked for a separate refactor).
 - **Waiting on PR `feat/files` (`#15`):** `T19a` (`context_file_id`, `risk_level`, `workspace_id`, `chat_message_files`), `T19c` (frontend `'executing'` badge/tab), `T20` (`contexts.parser.ts` hardening + `requireAuth`), and `T21` (`FileContextRepository` Supabase adapter) wait for `feat/files` PR merge.
 - **Live Postgres / provider smoke tests pending:** `DATABASE_URL` and live AI credentials are not configured in this worktree; mock/unit suites pass locally.
