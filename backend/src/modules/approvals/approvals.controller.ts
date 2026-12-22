@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { successResponse } from '../../helpers/response.js';
-import type { AuthVariables } from '../../middleware/auth.js';
+import type { WorkspaceVariables } from '../../middleware/workspace.js';
 import {
   parseApprovalDecisionRequest,
   parseApprovalIdParam,
@@ -17,49 +17,54 @@ import {
 } from './approvals.service.js';
 
 export async function handleListApprovals(
-  c: Context<{ Variables: AuthVariables }>,
+  c: Context<{ Variables: WorkspaceVariables }>,
 ): Promise<Response> {
   const user = c.get('user');
+  const workspaceId = c.get('workspaceId');
   const query = parseListApprovalsRequest(c);
-  const rows = await listApprovals(query, user.id);
+  const rows = await listApprovals(query, user.id, workspaceId);
   return successResponse(c, toApprovalsListResource(rows));
 }
 
 export async function handleShowApproval(
-  c: Context<{ Variables: AuthVariables }>,
+  c: Context<{ Variables: WorkspaceVariables }>,
 ): Promise<Response> {
   const user = c.get('user');
+  const workspaceId = c.get('workspaceId');
   const { id } = parseApprovalIdParam(c);
-  const row = await findApprovalById(id, user.id);
+  const row = await findApprovalById(id, user.id, workspaceId);
   return successResponse(c, toApprovalResource(row));
 }
 
 export async function handleCreateApproval(
-  c: Context<{ Variables: AuthVariables }>,
+  c: Context<{ Variables: WorkspaceVariables }>,
 ): Promise<Response> {
   const user = c.get('user');
+  const workspaceId = c.get('workspaceId');
   const input = await parseCreateApprovalRequest(c);
-  const row = await createApproval(input, user.id);
+  const row = await createApproval(input, user.id, workspaceId);
   return successResponse(c, toApprovalResource(row), 'Approval draft created', 201);
 }
 
 export async function handleDecideApproval(
-  c: Context<{ Variables: AuthVariables }>,
+  c: Context<{ Variables: WorkspaceVariables }>,
 ): Promise<Response> {
   const user = c.get('user');
+  const workspaceId = c.get('workspaceId');
   const { id } = parseApprovalIdParam(c);
   const input = await parseApprovalDecisionRequest(c);
-  const row = await decideApproval(id, input, user.id);
+  const row = await decideApproval(id, input, user.id, workspaceId);
   const message =
     input.decision === 'approve' ? 'Approval draft approved' : 'Approval draft rejected';
   return successResponse(c, toApprovalResource(row), message);
 }
 
 export async function handleDeleteApproval(
-  c: Context<{ Variables: AuthVariables }>,
+  c: Context<{ Variables: WorkspaceVariables }>,
 ): Promise<Response> {
   const user = c.get('user');
+  const workspaceId = c.get('workspaceId');
   const { id } = parseApprovalIdParam(c);
-  await deleteApproval(id, user.id);
+  await deleteApproval(id, user.id, workspaceId);
   return successResponse(c, null, 'Approval draft deleted');
 }
