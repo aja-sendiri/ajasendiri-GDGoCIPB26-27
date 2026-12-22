@@ -21,6 +21,122 @@ export interface ExtractWithRepairOptions<T> {
 
 const MAX_REPAIR_ATTEMPTS = 1;
 const MAX_PREVIOUS_OUTPUT_CHARS = 4000;
+const MAX_ERROR_WALK_DEPTH = 3;
+const SAFE_PROVIDER_LABEL_RE = /^[a-zA-Z0-9._-]{1,40}$/;
+
+function sanitizeProviderLabel(provider: string | undefined): string {
+  if (provider !== undefined && SAFE_PROVIDER_LABEL_RE.test(provider)) {
+    return provider;
+  }
+  return 'ai-provider';
+}
+
+function resolveProviderLabel(model: LanguageModel): string {
+  if (
+    typeof model === 'object' &&
+    model !== null &&
+    'provider' in model &&
+    typeof model.provider === 'string'
+  ) {
+    return sanitizeProviderLabel(model.provider);
+  }
+  return sanitizeProviderLabel(env.aiProvider);
+}
+
+function isValidHttpStatus(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 100 &&
+    value <= 599
+  );
+}
+
+interface InspectedErrorSignals {
+  readonly statusCode: number | null;
+  readonly isLoadApiKeyError: boolean;
+  readonly isTimeout: boolean;
+}
+
+function inspectUpstreamError(error: unknown, depth = 0): InspectedErrorSignals {
+  if (typeof error !== 'object' || error === null || depth > MAX_ERROR_WALK_DEPTH) {
+    return { statusCode: null, isLoadApiKeyError: false, isTimeout: false };
+  }
+
+  const record = error as Record<string, unknown>;
+  const name = typeof record.name === 'string' ? record.name : '';
+  const code = typeof record.code === 'string' ? record.code : '';
+  const directStatus = isValidHttpStatus(record.statusCode) ? record.statusCode : null;
+  const directLoadKey = name === 'AI_LoadAPIKeyError' || name === 'LoadAPIKeyError';
+  const directTimeout =
+    name === 'TimeoutError' ||
+    name === 'AbortError' ||
+    code === 'ETIMEDOUT' ||
+    code === 'UND_ERR_HEADERS_TIMEOUT' ||
+    code === 'UND_ERR_BODY_TIMEOUT';
+
+  const nestedCandidates: unknown[] = [];
+  if ('lastError' in record) {
+    nestedCandidates.push(record.lastError);
+  }
+  if ('cause' in record) {
+    nestedCandidates.push(record.cause);
+  }
+
+  let statusCode = directStatus;
+  let isLoadApiKeyError = directLoadKey;
+  let isTimeout = directTimeout;
+
+  for (const candidate of nestedCandidates) {
+    const nested = inspectUpstreamError(candidate, depth + 1);
+    if (statusCode === null && nested.statusCode !== null) {
+      statusCode = nested.statusCode;
+    }
+    isLoadApiKeyError = isLoadApiKeyError || nested.isLoadApiKeyError;
+    isTimeout = isTimeout || nested.isTimeout;
+  }
+
+  return { statusCode, isLoadApiKeyError, isTimeout };
+}
+
+export function toSanitizedAiException(
+  error: unknown,
+  provider?: string,
+): AppException {
+  const safeProvider = sanitizeProviderLabel(provider);
+  const { statusCode, isLoadApiKeyError, isTimeout } = inspectUpstreamError(error);
+
+  if (statusCode === 429) {
+    return new AppException(429, `AI provider (${safeProvider}) rate limit exceeded (HTTP 429).`);
+  }
+
+  if (statusCode === 401 || statusCode === 403 || statusCode === 503) {
+    return new AppException(
+      503,
+      `AI provider (${safeProvider}) is unavailable or rejected credentials (HTTP ${statusCode}).`,
+    );
+  }
+
+  if (isLoadApiKeyError) {
+    return new AppException(
+      503,
+      `AI provider (${safeProvider}) credentials are missing or invalid.`,
+    );
+  }
+
+  if (isTimeout) {
+    return new AppException(503, `AI provider (${safeProvider}) request timed out.`);
+  }
+
+  if (statusCode !== null) {
+    return new AppException(
+      502,
+      `AI provider (${safeProvider}) returned an error (HTTP ${statusCode}).`,
+    );
+  }
+
+  return new AppException(502, `AI provider (${safeProvider}) request failed.`);
+}
 
 export function getLanguageModel(config: AiModelConfig = env): LanguageModel {
   if (config.aiApiKey === '') {
@@ -120,32 +236,43 @@ export async function extractWithRepair<T>(
   options: ExtractWithRepairOptions<T>,
 ): Promise<T> {
   const model = options.model ?? getLanguageModel();
+  const providerLabel = resolveProviderLabel(model);
   const requestedRepairs = options.maxRepairAttempts ?? MAX_REPAIR_ATTEMPTS;
-  const maxRepairs = Math.min(Math.max(0, Math.trunc(requestedRepairs)), MAX_REPAIR_ATTEMPTS);
+  const normalizedRepairs = Number.isFinite(requestedRepairs)
+    ? Math.trunc(requestedRepairs)
+    : MAX_REPAIR_ATTEMPTS;
+  const maxRepairs = Math.min(Math.max(0, normalizedRepairs), MAX_REPAIR_ATTEMPTS);
 
   let prompt = options.prompt;
   let lastError = 'Output failed validation.';
 
   for (let attempt = 0; attempt <= maxRepairs; attempt += 1) {
-    const result = await generateText({
-      model,
-      prompt,
-      ...(options.system !== undefined ? { system: options.system } : {}),
-    });
+    let resultText: string;
+    try {
+      const result = await generateText({
+        model,
+        prompt,
+        ...(options.system !== undefined ? { system: options.system } : {}),
+      });
+      resultText = result.text;
+    } catch (error: unknown) {
+      throw toSanitizedAiException(error, providerLabel);
+    }
 
-    const validation = parseJsonAndValidate(result.text, options.schema);
+    const validation = parseJsonAndValidate(resultText, options.schema);
     if (validation.ok) {
       return validation.data;
     }
 
     lastError = validation.reason;
     if (attempt < maxRepairs) {
-      prompt = buildRepairPrompt(options.prompt, result.text, lastError);
+      prompt = buildRepairPrompt(options.prompt, resultText, lastError);
     }
   }
 
-  throw new AppException(
-    502,
-    `Structured AI output failed validation after repair attempt: ${lastError}`,
-  );
+  const message =
+    maxRepairs === 0
+      ? `Structured AI output failed validation: ${lastError}`
+      : `Structured AI output failed validation after repair attempt: ${lastError}`;
+  throw new AppException(502, message);
 }

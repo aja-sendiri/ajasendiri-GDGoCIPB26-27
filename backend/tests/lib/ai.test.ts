@@ -7,7 +7,11 @@ import {
   loadEnvConfig,
 } from '../../src/config/env.js';
 import { AppException } from '../../src/exceptions/app-exception.js';
-import { extractWithRepair, getLanguageModel } from '../../src/lib/ai.js';
+import {
+  extractWithRepair,
+  getLanguageModel,
+  toSanitizedAiException,
+} from '../../src/lib/ai.js';
 
 function makeMockTextResult(text: string) {
   return {
@@ -19,6 +23,14 @@ function makeMockTextResult(text: string) {
     },
     warnings: [],
   };
+}
+
+function makeUpstreamError(
+  message: string,
+  extra: Record<string, unknown>,
+): Error {
+  const err = new Error(message);
+  return Object.assign(err, extra);
 }
 
 describe('env config and AI provider adapter', () => {
@@ -37,7 +49,7 @@ describe('env config and AI provider adapter', () => {
     expect(isSupabaseConfigured(config)).toBe(false);
   });
 
-  test('loadEnvConfig trims values, strips trailing slash, and validates bounds', () => {
+  test('loadEnvConfig trims values, normalizes URL, validates bounds, and rejects unsafe URLs', () => {
     const config = loadEnvConfig({
       SUPABASE_URL: 'https://example.supabase.co',
       SUPABASE_SERVICE_ROLE_KEY: 'service-key-placeholder',
@@ -61,11 +73,58 @@ describe('env config and AI provider adapter', () => {
     expect(isAiConfigured(config)).toBe(true);
     expect(isSupabaseConfigured(config)).toBe(true);
 
+    const rootUrlConfig = loadEnvConfig({
+      AI_PROVIDER: 'openai-compatible',
+      AI_BASE_URL: 'https://router.example.com/',
+      AI_API_KEY: 'test-key',
+      AI_MODEL: 'llama-test',
+    });
+    expect(rootUrlConfig.aiBaseUrl).toBe('https://router.example.com');
+
+    const googleConfig = loadEnvConfig({
+      AI_PROVIDER: 'google',
+      AI_API_KEY: 'google-key',
+      AI_MODEL: 'gemini-2.5-flash',
+    });
+    expect(googleConfig.aiProvider).toBe('google');
+    expect(isAiConfigured(googleConfig)).toBe(true);
+
+    const groqConfig = loadEnvConfig({
+      AI_PROVIDER: 'groq',
+      AI_API_KEY: 'groq-key',
+      AI_MODEL: 'llama-3.3-70b-versatile',
+    });
+    expect(groqConfig.aiProvider).toBe('groq');
+    expect(isAiConfigured(groqConfig)).toBe(true);
+
+    expect(isAiConfigured(loadEnvConfig({ AI_PROVIDER: 'google', AI_MODEL: 'gemini-2.5-flash' }))).toBe(false);
+    expect(isAiConfigured(loadEnvConfig({ AI_PROVIDER: 'groq', AI_API_KEY: 'groq-key' }))).toBe(false);
+    expect(
+      isAiConfigured(
+        loadEnvConfig({
+          AI_PROVIDER: 'openai-compatible',
+          AI_API_KEY: 'test-key',
+          AI_MODEL: 'llama-test',
+        }),
+      ),
+    ).toBe(false);
+
     expect(() => loadEnvConfig({ AI_PROVIDER: 'unknown-vendor' })).toThrow(/AI_PROVIDER/);
     expect(() => loadEnvConfig({ AI_BASE_URL: 'not-a-url' })).toThrow(/AI_BASE_URL/);
     expect(() => loadEnvConfig({ AI_BASE_URL: 'ftp://example.com/v1' })).toThrow(/http/);
+    expect(() => loadEnvConfig({ AI_BASE_URL: 'https://user:pass@router.example.com/v1' })).toThrow(
+      /credentials/,
+    );
+    expect(() => loadEnvConfig({ AI_BASE_URL: 'https://router.example.com/v1?key=secret' })).toThrow(
+      /query/,
+    );
+    expect(() => loadEnvConfig({ AI_BASE_URL: 'https://router.example.com/v1#frag' })).toThrow(
+      /fragment/,
+    );
     expect(() => loadEnvConfig({ AI_MAX_STEPS: '0' })).toThrow(/AI_MAX_STEPS/);
     expect(() => loadEnvConfig({ AI_MAX_STEPS: '99' })).toThrow(/AI_MAX_STEPS/);
+    expect(() => loadEnvConfig({ AI_MAX_STEPS: '2.5' })).toThrow(/AI_MAX_STEPS/);
+    expect(() => loadEnvConfig({ AI_MAX_STEPS: 'abc' })).toThrow(/AI_MAX_STEPS/);
     expect(() => loadEnvConfig({ WORKER_POLL_INTERVAL_MS: '10' })).toThrow(
       /WORKER_POLL_INTERVAL_MS/,
     );
@@ -117,6 +176,30 @@ describe('env config and AI provider adapter', () => {
         aiApiKey: 'dummy-key',
         aiModel: 'model-compat',
       },
+      {
+        aiProvider: 'google' as const,
+        aiBaseUrl: '',
+        aiApiKey: '',
+        aiModel: 'gemini-2.5-flash',
+      },
+      {
+        aiProvider: 'google' as const,
+        aiBaseUrl: '',
+        aiApiKey: 'dummy-google-key',
+        aiModel: '',
+      },
+      {
+        aiProvider: 'groq' as const,
+        aiBaseUrl: '',
+        aiApiKey: '',
+        aiModel: 'llama-3.3-70b-versatile',
+      },
+      {
+        aiProvider: 'groq' as const,
+        aiBaseUrl: '',
+        aiApiKey: 'dummy-groq-key',
+        aiModel: '',
+      },
     ];
 
     for (const cfg of missingConfigs) {
@@ -131,6 +214,67 @@ describe('env config and AI provider adapter', () => {
         expect(caught.statusCode).toBe(503);
       }
     }
+  });
+
+  test('toSanitizedAiException maps upstream errors without leaking sensitive details', () => {
+    const rateLimited = toSanitizedAiException(
+      makeUpstreamError('Rate limit sk-secret-123 https://internal.local/v1', {
+        statusCode: 429,
+        responseBody: '{"secret":"sk-secret-123"}',
+      }),
+      'openai-compatible',
+    );
+    expect(rateLimited.statusCode).toBe(429);
+    expect(rateLimited.message).toBe('AI provider (openai-compatible) rate limit exceeded (HTTP 429).');
+    expect(rateLimited.message).not.toContain('sk-secret-123');
+    expect(rateLimited.message).not.toContain('internal.local');
+
+    const unauthorized = toSanitizedAiException(
+      makeUpstreamError('Invalid key sk-secret-999', { statusCode: 401 }),
+      'google',
+    );
+    expect(unauthorized.statusCode).toBe(503);
+    expect(unauthorized.message).toBe(
+      'AI provider (google) is unavailable or rejected credentials (HTTP 401).',
+    );
+
+    const forbidden = toSanitizedAiException(
+      makeUpstreamError('Denied', { statusCode: 403 }),
+      'groq',
+    );
+    expect(forbidden.statusCode).toBe(503);
+
+    const unavailable = toSanitizedAiException(
+      makeUpstreamError('Overloaded', { statusCode: 503 }),
+      'groq',
+    );
+    expect(unavailable.statusCode).toBe(503);
+
+    const loadKeyErr = new Error('Missing key sk-secret-key');
+    loadKeyErr.name = 'AI_LoadAPIKeyError';
+    const mappedLoadKey = toSanitizedAiException(loadKeyErr, 'google');
+    expect(mappedLoadKey.statusCode).toBe(503);
+    expect(mappedLoadKey.message).not.toContain('sk-secret-key');
+
+    const timeoutErr = new Error('Timed out calling https://secret.example.com');
+    timeoutErr.name = 'TimeoutError';
+    const mappedTimeout = toSanitizedAiException(timeoutErr, 'openai-compatible');
+    expect(mappedTimeout.statusCode).toBe(503);
+    expect(mappedTimeout.message).toBe('AI provider (openai-compatible) request timed out.');
+
+    const nestedRetryErr = makeUpstreamError('Retry failed', {
+      lastError: makeUpstreamError('Bad gateway sk-leak', { statusCode: 502 }),
+    });
+    const mappedRetry = toSanitizedAiException(nestedRetryErr, 'bad provider/secret');
+    expect(mappedRetry.statusCode).toBe(502);
+    expect(mappedRetry.message).toBe('AI provider (ai-provider) returned an error (HTTP 502).');
+    expect(mappedRetry.message).not.toContain('sk-leak');
+    expect(mappedRetry.message).not.toContain('secret');
+
+    const generic = toSanitizedAiException(new Error('raw stack sk-xyz'), 'groq');
+    expect(generic.statusCode).toBe(502);
+    expect(generic.message).toBe('AI provider (groq) request failed.');
+    expect(generic.message).not.toContain('sk-xyz');
   });
 
   test('extractWithRepair parses valid fenced JSON without retrying', async () => {
@@ -209,7 +353,107 @@ describe('env config and AI provider adapter', () => {
     expect(caught).toBeInstanceOf(AppException);
     if (caught instanceof AppException) {
       expect(caught.statusCode).toBe(502);
-      expect(caught.message).toMatch(/validation/i);
+      expect(caught.message).toMatch(/after repair attempt/i);
+    }
+  });
+
+  test('extractWithRepair handles maxRepairAttempts 0, -1, and NaN cleanly', async () => {
+    const schema = z.object({ title: z.string().min(1) });
+
+    const zeroModel = new MockLanguageModelV4({
+      doGenerate: [makeMockTextResult('invalid json')],
+    });
+    let zeroError: unknown;
+    try {
+      await extractWithRepair({
+        model: zeroModel,
+        schema,
+        prompt: 'Extract title.',
+        maxRepairAttempts: 0,
+      });
+    } catch (error: unknown) {
+      zeroError = error;
+    }
+    expect(zeroModel.doGenerateCalls.length).toBe(1);
+    expect(zeroError).toBeInstanceOf(AppException);
+    if (zeroError instanceof AppException) {
+      expect(zeroError.statusCode).toBe(502);
+      expect(zeroError.message).not.toMatch(/after repair attempt/i);
+    }
+
+    const negModel = new MockLanguageModelV4({
+      doGenerate: [makeMockTextResult('invalid json')],
+    });
+    let negError: unknown;
+    try {
+      await extractWithRepair({
+        model: negModel,
+        schema,
+        prompt: 'Extract title.',
+        maxRepairAttempts: -1,
+      });
+    } catch (error: unknown) {
+      negError = error;
+    }
+    expect(negModel.doGenerateCalls.length).toBe(1);
+    expect(negError).toBeInstanceOf(AppException);
+    if (negError instanceof AppException) {
+      expect(negError.statusCode).toBe(502);
+      expect(negError.message).not.toMatch(/after repair attempt/i);
+    }
+
+    const nanModel = new MockLanguageModelV4({
+      doGenerate: [
+        makeMockTextResult('invalid json'),
+        makeMockTextResult('{"title":"Recovered"}'),
+      ],
+    });
+    const recovered = await extractWithRepair({
+      model: nanModel,
+      schema,
+      prompt: 'Extract title.',
+      maxRepairAttempts: Number.NaN,
+    });
+    expect(recovered).toEqual({ title: 'Recovered' });
+    expect(nanModel.doGenerateCalls.length).toBe(2);
+  });
+
+  test('extractWithRepair sanitizes upstream generateText errors without leaking secrets', async () => {
+    const schema = z.object({ title: z.string().min(1) });
+    const failingModel = new MockLanguageModelV4({
+      provider: 'openai-compatible.chat',
+      doGenerate: async () => {
+        throw makeUpstreamError(
+          'Request to https://secret-gateway.internal/v1 failed with Bearer sk-ultra-secret',
+          {
+            statusCode: 429,
+            url: 'https://secret-gateway.internal/v1/chat/completions',
+            responseBody: '{"error":"rate limit for sk-ultra-secret"}',
+          },
+        );
+      },
+    });
+
+    let caught: unknown;
+    try {
+      await extractWithRepair({
+        model: failingModel,
+        schema,
+        prompt: 'Extract title with private-prompt-data.',
+      });
+    } catch (error: unknown) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(AppException);
+    if (caught instanceof AppException) {
+      expect(caught.statusCode).toBe(429);
+      expect(caught.message).toBe(
+        'AI provider (openai-compatible.chat) rate limit exceeded (HTTP 429).',
+      );
+      expect(caught.message).not.toContain('sk-ultra-secret');
+      expect(caught.message).not.toContain('secret-gateway.internal');
+      expect(caught.message).not.toContain('private-prompt-data');
     }
   });
 });

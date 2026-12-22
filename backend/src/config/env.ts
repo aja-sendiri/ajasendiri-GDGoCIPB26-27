@@ -82,7 +82,15 @@ function parseAiBaseUrl(rawUrl: string | undefined): string {
     throw new Error('AI_BASE_URL must use http or https protocol.');
   }
 
-  return trimmed.replace(/\/+$/, '');
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new Error('AI_BASE_URL must not contain embedded credentials.');
+  }
+
+  if (parsed.search !== '' || parsed.hash !== '') {
+    throw new Error('AI_BASE_URL must not contain query parameters or fragments.');
+  }
+
+  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
 }
 
 function parseBoundedInt(
