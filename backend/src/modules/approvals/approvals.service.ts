@@ -35,10 +35,6 @@ const actionDraftRowSchema = z.object({
 
 const actionDraftRowsSchema = z.array(actionDraftRowSchema);
 
-const profileIdRowSchema = z.object({
-  id: z.string(),
-});
-
 function parseRow(raw: unknown): ActionDraftRowDto {
   const parsed = actionDraftRowSchema.safeParse(raw);
   if (!parsed.success) {
@@ -60,16 +56,13 @@ function isUniqueViolation(error: { readonly code?: string }): boolean {
 }
 
 export const supabaseApprovalsRepository: ApprovalsRepository = {
-  async list(query: ListApprovalsQueryDto, userId: string | null): Promise<ActionDraftRowDto[]> {
+  async list(query: ListApprovalsQueryDto, userId: string): Promise<ActionDraftRowDto[]> {
     const supabase = getSupabaseAdmin();
     let builder = supabase
       .from('action_drafts')
       .select(ACTION_DRAFT_COLUMNS)
+      .eq('user_id', userId)
       .order('created_at', { ascending: false });
-
-    if (userId !== null) {
-      builder = builder.eq('user_id', userId);
-    }
 
     if (query.status !== undefined) {
       builder = builder.eq('status', query.status);
@@ -83,36 +76,13 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
     return parseRows(data ?? []);
   },
 
-  async findById(id: string, userId: string | null): Promise<ActionDraftRowDto | null> {
-    const supabase = getSupabaseAdmin();
-    let builder = supabase
-      .from('action_drafts')
-      .select(ACTION_DRAFT_COLUMNS)
-      .eq('id', id);
-
-    if (userId !== null) {
-      builder = builder.eq('user_id', userId);
-    }
-
-    const { data, error } = await builder.maybeSingle();
-    if (error !== null) {
-      throw new AppException(500, error.message);
-    }
-
-    if (data === null) {
-      return null;
-    }
-
-    return parseRow(data);
-  },
-
-  async findDefaultUserId(): Promise<string | null> {
+  async findById(id: string, userId: string): Promise<ActionDraftRowDto | null> {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
-      .from('profiles')
-      .select('id')
-      .order('created_at', { ascending: true })
-      .limit(1)
+      .from('action_drafts')
+      .select(ACTION_DRAFT_COLUMNS)
+      .eq('id', id)
+      .eq('user_id', userId)
       .maybeSingle();
 
     if (error !== null) {
@@ -123,12 +93,7 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
       return null;
     }
 
-    const parsed = profileIdRowSchema.safeParse(data);
-    if (!parsed.success) {
-      throw new AppException(500, 'Database row for profiles failed validation');
-    }
-
-    return parsed.data.id;
+    return parseRow(data);
   },
 
   async create(input: CreateApprovalDto, userId: string): Promise<ActionDraftRowDto> {
@@ -165,20 +130,18 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
     expectedStatus: ApprovalStatus,
     nextStatus: ApprovalStatus,
     reviewedAt: string,
-    userId: string | null,
+    userId: string,
   ): Promise<ActionDraftRowDto | null> {
     const supabase = getSupabaseAdmin();
-    let builder = supabase
+    const { data, error } = await supabase
       .from('action_drafts')
       .update({ status: nextStatus, reviewed_at: reviewedAt })
       .eq('id', id)
-      .eq('status', expectedStatus);
+      .eq('status', expectedStatus)
+      .eq('user_id', userId)
+      .select(ACTION_DRAFT_COLUMNS)
+      .maybeSingle();
 
-    if (userId !== null) {
-      builder = builder.eq('user_id', userId);
-    }
-
-    const { data, error } = await builder.select(ACTION_DRAFT_COLUMNS).maybeSingle();
     if (error !== null) {
       throw new AppException(500, error.message);
     }
@@ -190,15 +153,15 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
     return parseRow(data);
   },
 
-  async deleteById(id: string, userId: string | null): Promise<boolean> {
+  async deleteById(id: string, userId: string): Promise<boolean> {
     const supabase = getSupabaseAdmin();
-    let builder = supabase.from('action_drafts').delete().eq('id', id);
+    const { data, error } = await supabase
+      .from('action_drafts')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select('id');
 
-    if (userId !== null) {
-      builder = builder.eq('user_id', userId);
-    }
-
-    const { data, error } = await builder.select('id');
     if (error !== null) {
       throw new AppException(500, error.message);
     }
@@ -217,7 +180,7 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
 
 export async function listApprovals(
   query: ListApprovalsQueryDto,
-  userId: string | null,
+  userId: string,
   repo: ApprovalsRepository = supabaseApprovalsRepository,
 ): Promise<ActionDraftRowDto[]> {
   return repo.list(query, userId);
@@ -225,7 +188,7 @@ export async function listApprovals(
 
 export async function findApprovalById(
   id: string,
-  userId: string | null,
+  userId: string,
   repo: ApprovalsRepository = supabaseApprovalsRepository,
 ): Promise<ActionDraftRowDto> {
   const row = await repo.findById(id, userId);
@@ -237,20 +200,16 @@ export async function findApprovalById(
 
 export async function createApproval(
   input: CreateApprovalDto,
-  userId: string | null,
+  userId: string,
   repo: ApprovalsRepository = supabaseApprovalsRepository,
 ): Promise<ActionDraftRowDto> {
-  const ownerId = userId ?? (await repo.findDefaultUserId());
-  if (ownerId === null) {
-    throw new AppException(400, 'No user profile found to own this approval draft');
-  }
-  return repo.create(input, ownerId);
+  return repo.create(input, userId);
 }
 
 export async function decideApproval(
   id: string,
   input: ApprovalDecisionDto,
-  userId: string | null,
+  userId: string,
   repo: ApprovalsRepository = supabaseApprovalsRepository,
 ): Promise<ActionDraftRowDto> {
   const nextStatus: ApprovalStatus = input.decision === 'approve' ? 'approved' : 'rejected';
@@ -286,7 +245,7 @@ export async function decideApproval(
 
 export async function deleteApproval(
   id: string,
-  userId: string | null,
+  userId: string,
   repo: ApprovalsRepository = supabaseApprovalsRepository,
 ): Promise<void> {
   const deleted = await repo.deleteById(id, userId);

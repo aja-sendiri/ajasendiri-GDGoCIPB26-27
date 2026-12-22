@@ -72,17 +72,16 @@ export interface AuditLogInputDto {
 }
 
 export interface ApprovalsRepository {
-  list(query: ListApprovalsQueryDto, userId: string | null): Promise<ActionDraftRowDto[]>;
-  findById(id: string, userId: string | null): Promise<ActionDraftRowDto | null>;
-  findDefaultUserId(): Promise<string | null>;
+  list(query: ListApprovalsQueryDto, userId: string): Promise<ActionDraftRowDto[]>;
+  findById(id: string, userId: string): Promise<ActionDraftRowDto | null>;
   create(input: CreateApprovalDto, userId: string): Promise<ActionDraftRowDto>;
   transitionStatus(
     id: string,
     expectedStatus: ApprovalStatus,
     nextStatus: ApprovalStatus,
     reviewedAt: string,
-    userId: string | null,
+    userId: string,
   ): Promise<ActionDraftRowDto | null>;
-  deleteById(id: string, userId: string | null): Promise<boolean>;
+  deleteById(id: string, userId: string): Promise<boolean>;
   recordAuditLog(entry: AuditLogInputDto): Promise<void>;
 }
