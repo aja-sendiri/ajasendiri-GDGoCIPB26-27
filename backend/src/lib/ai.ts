@@ -15,14 +15,19 @@ export interface ExtractWithRepairOptions<T> {
   readonly model?: LanguageModel | undefined;
   readonly schema: z.ZodType<T>;
   readonly system?: string | undefined;
+  readonly instructions?: string | undefined;
   readonly prompt: string;
   readonly maxRepairAttempts?: number | undefined;
+  readonly abortSignal?: AbortSignal | undefined;
+  readonly timeoutMs?: number | undefined;
 }
 
 const MAX_REPAIR_ATTEMPTS = 1;
 const MAX_PREVIOUS_OUTPUT_CHARS = 4000;
 const MAX_ERROR_WALK_DEPTH = 3;
 const SAFE_PROVIDER_LABEL_RE = /^[a-zA-Z0-9._-]{1,40}$/;
+const JSON_ONLY_NO_TOOL_INSTRUCTIONS =
+  'Respond with ONLY a single raw JSON object matching the requested schema. Do not wrap the output in markdown code fences, do not include prose before or after the JSON, and do not call any tools.';
 
 function sanitizeProviderLabel(provider: string | undefined): string {
   if (provider !== undefined && SAFE_PROVIDER_LABEL_RE.test(provider)) {
@@ -215,6 +220,29 @@ function parseJsonAndValidate<T>(
   return { ok: true, data: parsed.data };
 }
 
+function buildExtractInstructions(customInstructions: string | undefined): string {
+  const trimmed = customInstructions?.trim() ?? '';
+  if (trimmed === '') {
+    return JSON_ONLY_NO_TOOL_INSTRUCTIONS;
+  }
+  return `${trimmed}\n\n${JSON_ONLY_NO_TOOL_INSTRUCTIONS}`;
+}
+
+function resolveAbortSignal(
+  abortSignal: AbortSignal | undefined,
+  timeoutMs: number | undefined,
+): AbortSignal | undefined {
+  const timeoutSignal =
+    timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? AbortSignal.timeout(Math.trunc(timeoutMs))
+      : undefined;
+
+  if (abortSignal !== undefined && timeoutSignal !== undefined) {
+    return AbortSignal.any([abortSignal, timeoutSignal]);
+  }
+  return abortSignal ?? timeoutSignal;
+}
+
 function buildRepairPrompt(
   originalPrompt: string,
   previousOutput: string,
@@ -227,8 +255,8 @@ function buildRepairPrompt(
     'Original request:',
     originalPrompt,
     'Previous invalid response:',
-    boundedOutput,
-    'Return ONLY a corrected JSON object matching the required schema, with no markdown fences or extra commentary.',
+    boundedOutput === '' ? '(empty)' : boundedOutput,
+    'Return ONLY a single corrected raw JSON object matching the required schema. Do not wrap it in markdown code fences, do not include any prose before or after the JSON, and do not call any tools.',
   ].join('\n\n');
 }
 
@@ -242,21 +270,42 @@ export async function extractWithRepair<T>(
     ? Math.trunc(requestedRepairs)
     : MAX_REPAIR_ATTEMPTS;
   const maxRepairs = Math.min(Math.max(0, normalizedRepairs), MAX_REPAIR_ATTEMPTS);
+  const instructions = buildExtractInstructions(options.instructions ?? options.system);
+  const abortSignal = resolveAbortSignal(options.abortSignal, options.timeoutMs);
 
   let prompt = options.prompt;
   let lastError = 'Output failed validation.';
 
   for (let attempt = 0; attempt <= maxRepairs; attempt += 1) {
     let resultText: string;
+    let finishReason: string;
     try {
       const result = await generateText({
         model,
+        instructions,
         prompt,
-        ...(options.system !== undefined ? { system: options.system } : {}),
+        ...(abortSignal !== undefined ? { abortSignal } : {}),
       });
       resultText = result.text;
+      finishReason = result.finishReason;
     } catch (error: unknown) {
       throw toSanitizedAiException(error, providerLabel);
+    }
+
+    if (finishReason === 'tool-calls') {
+      lastError = 'Model attempted to call a tool instead of returning raw JSON.';
+      if (attempt < maxRepairs) {
+        prompt = buildRepairPrompt(options.prompt, resultText, lastError);
+      }
+      continue;
+    }
+
+    if (resultText.trim() === '') {
+      lastError = 'Model returned an empty response instead of raw JSON.';
+      if (attempt < maxRepairs) {
+        prompt = buildRepairPrompt(options.prompt, resultText, lastError);
+      }
+      continue;
     }
 
     const validation = parseJsonAndValidate(resultText, options.schema);

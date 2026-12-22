@@ -25,6 +25,18 @@ function makeMockTextResult(text: string) {
   };
 }
 
+function makeMockToolCallResult() {
+  return {
+    content: [],
+    finishReason: { unified: 'tool-calls' as const, raw: 'tool_calls' },
+    usage: {
+      inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 10, text: 0, reasoning: 0 },
+    },
+    warnings: [],
+  };
+}
+
 function makeUpstreamError(
   message: string,
   extra: Record<string, unknown>,
@@ -454,6 +466,112 @@ describe('env config and AI provider adapter', () => {
       expect(caught.message).not.toContain('sk-ultra-secret');
       expect(caught.message).not.toContain('secret-gateway.internal');
       expect(caught.message).not.toContain('private-prompt-data');
+    }
+  });
+
+  test('extractWithRepair retries on tool-calls finishReason, sends explicit instructions, and forwards abortSignal', async () => {
+    const schema = z.object({
+      title: z.string().min(1),
+      amount: z.number().positive(),
+    });
+    const controller = new AbortController();
+    const seenSignals: Array<AbortSignal | undefined> = [];
+    const seenSystemPrompts: string[] = [];
+    const seenUserPrompts: string[] = [];
+    let callIndex = 0;
+
+    const model = new MockLanguageModelV4({
+      doGenerate: async (callOptions) => {
+        seenSignals.push(callOptions.abortSignal);
+        const systemEntry = callOptions.prompt.find((entry) => entry.role === 'system');
+        seenSystemPrompts.push(systemEntry !== undefined ? String(systemEntry.content) : '');
+        const userEntry = callOptions.prompt.find((entry) => entry.role === 'user');
+        seenUserPrompts.push(
+          userEntry !== undefined && Array.isArray(userEntry.content)
+            ? userEntry.content
+                .map((part) => (part.type === 'text' ? part.text : ''))
+                .join('\n')
+            : '',
+        );
+
+        callIndex += 1;
+        if (callIndex === 1) {
+          return makeMockToolCallResult();
+        }
+        return makeMockTextResult('{"title":"PO Kopi","amount":300000}');
+      },
+    });
+
+    const output = await extractWithRepair({
+      model,
+      schema,
+      system: 'Custom extractor hint.',
+      prompt: 'Extract PO draft.',
+      abortSignal: controller.signal,
+    });
+
+    expect(output).toEqual({ title: 'PO Kopi', amount: 300000 });
+    expect(model.doGenerateCalls.length).toBe(2);
+    expect(seenSignals[0]).toBe(controller.signal);
+    expect(seenSignals[1]).toBe(controller.signal);
+    expect(seenSystemPrompts[0]).toContain('Custom extractor hint.');
+    expect(seenSystemPrompts[0]).toMatch(/single raw json object/i);
+    expect(seenSystemPrompts[0]).toMatch(/do not call any tools/i);
+    expect(seenUserPrompts[1]).toMatch(/attempted to call a tool/i);
+    expect(seenUserPrompts[1]).toMatch(/do not call any tools/i);
+
+    let timeoutSignalSeen: AbortSignal | undefined;
+    const timeoutModel = new MockLanguageModelV4({
+      doGenerate: async (callOptions) => {
+        timeoutSignalSeen = callOptions.abortSignal;
+        return makeMockTextResult('{"title":"PO","amount":100}');
+      },
+    });
+    const timedOutput = await extractWithRepair({
+      model: timeoutModel,
+      schema,
+      prompt: 'Extract PO draft.',
+      abortSignal: controller.signal,
+      timeoutMs: 5000,
+    });
+    expect(timedOutput).toEqual({ title: 'PO', amount: 100 });
+    expect(timeoutSignalSeen).toBeInstanceOf(AbortSignal);
+    expect(timeoutSignalSeen).not.toBe(controller.signal);
+    expect(timeoutSignalSeen?.aborted).toBe(false);
+  });
+
+  test('extractWithRepair retries on empty text and returns 502 when tool-calls persist', async () => {
+    const schema = z.object({ title: z.string().min(1) });
+
+    const emptyThenValid = new MockLanguageModelV4({
+      doGenerate: [makeMockTextResult('   '), makeMockTextResult('{"title":"OK"}')],
+    });
+    const recovered = await extractWithRepair({
+      model: emptyThenValid,
+      schema,
+      prompt: 'Extract title.',
+    });
+    expect(recovered).toEqual({ title: 'OK' });
+    expect(emptyThenValid.doGenerateCalls.length).toBe(2);
+
+    const persistentToolCalls = new MockLanguageModelV4({
+      doGenerate: [makeMockToolCallResult(), makeMockToolCallResult()],
+    });
+    let caught: unknown;
+    try {
+      await extractWithRepair({
+        model: persistentToolCalls,
+        schema,
+        prompt: 'Extract title.',
+      });
+    } catch (error: unknown) {
+      caught = error;
+    }
+    expect(persistentToolCalls.doGenerateCalls.length).toBe(2);
+    expect(caught).toBeInstanceOf(AppException);
+    if (caught instanceof AppException) {
+      expect(caught.statusCode).toBe(502);
+      expect(caught.message).toMatch(/attempted to call a tool/i);
     }
   });
 });
