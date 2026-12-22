@@ -241,6 +241,9 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
     async transitionStatus() {
       return null;
     },
+    async decideWithOutbox() {
+      return null;
+    },
     async deleteById() {
       return false;
     },

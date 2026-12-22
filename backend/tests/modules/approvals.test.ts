@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { Hono } from 'hono';
 import { app } from '../../src/app.js';
 import { AppException } from '../../src/exceptions/app-exception.js';
+import type { JobQueue } from '../../src/jobs/job-queue.dto.js';
 import { errorHandler } from '../../src/middleware/error-handler.js';
 import type {
   ActionDraftRowDto,
@@ -49,6 +50,58 @@ function makeDraftRow(overrides: Partial<ActionDraftRowDto> = {}): ActionDraftRo
     updated_at: '2026-12-21T07:15:00.000Z',
     ...overrides,
   };
+}
+
+function createFakeQueue() {
+  const enqueued: Array<{ draftId: string; userId: string; idempotencyKey: string | undefined }> = [];
+  const queue: JobQueue = {
+    async enqueueAgentRun() {
+      throw new Error('Unused');
+    },
+    async enqueueApprovedAction(payload, options) {
+      const idempotencyKey = options?.idempotencyKey ?? `exec:${payload.draft_id}`;
+      if (!enqueued.some((item) => item.idempotencyKey === idempotencyKey)) {
+        enqueued.push({
+          draftId: payload.draft_id,
+          userId: payload.user_id,
+          idempotencyKey,
+        });
+      }
+      const nowIso = new Date().toISOString();
+      return {
+        id: 'job-1',
+        job_type: 'execute_approved_action',
+        payload: { ...payload },
+        idempotency_key: idempotencyKey,
+        status: 'queued',
+        attempts: 0,
+        max_attempts: 3,
+        run_after: nowIso,
+        locked_at: null,
+        locked_until: null,
+        worker_id: null,
+        last_error: null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+    },
+    async claimNextJob() {
+      return null;
+    },
+    async completeJob() {
+      return false;
+    },
+    async failJob() {
+      return null;
+    },
+    async reclaimExpiredLeases() {
+      return 0;
+    },
+    async renewLease() {
+      return false;
+    },
+  };
+  return { queue, enqueued };
 }
 
 function createFakeRepo(initialRows: ActionDraftRowDto[]) {
@@ -108,6 +161,29 @@ function createFakeRepo(initialRows: ActionDraftRowDto[]) {
       rows[index] = updated;
       return updated;
     },
+    async decideWithOutbox(id, nextStatus, reviewedAt, userId, auditEntry, jobQueue) {
+      const index = rows.findIndex(
+        (row) => row.id === id && row.status === 'pending_review' && row.user_id === userId,
+      );
+      const current = rows[index];
+      if (index === -1 || current === undefined) {
+        return null;
+      }
+      const updated: ActionDraftRowDto = {
+        ...current,
+        status: nextStatus,
+        reviewed_at: reviewedAt,
+      };
+      rows[index] = updated;
+      auditLogs.push(auditEntry);
+      if (nextStatus === 'approved' && jobQueue !== undefined) {
+        await jobQueue.enqueueApprovedAction(
+          { draft_id: updated.id, user_id: updated.user_id },
+          { idempotencyKey: `exec:${updated.id}` },
+        );
+      }
+      return updated;
+    },
     async deleteById(id, userId) {
       const index = rows.findIndex((row) => row.id === id && row.user_id === userId);
       if (index === -1) {
@@ -146,11 +222,15 @@ describe('approvals module', () => {
     expect(fallback.details[0]?.value).toBe('Rp1.250.000');
   });
 
-  test('service handles list, detail, create, decide transition guard, audit log, and delete', async () => {
+  test('service handles list, detail, create, decide transition guard, outbox enqueue, audit log, and delete', async () => {
     const { repo, auditLogs } = createFakeRepo([makeDraftRow()]);
+    const { queue, enqueued } = createFakeQueue();
 
     const listed = await listApprovals({ status: 'pending_review' }, OWNER_ID, repo);
     expect(listed.length).toBe(1);
+
+    const executingResource = toApprovalResource(makeDraftRow({ status: 'executing' }));
+    expect(executingResource.status).toBe('executing');
 
     const found = await findApprovalById(DRAFT_ID, OWNER_ID, repo);
     expect(found.title).toBe('PO Arabika');
@@ -166,16 +246,31 @@ describe('approvals module', () => {
       expect(missingFindError.statusCode).toBe(404);
     }
 
-    const approved = await decideApproval(DRAFT_ID, { decision: 'approve' }, OWNER_ID, repo);
+    const approved = await decideApproval(DRAFT_ID, { decision: 'approve' }, OWNER_ID, repo, queue);
     expect(approved.status).toBe('approved');
     expect(approved.reviewed_at).not.toBeNull();
     expect(auditLogs.length).toBe(1);
     expect(auditLogs[0]?.event).toBe('approval_approved');
     expect(auditLogs[0]?.user_id).toBe(OWNER_ID);
+    expect(enqueued).toEqual([
+      { draftId: DRAFT_ID, userId: OWNER_ID, idempotencyKey: `exec:${DRAFT_ID}` },
+    ]);
+
+    let doubleApproveError: unknown;
+    try {
+      await decideApproval(DRAFT_ID, { decision: 'approve' }, OWNER_ID, repo, queue);
+    } catch (error: unknown) {
+      doubleApproveError = error;
+    }
+    expect(doubleApproveError).toBeInstanceOf(AppException);
+    if (doubleApproveError instanceof AppException) {
+      expect(doubleApproveError.statusCode).toBe(409);
+    }
+    expect(enqueued.length).toBe(1);
 
     let invalidTransitionError: unknown;
     try {
-      await decideApproval(DRAFT_ID, { decision: 'reject' }, OWNER_ID, repo);
+      await decideApproval(DRAFT_ID, { decision: 'reject' }, OWNER_ID, repo, queue);
     } catch (error: unknown) {
       invalidTransitionError = error;
     }
@@ -215,15 +310,16 @@ describe('approvals module', () => {
     }
   });
 
-  test('service enforces reject transition and cross-tenant ownership isolation', async () => {
+  test('service enforces reject transition with zero jobs and cross-tenant ownership isolation', async () => {
     const { repo, rows, auditLogs } = createFakeRepo([makeDraftRow()]);
+    const { queue, enqueued } = createFakeQueue();
 
     expect(await listApprovals({}, OTHER_USER_ID, repo)).toEqual([]);
 
     for (const action of [
       () => findApprovalById(DRAFT_ID, OTHER_USER_ID, repo),
-      () => decideApproval(DRAFT_ID, { decision: 'approve' }, OTHER_USER_ID, repo),
-      () => decideApproval(DRAFT_ID, { decision: 'reject' }, OTHER_USER_ID, repo),
+      () => decideApproval(DRAFT_ID, { decision: 'approve' }, OTHER_USER_ID, repo, queue),
+      () => decideApproval(DRAFT_ID, { decision: 'reject' }, OTHER_USER_ID, repo, queue),
       () => deleteApproval(DRAFT_ID, OTHER_USER_ID, repo),
     ]) {
       let caught: unknown;
@@ -241,11 +337,13 @@ describe('approvals module', () => {
     expect(rows.length).toBe(1);
     expect(rows[0]?.status).toBe('pending_review');
     expect(auditLogs.length).toBe(0);
+    expect(enqueued.length).toBe(0);
 
-    const rejected = await decideApproval(DRAFT_ID, { decision: 'reject' }, OWNER_ID, repo);
+    const rejected = await decideApproval(DRAFT_ID, { decision: 'reject' }, OWNER_ID, repo, queue);
     expect(rejected.status).toBe('rejected');
     expect(auditLogs.length).toBe(1);
     expect(auditLogs[0]?.event).toBe('approval_rejected');
+    expect(enqueued.length).toBe(0);
   });
 
   test('routes reject missing or malformed Bearer token with 401 envelope', async () => {

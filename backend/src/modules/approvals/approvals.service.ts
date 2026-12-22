@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
+import type { JobQueue } from '../../jobs/job-queue.dto.js';
+import { getJobQueue, getJobSqlClient } from '../../jobs/job-queue.js';
+import { createBunSqlExecutor } from '../../jobs/postgres-job-queue.js';
 import { getSupabaseAdmin } from '../../lib/supabase.js';
 import type {
   ActionDraftRowDto,
@@ -15,6 +18,15 @@ import { approvalActionTypeSchema, approvalStatusSchema } from './approvals.requ
 const ACTION_DRAFT_COLUMNS =
   'id, user_id, action_type, title, summary, payload, confidence_score, total_amount, status, idempotency_key, duplicate_warning, reviewed_at, executed_at, created_at, updated_at';
 
+const timestampSchema = z.union([z.string(), z.date()]).transform((value) =>
+  value instanceof Date ? value.toISOString() : value,
+);
+
+const nullableTimestampSchema = z
+  .union([z.string(), z.date()])
+  .nullable()
+  .transform((value) => (value instanceof Date ? value.toISOString() : value));
+
 const actionDraftRowSchema = z.object({
   id: z.string(),
   user_id: z.string(),
@@ -27,10 +39,10 @@ const actionDraftRowSchema = z.object({
   status: approvalStatusSchema,
   idempotency_key: z.string(),
   duplicate_warning: z.string().nullable(),
-  reviewed_at: z.string().nullable(),
-  executed_at: z.string().nullable(),
-  created_at: z.string(),
-  updated_at: z.string(),
+  reviewed_at: nullableTimestampSchema,
+  executed_at: nullableTimestampSchema,
+  created_at: timestampSchema,
+  updated_at: timestampSchema,
   contact_id: z.string().nullable().optional(),
   session_id: z.string().nullable().optional(),
   message_id: z.string().nullable().optional(),
@@ -195,6 +207,65 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
     return parseRow(data);
   },
 
+  async decideWithOutbox(
+    id: string,
+    nextStatus: 'approved' | 'rejected',
+    reviewedAt: string,
+    userId: string,
+    auditEntry: AuditLogInputDto,
+    jobQueue?: JobQueue,
+  ): Promise<ActionDraftRowDto | null> {
+    const sql = getJobSqlClient();
+    const queue = jobQueue ?? getJobQueue();
+
+    return sql.begin(async (tx) => {
+      const txExecutor = createBunSqlExecutor(tx);
+      const updatedRows = await txExecutor.query(
+        `update public.action_drafts
+         set status = $1,
+             reviewed_at = $2::timestamptz
+         where id = $3
+           and user_id = $4
+           and status = 'pending_review'
+         returning ${ACTION_DRAFT_COLUMNS}`,
+        [nextStatus, reviewedAt, id, userId],
+      );
+
+      if (updatedRows[0] === undefined) {
+        return null;
+      }
+
+      const updated = parseRow(updatedRows[0]);
+
+      await txExecutor.query(
+        `insert into public.audit_logs (user_id, entity_type, entity_id, event, metadata)
+         values ($1, $2, $3, $4, $5::jsonb)`,
+        [
+          auditEntry.user_id,
+          auditEntry.entity_type,
+          auditEntry.entity_id,
+          auditEntry.event,
+          JSON.stringify(auditEntry.metadata),
+        ],
+      );
+
+      if (nextStatus === 'approved') {
+        await queue.enqueueApprovedAction(
+          {
+            draft_id: updated.id,
+            user_id: updated.user_id,
+          },
+          {
+            tx: txExecutor,
+            idempotencyKey: `exec:${updated.id}`,
+          },
+        );
+      }
+
+      return updated;
+    });
+  },
+
   async deleteById(id: string, userId: string): Promise<boolean> {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
@@ -253,11 +324,31 @@ export async function decideApproval(
   input: ApprovalDecisionDto,
   userId: string,
   repo: ApprovalsRepository = supabaseApprovalsRepository,
+  jobQueue?: JobQueue,
 ): Promise<ActionDraftRowDto> {
-  const nextStatus: ApprovalStatus = input.decision === 'approve' ? 'approved' : 'rejected';
+  const nextStatus: 'approved' | 'rejected' = input.decision === 'approve' ? 'approved' : 'rejected';
   const reviewedAt = new Date().toISOString();
+  const auditEntry: AuditLogInputDto = {
+    user_id: userId,
+    entity_type: 'action_draft',
+    entity_id: id,
+    event: `approval_${nextStatus}`,
+    metadata: {
+      decision: input.decision,
+      previous_status: 'pending_review',
+      next_status: nextStatus,
+      reviewed_at: reviewedAt,
+    },
+  };
 
-  const updated = await repo.transitionStatus(id, 'pending_review', nextStatus, reviewedAt, userId);
+  const updated = await repo.decideWithOutbox(
+    id,
+    nextStatus,
+    reviewedAt,
+    userId,
+    auditEntry,
+    jobQueue,
+  );
   if (updated === null) {
     const existing = await repo.findById(id, userId);
     if (existing === null) {
@@ -268,19 +359,6 @@ export async function decideApproval(
       `Approval draft cannot be decided from status "${existing.status}"`,
     );
   }
-
-  await repo.recordAuditLog({
-    user_id: updated.user_id,
-    entity_type: 'action_draft',
-    entity_id: updated.id,
-    event: `approval_${nextStatus}`,
-    metadata: {
-      decision: input.decision,
-      previous_status: 'pending_review',
-      next_status: nextStatus,
-      reviewed_at: reviewedAt,
-    },
-  });
 
   return updated;
 }

@@ -1,6 +1,9 @@
+import type { JobQueue } from '../../jobs/job-queue.dto.js';
+
 export type ApprovalStatus =
   | 'pending_review'
   | 'approved'
+  | 'executing'
   | 'rejected'
   | 'executed'
   | 'failed';
@@ -90,6 +93,14 @@ export interface ApprovalsRepository {
     nextStatus: ApprovalStatus,
     reviewedAt: string,
     userId: string,
+  ): Promise<ActionDraftRowDto | null>;
+  decideWithOutbox(
+    id: string,
+    nextStatus: 'approved' | 'rejected',
+    reviewedAt: string,
+    userId: string,
+    auditEntry: AuditLogInputDto,
+    jobQueue?: JobQueue,
   ): Promise<ActionDraftRowDto | null>;
   deleteById(id: string, userId: string): Promise<boolean>;
   recordAuditLog(entry: AuditLogInputDto): Promise<void>;
