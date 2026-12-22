@@ -82,6 +82,7 @@ Perbarui bagian ini setiap kali menambah *library*, *template*, aset, atau memak
 
 | Alat AI | Peran / Kegunaan (*brainstorming*, dokumentasi, *debugging*, *refactoring*, dll.) | Cakupan / Modul | Tanggal / Catatan |
 | :--- | :--- | :--- | :--- |
+| Claude Code (Claude Opus 5.5, Anthropic) | Implementasi kode, *code review*, *debugging*, penulisan *unit test*, dan perbaikan keamanan berdasarkan *review* tim | `backend/src/modules/contexts/`, migrasi `context_files` dan `unify_documents_into_context_files`, `backend/tests/modules/contexts.test.ts` | 21-22 Desember 2026; seluruh hasil ditinjau tim lewat PR #25 |
 | `[Isi oleh tim sebelum submission]` | `[contoh: brainstorming, review dokumentasi, debugging]` | `[contoh: docs/, backend/, frontend/]` | `[Wajib jujur & lengkap]` |
 
 ### C. Atribusi *Library*, *Template*, & Aset Pihak Ketiga
