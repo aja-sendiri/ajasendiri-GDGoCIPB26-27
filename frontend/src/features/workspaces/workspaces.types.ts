@@ -1,9 +1,29 @@
 import { isPlainObject } from '@/lib/api-client';
 
+export const WORKSPACE_ICONS = [
+  'store',
+  'coffee',
+  'utensils',
+  'shopping-bag',
+  'warehouse',
+  'building-2',
+  'briefcase',
+  'factory',
+  'truck',
+  'package',
+  'sparkles',
+  'layers',
+] as const;
+
+export type WorkspaceIcon = (typeof WORKSPACE_ICONS)[number];
+
+export const DEFAULT_WORKSPACE_ICON: WorkspaceIcon = 'store';
+
 export interface Workspace {
   readonly id: string;
   readonly name: string;
   readonly slug: string | null;
+  readonly icon: WorkspaceIcon;
   readonly is_default: boolean;
   readonly created_at: string;
   readonly updated_at: string;
@@ -15,6 +35,7 @@ export interface WorkspacesListResponse {
 
 export interface UpdateWorkspacePayload {
   readonly name?: string;
+  readonly icon?: WorkspaceIcon;
   readonly is_default?: boolean;
 }
 
@@ -35,6 +56,12 @@ export const WORKSPACE_STORAGE_PREFIX = 'artha:active-workspace:';
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const WORKSPACE_ICON_SET: ReadonlySet<string> = new Set(WORKSPACE_ICONS);
+
+export function isWorkspaceIcon(value: unknown): value is WorkspaceIcon {
+  return typeof value === 'string' && WORKSPACE_ICON_SET.has(value);
+}
+
 export function isWorkspace(value: unknown): value is Workspace {
   if (!isPlainObject(value)) {
     return false;
@@ -44,10 +71,59 @@ export function isWorkspace(value: unknown): value is Workspace {
     typeof value.id === 'string' &&
     typeof value.name === 'string' &&
     (value.slug === null || typeof value.slug === 'string') &&
+    isWorkspaceIcon(value.icon) &&
     typeof value.is_default === 'boolean' &&
     typeof value.created_at === 'string' &&
     typeof value.updated_at === 'string'
   );
+}
+
+interface RawWorkspacePayload {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string | null;
+  readonly icon?: WorkspaceIcon;
+  readonly is_default: boolean;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export function isRawWorkspacePayload(value: unknown): value is RawWorkspacePayload {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+
+  return (
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    (value.slug === null || typeof value.slug === 'string') &&
+    (value.icon === undefined || isWorkspaceIcon(value.icon)) &&
+    typeof value.is_default === 'boolean' &&
+    typeof value.created_at === 'string' &&
+    typeof value.updated_at === 'string'
+  );
+}
+
+export function isRawWorkspacesListPayload(
+  value: unknown,
+): value is { readonly items: readonly RawWorkspacePayload[] } {
+  if (!isPlainObject(value) || !Array.isArray(value.items)) {
+    return false;
+  }
+
+  return value.items.every(isRawWorkspacePayload);
+}
+
+export function normalizeWorkspacePayload(raw: RawWorkspacePayload): Workspace {
+  return {
+    id: raw.id,
+    name: raw.name,
+    slug: raw.slug,
+    icon: raw.icon ?? DEFAULT_WORKSPACE_ICON,
+    is_default: raw.is_default,
+    created_at: raw.created_at,
+    updated_at: raw.updated_at,
+  };
 }
 
 export function isWorkspacesListResponse(value: unknown): value is WorkspacesListResponse {
@@ -56,6 +132,14 @@ export function isWorkspacesListResponse(value: unknown): value is WorkspacesLis
   }
 
   return value.items.every(isWorkspace);
+}
+
+export function hasWorkspaceEditChanges(
+  workspace: Workspace,
+  nextName: string,
+  nextIcon: WorkspaceIcon,
+): boolean {
+  return nextName.trim() !== workspace.name || nextIcon !== workspace.icon;
 }
 
 export function isNullData(value: unknown): value is null {

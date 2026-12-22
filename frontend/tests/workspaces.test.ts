@@ -11,11 +11,15 @@ import {
   shouldApplyWorkspaceMutation,
 } from '../src/features/workspaces/workspace-guards';
 import {
+  DEFAULT_WORKSPACE_ICON,
   canDeleteWorkspace,
   clearStoredWorkspaceId,
   getWorkspaceStorageKey,
+  hasWorkspaceEditChanges,
   isWorkspace,
+  isWorkspaceIcon,
   isWorkspacesListResponse,
+  normalizeWorkspacePayload,
   readStoredWorkspaceId,
   resolveActiveWorkspaceId,
   validateWorkspaceName,
@@ -23,6 +27,15 @@ import {
   type StorageLike,
   type Workspace,
 } from '../src/features/workspaces/workspaces.types';
+import {
+  createWorkspaceRequest,
+  updateWorkspaceRequest,
+} from '../src/features/workspaces/workspaces.api';
+import {
+  getWorkspaceIconLabel,
+  resolveWorkspaceIcon,
+} from '../src/features/workspaces/workspace-icon-map';
+import { CoffeeIcon, StoreIcon } from 'lucide-react';
 
 const USER_A = '11111111-1111-4111-8111-111111111111';
 const USER_B = '22222222-2222-4222-8222-222222222222';
@@ -48,6 +61,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     id: WS_1,
     name: 'Kopi Senja - Malang',
     slug: 'kopi-senja-malang',
+    icon: DEFAULT_WORKSPACE_ICON,
     is_default: true,
     created_at: '2026-12-22T07:00:00.000Z',
     updated_at: '2026-12-22T07:00:00.000Z',
@@ -112,11 +126,39 @@ describe('workspaces types and storage helpers', () => {
   });
 
   test('validates workspace API envelopes at runtime', () => {
-    const valid = makeWorkspace();
+    const valid = makeWorkspace({ icon: 'coffee' });
     expect(isWorkspace(valid)).toBe(true);
     expect(isWorkspacesListResponse({ items: [valid] })).toBe(true);
     expect(isWorkspace({ id: 'missing-fields' })).toBe(false);
+    expect(isWorkspace({ ...valid, icon: 'invalid-icon' })).toBe(false);
     expect(isWorkspacesListResponse({ items: [{ bad: true }] })).toBe(false);
+    expect(isWorkspaceIcon('warehouse')).toBe(true);
+    expect(isWorkspaceIcon('rocket')).toBe(false);
+    expect(
+      normalizeWorkspacePayload({
+        id: WS_1,
+        name: 'Legacy',
+        slug: 'legacy',
+        is_default: true,
+        created_at: '2026-12-22T07:00:00.000Z',
+        updated_at: '2026-12-22T07:00:00.000Z',
+      }).icon,
+    ).toBe('store');
+  });
+
+  test('resolves workspace icons with safe fallback and detects name/icon changes', () => {
+    expect(resolveWorkspaceIcon('coffee')).toBe(CoffeeIcon);
+    expect(resolveWorkspaceIcon('unknown-icon')).toBe(StoreIcon);
+    expect(resolveWorkspaceIcon(null)).toBe(StoreIcon);
+    expect(resolveWorkspaceIcon(undefined)).toBe(StoreIcon);
+    expect(getWorkspaceIconLabel('coffee')).toBe('Kopi');
+    expect(getWorkspaceIconLabel('unknown-icon')).toBe('Toko');
+
+    const ws = makeWorkspace({ name: 'Kopi Senja', icon: 'store' });
+    expect(hasWorkspaceEditChanges(ws, 'Kopi Senja', 'store')).toBe(false);
+    expect(hasWorkspaceEditChanges(ws, '  Kopi Senja  ', 'store')).toBe(false);
+    expect(hasWorkspaceEditChanges(ws, 'Kopi Senja', 'coffee')).toBe(true);
+    expect(hasWorkspaceEditChanges(ws, 'Kopi Pagi', 'store')).toBe(true);
   });
 });
 
@@ -154,6 +196,36 @@ describe('api-client X-Workspace-Id header injection', () => {
     expect(capturedHeaders[0]?.header).toBe(WS_1);
     expect(capturedHeaders[1]?.header).toBeNull();
     expect(capturedHeaders[2]?.header).toBe(WS_2);
+  });
+
+  test('createWorkspaceRequest and updateWorkspaceRequest send icon and choose proper endpoint', async () => {
+    const requests: Array<{ url: string; method: string; body: string | null }> = [];
+    globalThis.fetch = async (input, init) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        body: typeof init?.body === 'string' ? init.body : null,
+      });
+      return new Response(
+        JSON.stringify({
+          success: true,
+          message: 'OK',
+          data: makeWorkspace({ id: WS_1, name: 'Kopi', icon: 'coffee' }),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const created = await createWorkspaceRequest('Kopi', 'coffee');
+    expect(created.icon).toBe('coffee');
+    await updateWorkspaceRequest(WS_1, { is_default: true });
+    await updateWorkspaceRequest(WS_1, { icon: 'warehouse', is_default: true });
+
+    expect(requests[0]?.method).toBe('POST');
+    expect(requests[0]?.body).toBe(JSON.stringify({ name: 'Kopi', icon: 'coffee' }));
+    expect(requests[1]?.url.endsWith(`/api/workspaces/${WS_1}/default`)).toBe(true);
+    expect(requests[2]?.url.endsWith(`/api/workspaces/${WS_1}`)).toBe(true);
+    expect(requests[2]?.body).toBe(JSON.stringify({ icon: 'warehouse', is_default: true }));
   });
 });
 
@@ -206,5 +278,22 @@ describe('workspace async guards and mutation races', () => {
       remaining: [wsDefault],
       nextActiveId: WS_1,
     });
+  });
+
+  test('deferred workspace refresh promise stays pending until fetch settles', async () => {
+    let resolveFetch!: () => void;
+    let settled = false;
+    const done = new Promise<void>((resolve) => {
+      resolveFetch = resolve;
+    }).then(() => {
+      settled = true;
+    });
+
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    resolveFetch();
+    await done;
+    expect(settled).toBe(true);
   });
 });

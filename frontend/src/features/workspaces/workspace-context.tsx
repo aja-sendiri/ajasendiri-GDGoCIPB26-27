@@ -22,12 +22,14 @@ import {
   updateWorkspaceRequest,
 } from './workspaces.api';
 import {
+  DEFAULT_WORKSPACE_ICON,
   clearStoredWorkspaceId,
   readStoredWorkspaceId,
   resolveActiveWorkspaceId,
   writeStoredWorkspaceId,
   type UpdateWorkspacePayload,
   type Workspace,
+  type WorkspaceIcon,
 } from './workspaces.types';
 
 export interface WorkspaceProviderProps {
@@ -117,13 +119,13 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
   );
 
   const startWorkspaceLoad = useCallback(
-    (targetUserId: string): AbortController => {
+    (targetUserId: string): { readonly controller: AbortController; readonly done: Promise<void> } => {
       invalidatePendingLoads();
       const controller = new AbortController();
       loadAbortRef.current = controller;
       const seq = requestSeqRef.current;
 
-      fetchWorkspaces(controller.signal)
+      const done = fetchWorkspaces(controller.signal)
         .then((response) => {
           if (
             !shouldApplyWorkspaceLoadResult(
@@ -178,7 +180,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
           });
         });
 
-      return controller;
+      return { controller, done };
     },
     [invalidatePendingLoads, persistActiveWorkspace],
   );
@@ -192,7 +194,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       return;
     }
 
-    const controller = startWorkspaceLoad(userId);
+    const { controller } = startWorkspaceLoad(userId);
     return () => {
       controller.abort();
     };
@@ -223,13 +225,14 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       loading: true,
       error: null,
     }));
-    startWorkspaceLoad(userId);
+    const { done } = startWorkspaceLoad(userId);
+    await done;
   }, [startWorkspaceLoad, userId]);
 
   const createWorkspace = useCallback(
-    async (name: string): Promise<Workspace> => {
+    async (name: string, icon: WorkspaceIcon = DEFAULT_WORKSPACE_ICON): Promise<Workspace> => {
       const requestUserId = userId;
-      const created = await createWorkspaceRequest(name);
+      const created = await createWorkspaceRequest(name, icon);
       if (requestUserId === null || !shouldApplyWorkspaceMutation(requestUserId, userIdRef.current)) {
         return created;
       }

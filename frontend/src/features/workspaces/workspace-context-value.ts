@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { UpdateWorkspacePayload, Workspace } from './workspaces.types';
+import type { UpdateWorkspacePayload, Workspace, WorkspaceIcon } from './workspaces.types';
 
 export interface WorkspaceContextValue {
   readonly workspaces: readonly Workspace[];
@@ -9,7 +9,7 @@ export interface WorkspaceContextValue {
   readonly error: string | null;
   readonly setActiveWorkspaceId: (workspaceId: string) => void;
   readonly refreshWorkspaces: () => Promise<void>;
-  readonly createWorkspace: (name: string) => Promise<Workspace>;
+  readonly createWorkspace: (name: string, icon?: WorkspaceIcon) => Promise<Workspace>;
   readonly updateWorkspace: (id: string, payload: UpdateWorkspacePayload) => Promise<Workspace>;
   readonly deleteWorkspace: (id: string) => Promise<void>;
 }

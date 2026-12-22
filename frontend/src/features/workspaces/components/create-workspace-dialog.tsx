@@ -13,10 +13,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { ApiError } from '@/lib/api-client';
 import { useWorkspace } from '../workspace-context-value';
+import { WorkspaceIconPicker } from '../workspace-icons';
 import {
+  DEFAULT_WORKSPACE_ICON,
   WORKSPACE_NAME_MAX_LENGTH,
   validateWorkspaceName,
   type Workspace,
+  type WorkspaceIcon,
 } from '../workspaces.types';
 
 export interface CreateWorkspaceDialogProps {
@@ -32,6 +35,7 @@ export function CreateWorkspaceDialog({
 }: CreateWorkspaceDialogProps) {
   const { createWorkspace } = useWorkspace();
   const [name, setName] = useState('');
+  const [icon, setIcon] = useState<WorkspaceIcon>(DEFAULT_WORKSPACE_ICON);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -41,6 +45,7 @@ export function CreateWorkspaceDialog({
     }
     if (!nextOpen) {
       setName('');
+      setIcon(DEFAULT_WORKSPACE_ICON);
       setErrorMessage(null);
     }
     onOpenChange(nextOpen);
@@ -61,11 +66,12 @@ export function CreateWorkspaceDialog({
     setSubmitting(true);
     setErrorMessage(null);
     try {
-      const created = await createWorkspace(validation.name);
+      const created = await createWorkspace(validation.name, icon);
       toast.success('Workspace berhasil dibuat', {
         description: created.name,
       });
       setName('');
+      setIcon(DEFAULT_WORKSPACE_ICON);
       setErrorMessage(null);
       onOpenChange(false);
       onCreated?.(created);
@@ -106,9 +112,10 @@ export function CreateWorkspaceDialog({
                   setErrorMessage(null);
                 }
               }}
-              placeholder="Contoh: Kopi Senja - Malang"
+              placeholder="Nama workspace"
               maxLength={WORKSPACE_NAME_MAX_LENGTH}
               autoComplete="off"
+              autoFocus
               disabled={submitting}
               aria-invalid={errorMessage !== null}
               className="min-h-11 sm:min-h-9"
@@ -117,6 +124,8 @@ export function CreateWorkspaceDialog({
               Maksimal {WORKSPACE_NAME_MAX_LENGTH} karakter.
             </span>
           </div>
+
+          <WorkspaceIconPicker value={icon} onChange={setIcon} disabled={submitting} />
 
           {errorMessage !== null ? (
             <Alert variant="destructive">

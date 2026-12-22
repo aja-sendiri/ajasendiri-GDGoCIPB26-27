@@ -5,7 +5,6 @@ import {
   PlusIcon,
   RefreshCwIcon,
   SettingsIcon,
-  StoreIcon,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import {
@@ -24,6 +23,7 @@ import {
 } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useWorkspace } from '../workspace-context-value';
+import { WorkspaceIconBadge } from '../workspace-icons';
 import { CreateWorkspaceDialog } from './create-workspace-dialog';
 
 export function WorkspaceSwitcher() {
@@ -41,6 +41,7 @@ export function WorkspaceSwitcher() {
 
   const menuSide = isMobile ? 'bottom' : state === 'collapsed' ? 'right' : 'bottom';
   const activeLabel = activeWorkspace?.name ?? (error !== null ? 'Gagal memuat' : 'Pilih Workspace');
+  const activeSubtitle = activeWorkspace?.is_default ? 'Utama' : 'Workspace';
 
   return (
     <>
@@ -54,9 +55,7 @@ export function WorkspaceSwitcher() {
                 className="min-h-11 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground sm:min-h-0"
                 aria-label={`Ganti workspace aktif (${activeLabel})`}
               >
-                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                  <StoreIcon className="size-4" />
-                </div>
+                <WorkspaceIconBadge icon={activeWorkspace?.icon} tone="primary" />
                 {loading && activeWorkspace === null ? (
                   <div className="flex flex-1 flex-col gap-1">
                     <Skeleton className="h-3 w-16" />
@@ -64,7 +63,9 @@ export function WorkspaceSwitcher() {
                   </div>
                 ) : (
                   <div className="grid flex-1 text-left text-sm leading-tight">
-                    <span className="truncate text-xs text-muted-foreground">Artha</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {activeSubtitle}
+                    </span>
                     <span className="truncate font-heading font-semibold">{activeLabel}</span>
                   </div>
                 )}
@@ -102,6 +103,7 @@ export function WorkspaceSwitcher() {
                     onSelect={() => setActiveWorkspaceId(workspace.id)}
                     className="min-h-11 gap-2 sm:min-h-9"
                   >
+                    <WorkspaceIconBadge icon={workspace.icon} size="sm" />
                     <div className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate font-medium">{workspace.name}</span>
                       {workspace.is_default ? (
