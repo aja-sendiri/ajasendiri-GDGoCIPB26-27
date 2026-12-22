@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import type { ActionDraftRowDto, ApprovalsRepository } from '../../../src/modules/approvals/approvals.dto.js';
 import {
   createReadTools,
+  createSupabaseProductsReadRepository,
+  escapeLikePattern,
   readApprovalsHistoryInputSchema,
   readContactsInputSchema,
   readProductsInputSchema,
@@ -230,5 +232,44 @@ describe('chat read-only tools', () => {
     );
     expect(emptyProducts.count).toBe(0);
     expect(emptyProducts.untrusted_data).toContain('[]');
+  });
+
+  test('escapeLikePattern escapes wildcards and lowStockOnly filters in SQL before LIMIT', async () => {
+    expect(escapeLikePattern('100%_a\\b')).toBe('100\\%\\_a\\\\b');
+
+    let capturedSql = '';
+    let capturedValues: readonly unknown[] = [];
+    const productsRepo = createSupabaseProductsReadRepository({
+      async query(text, values = []) {
+        capturedSql = text.replace(/\s+/g, ' ').trim().toLowerCase();
+        capturedValues = values;
+        return [
+          {
+            id: 'p-low-3',
+            sku: 'SKU-3',
+            name: 'Zebra Kopi 100%',
+            unit: 'kg',
+            stock_qty: 1,
+            min_stock_threshold: 5,
+            buy_price: 100000,
+            sell_price: 150000,
+          },
+        ];
+      },
+    });
+
+    const rows = await productsRepo.listByUser(OWNER_ID, {
+      query: '100%_a\\b',
+      lowStockOnly: true,
+      limit: 2,
+    });
+
+    expect(rows.length).toBe(1);
+    expect(capturedSql).toContain('stock_qty <= min_stock_threshold');
+    expect(capturedSql.indexOf('stock_qty <= min_stock_threshold')).toBeLessThan(
+      capturedSql.indexOf('limit'),
+    );
+    expect(capturedSql).toContain("escape '\\'");
+    expect(capturedValues).toEqual([OWNER_ID, '%100\\%\\_a\\\\b%', 2]);
   });
 });

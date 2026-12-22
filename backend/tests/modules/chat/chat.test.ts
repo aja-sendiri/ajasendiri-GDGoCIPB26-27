@@ -13,6 +13,7 @@ import type {
 } from '../../../src/modules/chat/agent/agent.dto.js';
 import type { ChatRepository, ConversationRecord } from '../../../src/modules/chat/chat.dto.js';
 import { createChatRouter } from '../../../src/modules/chat/chat.route.js';
+import { cancelRunInTransaction } from '../../../src/modules/chat/chat.service.js';
 
 const OWNER_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ID = '22222222-2222-4222-8222-222222222222';
@@ -557,5 +558,101 @@ describe('chat HTTP module and SSE replay', () => {
       }),
     });
     expect(otherAllowed.status).toBe(202);
+  });
+
+  test('cancelRunInTransaction emits exactly one run_cancelled event for active runs and none for terminal', async () => {
+    const insertedEvents: Array<{ runId: string; userId: string; payload: string }> = [];
+    const nowIso = new Date().toISOString();
+    const activeRun: AgentRunRecord = {
+      id: RUN_ID,
+      conversation_id: CONV_ID,
+      user_id: OWNER_ID,
+      trigger_message_id: MSG_ID,
+      assistant_message_id: null,
+      status: 'cancelled',
+      provider: null,
+      model: null,
+      steps_used: 2,
+      input_tokens: 0,
+      output_tokens: 0,
+      error_message: null,
+      idempotency_key: 'run:k1',
+      metadata: {},
+      started_at: nowIso,
+      completed_at: null,
+      cancelled_at: nowIso,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const result = await cancelRunInTransaction(
+      {
+        async query(text, values = []) {
+          if (text.toLowerCase().includes('update public.agent_runs')) {
+            return [activeRun];
+          }
+          if (text.toLowerCase().includes('insert into public.agent_run_events')) {
+            insertedEvents.push({
+              runId: String(values[0]),
+              userId: String(values[1]),
+              payload: String(values[2]),
+            });
+            return [{ id: 'ev-1' }];
+          }
+          return [];
+        },
+      },
+      RUN_ID,
+      OWNER_ID,
+    );
+    expect(result?.status).toBe('cancelled');
+    expect(insertedEvents.length).toBe(1);
+    expect(insertedEvents[0]?.runId).toBe(RUN_ID);
+    expect(insertedEvents[0]?.userId).toBe(OWNER_ID);
+
+    const terminalEvents: unknown[] = [];
+    const terminalResult = await cancelRunInTransaction(
+      {
+        async query(text) {
+          if (text.toLowerCase().includes('insert into public.agent_run_events')) {
+            terminalEvents.push(text);
+          }
+          return [];
+        },
+      },
+      RUN_ID,
+      OWNER_ID,
+    );
+    expect(terminalResult).toBeNull();
+    expect(terminalEvents.length).toBe(0);
+  });
+
+  test('SSE emits : keep-alive\\n\\n while run is active and terminates cleanly when run completes', async () => {
+    const env = createFakeChatEnv();
+    await env.testApp.request('/api/chat/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ title: 'Keepalive Test' }),
+    });
+    await env.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ conversation_id: CONV_ID, content: 'Proses lama' }),
+    });
+
+    const ssePromise = env.testApp.request(`/api/chat/runs/${RUN_ID}/events`, {
+      headers: { 'x-test-user': OWNER_ID },
+    });
+
+    setTimeout(() => {
+      if (env.runs[0] !== undefined) {
+        env.runs[0] = { ...env.runs[0], status: 'completed' };
+      }
+    }, 90);
+
+    const sseRes = await ssePromise;
+    const text = await sseRes.text();
+    expect(text).toContain(': keep-alive\n\n');
+    expect(text).toContain('event: done');
   });
 });

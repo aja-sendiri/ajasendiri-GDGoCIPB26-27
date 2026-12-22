@@ -129,6 +129,66 @@ const insertedIdRowSchema = z.object({
   id: z.string(),
 });
 
+export async function cancelRunInTransaction(
+  txExecutor: { query(text: string, values?: readonly unknown[]): Promise<readonly unknown[]> },
+  runId: string,
+  userId: string,
+): Promise<AgentRunRecord | null> {
+  const cancelledAt = new Date().toISOString();
+
+  const updatedRows = await txExecutor.query(
+    `update public.agent_runs
+     set status = 'cancelled',
+         cancelled_at = $3::timestamptz
+     where id = $1
+       and user_id = $2
+       and status in ('queued', 'running')
+     returning ${AGENT_RUN_COLUMNS}`,
+    [runId, userId, cancelledAt],
+  );
+
+  if (updatedRows[0] === undefined) {
+    return null;
+  }
+
+  const parsed = agentRunRowSchema.safeParse(updatedRows[0]);
+  if (!parsed.success) {
+    throw new AppException(500, 'Database row for agent_runs failed validation.');
+  }
+
+  const payloadJson = JSON.stringify({
+    steps_used: parsed.data.steps_used,
+  });
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await txExecutor.query(
+        `insert into public.agent_run_events (run_id, user_id, seq, event_type, payload)
+         values (
+           $1,
+           $2,
+           coalesce((select max(seq) from public.agent_run_events where run_id = $1 and user_id = $2), 0) + 1,
+           'run_cancelled',
+           $3::jsonb
+         )`,
+        [runId, userId, payloadJson],
+      );
+      break;
+    } catch (error: unknown) {
+      const isConflict =
+        typeof error === 'object' &&
+        error !== null &&
+        (('code' in error && error.code === '23505') ||
+          ('errno' in error && error.errno === '23505'));
+      if (!isConflict || attempt === 4) {
+        throw error;
+      }
+    }
+  }
+
+  return parsed.data;
+}
+
 export const defaultChatRepository: ChatRepository = {
   async createConversation(userId, title) {
     const supabase = getSupabaseAdmin();
@@ -447,31 +507,10 @@ export const defaultChatRepository: ChatRepository = {
   },
 
   async cancelRun(runId, userId) {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from('agent_runs')
-      .update({
-        status: 'cancelled',
-        cancelled_at: new Date().toISOString(),
-      })
-      .eq('id', runId)
-      .eq('user_id', userId)
-      .in('status', ['queued', 'running'])
-      .select(AGENT_RUN_COLUMNS)
-      .maybeSingle();
-
-    if (error !== null) {
-      throw new AppException(500, 'Failed to cancel agent run.');
-    }
-    if (data === null) {
-      return null;
-    }
-
-    const parsed = agentRunRowSchema.safeParse(data);
-    if (!parsed.success) {
-      throw new AppException(500, 'Database row for agent_runs failed validation.');
-    }
-    return parsed.data;
+    const sql = getJobSqlClient();
+    return sql.begin(async (tx) =>
+      cancelRunInTransaction(createBunSqlExecutor(tx), runId, userId),
+    );
   },
 
   async listRunEventsAfter(runId, userId, afterSeq, limit) {

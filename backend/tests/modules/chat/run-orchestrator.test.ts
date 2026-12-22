@@ -445,4 +445,72 @@ describe('agent run orchestrator', () => {
     expect(envFake.getRun().error_message).not.toContain('internal.example.com');
     expect(envFake.events.some((ev) => ev.event_type === 'run_failed')).toBe(true);
   });
+
+  test('does not emit terminal events when completeRun/failRun/markCancelled return false and skips failRun on external abort', async () => {
+    const completeFalseEnv = createFakeEnvironment();
+    const completeFalseRepo: AgentRunRepository = {
+      ...completeFalseEnv.agentRepo,
+      async completeRun() {
+        return false;
+      },
+    };
+    const model = new MockLanguageModelV4({ doGenerate: [makeTextStep('Selesai')] });
+    const completeOut = await runAgentOrchestration(
+      { runId: RUN_ID, conversationId: CONV_ID, userId: OWNER_ID, triggerMessageId: MSG_ID },
+      { agentRepo: completeFalseRepo, readRepos: completeFalseEnv.readRepos, getModel: () => model },
+    );
+    expect(completeOut.status).toBe('skipped');
+    expect(completeFalseEnv.events.some((ev) => ev.event_type === 'run_completed')).toBe(false);
+
+    const failFalseEnv = createFakeEnvironment();
+    const failFalseRepo: AgentRunRepository = {
+      ...failFalseEnv.agentRepo,
+      async failRun() {
+        return false;
+      },
+    };
+    const failModel = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw new Error('upstream failure');
+      },
+    });
+    await runAgentOrchestration(
+      { runId: RUN_ID, conversationId: CONV_ID, userId: OWNER_ID, triggerMessageId: MSG_ID },
+      { agentRepo: failFalseRepo, readRepos: failFalseEnv.readRepos, getModel: () => failModel },
+    );
+    expect(failFalseEnv.events.some((ev) => ev.event_type === 'run_failed')).toBe(false);
+
+    const extAbortEnv = createFakeEnvironment();
+    let failCalled = false;
+    const extAbortRepo: AgentRunRepository = {
+      ...extAbortEnv.agentRepo,
+      async failRun() {
+        failCalled = true;
+        return true;
+      },
+    };
+    const extController = new AbortController();
+    const abortModel = new MockLanguageModelV4({
+      doGenerate: async ({ abortSignal }) => {
+        extController.abort(new Error('Job lease lost.'));
+        if (abortSignal?.aborted) {
+          throw new Error('Aborted');
+        }
+        throw new Error('Aborted');
+      },
+    });
+    const abortOut = await runAgentOrchestration(
+      {
+        runId: RUN_ID,
+        conversationId: CONV_ID,
+        userId: OWNER_ID,
+        triggerMessageId: MSG_ID,
+        signal: extController.signal,
+      },
+      { agentRepo: extAbortRepo, readRepos: extAbortEnv.readRepos, getModel: () => abortModel },
+    );
+    expect(abortOut.status).toBe('skipped');
+    expect(failCalled).toBe(false);
+    expect(extAbortEnv.events.some((ev) => ev.event_type === 'run_failed')).toBe(false);
+  });
 });

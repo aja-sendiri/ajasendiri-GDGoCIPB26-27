@@ -295,11 +295,13 @@ export async function runAgentOrchestration(
     const messages = buildAgentMessages(history, maxHistory);
     if (messages.length === 0) {
       const errorMessage = 'Tidak ada pesan pengguna untuk diproses.';
-      await deps.agentRepo.failRun(input.runId, input.userId, errorMessage, 0);
-      await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_failed', {
-        error: errorMessage,
-        steps_used: 0,
-      });
+      const failed = await deps.agentRepo.failRun(input.runId, input.userId, errorMessage, 0);
+      if (failed) {
+        await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_failed', {
+          error: errorMessage,
+          steps_used: 0,
+        });
+      }
       return { status: 'failed', stepsUsed: 0, errorMessage };
     }
 
@@ -365,11 +367,17 @@ export async function runAgentOrchestration(
     const postRunCancelled =
       cancelledByDb || (await deps.agentRepo.isRunCancelled(input.runId, input.userId));
     if (postRunCancelled) {
-      await deps.agentRepo.markCancelled(input.runId, input.userId, stepsUsed);
-      await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_cancelled', {
-        steps_used: stepsUsed,
-      });
+      const marked = await deps.agentRepo.markCancelled(input.runId, input.userId, stepsUsed);
+      if (marked) {
+        await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_cancelled', {
+          steps_used: stepsUsed,
+        });
+      }
       return { status: 'cancelled', stepsUsed };
+    }
+
+    if (input.signal?.aborted === true && !cancelledByDb && !timedOut) {
+      return { status: 'skipped', reason: 'aborted_externally' };
     }
 
     const finalText =
@@ -378,6 +386,16 @@ export async function runAgentOrchestration(
         : 'Pemrosesan selesai. Silakan periksa halaman Persetujuan bila ada draf aksi baru.';
     const inputTokens = result.totalUsage.inputTokens ?? 0;
     const outputTokens = result.totalUsage.outputTokens ?? 0;
+
+    if (cancelledByDb || (await deps.agentRepo.isRunCancelled(input.runId, input.userId))) {
+      const marked = await deps.agentRepo.markCancelled(input.runId, input.userId, stepsUsed);
+      if (marked) {
+        await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_cancelled', {
+          steps_used: stepsUsed,
+        });
+      }
+      return { status: 'cancelled', stepsUsed };
+    }
 
     const assistantMessage = await deps.agentRepo.saveAssistantMessage({
       conversation_id: input.conversationId,
@@ -393,12 +411,19 @@ export async function runAgentOrchestration(
       idempotency_key: `assistant:${input.runId}`,
     });
 
-    await deps.agentRepo.completeRun(input.runId, input.userId, {
+    const completed = await deps.agentRepo.completeRun(input.runId, input.userId, {
       assistant_message_id: assistantMessage.id,
       steps_used: stepsUsed,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
     });
+
+    if (!completed) {
+      if (await deps.agentRepo.isRunCancelled(input.runId, input.userId)) {
+        return { status: 'cancelled', stepsUsed };
+      }
+      return { status: 'skipped', reason: 'run_state_changed' };
+    }
 
     await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_completed', {
       assistant_message_id: assistantMessage.id,
@@ -414,22 +439,30 @@ export async function runAgentOrchestration(
     };
   } catch (error: unknown) {
     if (cancelledByDb || (await deps.agentRepo.isRunCancelled(input.runId, input.userId))) {
-      await deps.agentRepo.markCancelled(input.runId, input.userId, stepsUsed);
-      await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_cancelled', {
-        steps_used: stepsUsed,
-      });
+      const marked = await deps.agentRepo.markCancelled(input.runId, input.userId, stepsUsed);
+      if (marked) {
+        await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_cancelled', {
+          steps_used: stepsUsed,
+        });
+      }
       return { status: 'cancelled', stepsUsed };
+    }
+
+    if (input.signal?.aborted === true && !cancelledByDb && !timedOut) {
+      return { status: 'skipped', reason: 'aborted_externally' };
     }
 
     const errorMessage = timedOut
       ? 'Waktu eksekusi agen melebihi batas yang ditentukan.'
       : toSanitizedAiException(error, providerName).message;
 
-    await deps.agentRepo.failRun(input.runId, input.userId, errorMessage, stepsUsed);
-    await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_failed', {
-      error: errorMessage,
-      steps_used: stepsUsed,
-    });
+    const failed = await deps.agentRepo.failRun(input.runId, input.userId, errorMessage, stepsUsed);
+    if (failed) {
+      await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_failed', {
+        error: errorMessage,
+        steps_used: stepsUsed,
+      });
+    }
 
     return { status: 'failed', stepsUsed, errorMessage };
   } finally {

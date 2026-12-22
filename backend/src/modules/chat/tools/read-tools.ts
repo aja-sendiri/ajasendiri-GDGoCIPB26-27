@@ -1,6 +1,9 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { AppException } from '../../../exceptions/app-exception.js';
+import type { SqlQueryExecutor } from '../../../jobs/job-queue.dto.js';
+import { getJobSqlClient } from '../../../jobs/job-queue.js';
+import { createBunSqlExecutor } from '../../../jobs/postgres-job-queue.js';
 import { getSupabaseAdmin } from '../../../lib/supabase.js';
 import type { ApprovalsRepository } from '../../approvals/approvals.dto.js';
 import { approvalStatusSchema } from '../../approvals/approvals.request.js';
@@ -83,6 +86,10 @@ function escapeUntrustedTag(text: string): string {
   return text.replace(/<\/untrusted_data/gi, '<\\/untrusted_data');
 }
 
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 export function wrapUntrustedLevel2Data(
   source: string,
   data: unknown,
@@ -116,11 +123,43 @@ export const readApprovalsHistoryInputSchema = z.object({
   limit: z.number().int().min(1).max(MAX_TOOL_LIMIT).default(DEFAULT_TOOL_LIMIT),
 });
 
-export function createSupabaseProductsReadRepository(): ProductsReadRepository {
+export function createSupabaseProductsReadRepository(
+  sqlExecutorOverride?: SqlQueryExecutor,
+): ProductsReadRepository {
   return {
     async listByUser(userId, options) {
-      const supabase = getSupabaseAdmin();
       const boundedLimit = Math.min(Math.max(1, options.limit), MAX_TOOL_LIMIT);
+      const trimmedQuery = options.query?.trim() ?? '';
+
+      if (options.lowStockOnly === true) {
+        const executor = sqlExecutorOverride ?? createBunSqlExecutor(getJobSqlClient());
+        const values: unknown[] = [userId];
+        const clauses = ['user_id = $1', 'stock_qty <= min_stock_threshold'];
+
+        if (trimmedQuery !== '') {
+          values.push(`%${escapeLikePattern(trimmedQuery)}%`);
+          clauses.push(`name ilike $${values.length} escape '\\'`);
+        }
+
+        values.push(boundedLimit);
+        const rows = await executor.query(
+          `select id, sku, name, unit, stock_qty, min_stock_threshold, buy_price, sell_price
+           from public.products
+           where ${clauses.join(' and ')}
+           order by name asc
+           limit $${values.length}`,
+          values,
+        );
+
+        const parsed = z.array(productRowSchema).safeParse(rows);
+        if (!parsed.success) {
+          throw new AppException(500, 'Database rows for products failed validation.');
+        }
+
+        return parsed.data;
+      }
+
+      const supabase = getSupabaseAdmin();
       let builder = supabase
         .from('products')
         .select('id, sku, name, unit, stock_qty, min_stock_threshold, buy_price, sell_price')
@@ -128,8 +167,8 @@ export function createSupabaseProductsReadRepository(): ProductsReadRepository {
         .order('name', { ascending: true })
         .limit(boundedLimit);
 
-      if (options.query !== undefined && options.query !== '') {
-        builder = builder.ilike('name', `%${options.query}%`);
+      if (trimmedQuery !== '') {
+        builder = builder.ilike('name', `%${escapeLikePattern(trimmedQuery)}%`);
       }
 
       const { data, error } = await builder;
@@ -140,10 +179,6 @@ export function createSupabaseProductsReadRepository(): ProductsReadRepository {
       const parsed = z.array(productRowSchema).safeParse(data ?? []);
       if (!parsed.success) {
         throw new AppException(500, 'Database rows for products failed validation.');
-      }
-
-      if (options.lowStockOnly === true) {
-        return parsed.data.filter((row) => row.stock_qty <= row.min_stock_threshold);
       }
 
       return parsed.data;
@@ -166,8 +201,9 @@ export function createSupabaseContactsReadRepository(): ContactsReadRepository {
       if (options.type !== undefined) {
         builder = builder.eq('type', options.type);
       }
-      if (options.query !== undefined && options.query !== '') {
-        builder = builder.ilike('name', `%${options.query}%`);
+      const trimmedQuery = options.query?.trim() ?? '';
+      if (trimmedQuery !== '') {
+        builder = builder.ilike('name', `%${escapeLikePattern(trimmedQuery)}%`);
       }
 
       const { data, error } = await builder;

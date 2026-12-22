@@ -19,6 +19,26 @@ export interface RunEventsStreamOptions {
   readonly keepAliveMs?: number | undefined;
 }
 
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export function createRunEventsSseResponse(
   c: Context,
   options: RunEventsStreamOptions,
@@ -35,9 +55,11 @@ export function createRunEventsSseResponse(
     let lastSeq = options.afterSeq;
     let clientAborted = false;
     let lastKeepAliveAt = Date.now();
+    const abortController = new AbortController();
 
     stream.onAbort(() => {
       clientAborted = true;
+      abortController.abort();
     });
 
     const emitMissedEvents = async (): Promise<void> => {
@@ -73,7 +95,7 @@ export function createRunEventsSseResponse(
     }
 
     while (!clientAborted && !stream.aborted && !stream.closed) {
-      await stream.sleep(pollIntervalMs);
+      await sleepWithAbort(pollIntervalMs, abortController.signal);
       if (clientAborted || stream.aborted || stream.closed) {
         break;
       }
@@ -96,7 +118,7 @@ export function createRunEventsSseResponse(
       }
 
       if (Date.now() - lastKeepAliveAt >= keepAliveMs) {
-        await stream.writeln(': keep-alive');
+        await stream.write(': keep-alive\n\n');
         lastKeepAliveAt = Date.now();
       }
     }
