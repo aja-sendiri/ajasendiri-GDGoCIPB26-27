@@ -6,7 +6,12 @@ export function SettingsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Pengaturan"
-        description="Kelola daftar workspace, nama cabang, dan ruang kerja utama untuk akun Artha Anda."
+        description={
+          <>
+            Kelola daftar <em>workspace</em>, nama cabang, dan ruang kerja utama untuk akun Artha
+            Anda.
+          </>
+        }
       />
       <WorkspaceSettingsSection />
     </div>

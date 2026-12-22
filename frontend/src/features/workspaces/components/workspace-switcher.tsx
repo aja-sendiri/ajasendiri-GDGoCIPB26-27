@@ -51,7 +51,7 @@ export function WorkspaceSwitcher() {
               <SidebarMenuButton
                 size="lg"
                 tooltip={`Workspace: ${activeLabel}`}
-                className="min-h-11 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground sm:min-h-12"
+                className="min-h-11 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground sm:min-h-0"
                 aria-label={`Ganti workspace aktif (${activeLabel})`}
               >
                 <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
