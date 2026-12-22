@@ -13,6 +13,7 @@
     "migrate:fresh": "bun src/cli/index.ts migrate:fresh",
     "migrate:rollback": "bun src/cli/index.ts migrate:rollback",
     "migrate:status": "bun src/cli/index.ts migrate:status",
+    "seed": "bun src/cli/index.ts seed",
     "test": "bun test",
     "typecheck": "bun run routes:sync && tsc --noEmit",
     "build": "bun run routes:sync && tsc --noEmit && bun build src/index.ts --outdir dist --target bun",

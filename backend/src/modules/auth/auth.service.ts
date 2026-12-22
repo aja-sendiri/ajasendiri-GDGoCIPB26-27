@@ -1,0 +1,173 @@
+import { z } from 'zod';
+import { env } from '../../config/env.js';
+import { AppException } from '../../exceptions/app-exception.js';
+import { createSupabaseUserClient, getSupabaseAdmin } from '../../lib/supabase.js';
+import type {
+  AuthAuditLogInputDto,
+  AuthRepository,
+  ProfileRowDto,
+  ProfileUpdatePayloadDto,
+  UpdateProfileDto,
+} from './auth.dto.js';
+
+const PROFILE_COLUMNS =
+  'id, full_name, business_name, avatar_url, telegram_chat_id, created_at, updated_at';
+
+const profileRowSchema = z.object({
+  id: z.string(),
+  full_name: z.string().nullable(),
+  business_name: z.string().nullable(),
+  avatar_url: z.string().nullable(),
+  telegram_chat_id: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+function parseProfileRow(raw: unknown): ProfileRowDto {
+  const parsed = profileRowSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new AppException(500, 'Database row for profiles failed validation');
+  }
+  return parsed.data;
+}
+
+function buildProfileUpdatePayload(input: UpdateProfileDto): ProfileUpdatePayloadDto {
+  const updates: { full_name?: string; business_name?: string } = {};
+
+  if (input.full_name !== undefined) {
+    updates.full_name = input.full_name;
+  }
+  if (input.business_name !== undefined) {
+    updates.business_name = input.business_name;
+  }
+
+  return updates;
+}
+
+export const supabaseAuthRepository: AuthRepository = {
+  async findProfileById(userId: string): Promise<ProfileRowDto | null> {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('profiles')
+      .select(PROFILE_COLUMNS)
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (error !== null) {
+      throw new AppException(500, error.message);
+    }
+
+    if (data === null) {
+      return null;
+    }
+
+    return parseProfileRow(data);
+  },
+
+  async updateProfileById(
+    userId: string,
+    updates: ProfileUpdatePayloadDto,
+  ): Promise<ProfileRowDto | null> {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('profiles')
+      .update(updates)
+      .eq('id', userId)
+      .select(PROFILE_COLUMNS)
+      .maybeSingle();
+
+    if (error !== null) {
+      throw new AppException(500, error.message);
+    }
+
+    if (data === null) {
+      return null;
+    }
+
+    return parseProfileRow(data);
+  },
+
+  async recordAuditLog(entry: AuthAuditLogInputDto): Promise<void> {
+    try {
+      const supabase = getSupabaseAdmin();
+      const { error } = await supabase.from('audit_logs').insert(entry);
+      if (error !== null) {
+        console.error('Failed to write audit log:', error.message);
+      }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Failed to write audit log:', message);
+    }
+  },
+
+  async signOutUser(accessToken: string): Promise<void> {
+    if (env.supabaseUrl === '' || env.supabaseAnonKey === '') {
+      return;
+    }
+
+    try {
+      const supabase = createSupabaseUserClient(accessToken);
+      const { error } = await supabase.auth.signOut();
+      if (error !== null) {
+        console.error('Failed to sign out user session:', error.message);
+      }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Failed to sign out user session:', message);
+    }
+  },
+};
+
+export async function getProfile(
+  userId: string,
+  repo: AuthRepository = supabaseAuthRepository,
+): Promise<ProfileRowDto> {
+  const profile = await repo.findProfileById(userId);
+  if (profile === null) {
+    throw new AppException(404, 'Profile not found');
+  }
+  return profile;
+}
+
+export async function updateProfile(
+  userId: string,
+  input: UpdateProfileDto,
+  repo: AuthRepository = supabaseAuthRepository,
+): Promise<ProfileRowDto> {
+  const updates = buildProfileUpdatePayload(input);
+  const fields = Object.keys(updates);
+  if (fields.length === 0) {
+    throw new AppException(400, 'At least one of "full_name" or "business_name" must be provided');
+  }
+
+  const profile = await repo.updateProfileById(userId, updates);
+  if (profile === null) {
+    throw new AppException(404, 'Profile not found');
+  }
+
+  await repo.recordAuditLog({
+    user_id: userId,
+    entity_type: 'profile',
+    entity_id: userId,
+    event: 'profile.updated',
+    metadata: { fields },
+  });
+
+  return profile;
+}
+
+export async function recordLogout(
+  userId: string,
+  accessToken: string,
+  repo: AuthRepository = supabaseAuthRepository,
+): Promise<void> {
+  await repo.recordAuditLog({
+    user_id: userId,
+    entity_type: 'profile',
+    entity_id: userId,
+    event: 'auth.logout',
+    metadata: {},
+  });
+
+  await repo.signOutUser(accessToken);
+}

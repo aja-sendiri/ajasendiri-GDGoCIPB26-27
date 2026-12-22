@@ -1,28 +1,65 @@
-import { useLocation } from 'react-router';
+import { useCallback } from 'react';
+import { Route, Routes, useLocation } from 'react-router';
+import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
+import { PublicOnlyRoute } from '@/components/auth/PublicOnlyRoute';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { findNavItemByPath } from '@/config/navigation';
+import { useAuth } from '@/context/auth-context';
 import { useApprovals } from '@/features/approvals';
-import { useTheme } from '@/hooks/useTheme';
+import { AuthCallbackPage, AuthPage } from '@/features/auth';
+import { useTheme, type ThemeMode } from '@/hooks/useTheme';
 import { MainLayout } from '@/layouts/main.layout';
 import { AppRoutes } from '@/routes';
 
-function App() {
+interface AuthenticatedShellProps {
+  readonly theme: ThemeMode;
+  readonly onToggleTheme: () => void;
+}
+
+function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
   const { pathname } = useLocation();
-  const { theme, toggleTheme } = useTheme();
+  const { user, signOut } = useAuth();
   const approvals = useApprovals();
   const pageTitle = findNavItemByPath(pathname)?.label ?? 'Artha';
 
+  const handleSignOut = useCallback(() => {
+    void signOut();
+  }, [signOut]);
+
+  return (
+    <MainLayout
+      pageTitle={pageTitle}
+      pendingApprovalCount={approvals.pendingCount}
+      theme={theme}
+      onToggleTheme={onToggleTheme}
+      onSignOut={user !== null ? handleSignOut : undefined}
+    >
+      <AppRoutes approvals={approvals} />
+    </MainLayout>
+  );
+}
+
+function App() {
+  const { theme, toggleTheme } = useTheme();
+
   return (
     <TooltipProvider>
-      <MainLayout
-        pageTitle={pageTitle}
-        pendingApprovalCount={approvals.pendingCount}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      >
-        <AppRoutes approvals={approvals} />
-      </MainLayout>
+      <Routes>
+        <Route element={<PublicOnlyRoute />}>
+          <Route
+            path="/auth"
+            element={<AuthPage theme={theme} onToggleTheme={toggleTheme} />}
+          />
+        </Route>
+        <Route path="/auth/callback" element={<AuthCallbackPage />} />
+        <Route element={<ProtectedRoute />}>
+          <Route
+            path="/*"
+            element={<AuthenticatedShell theme={theme} onToggleTheme={toggleTheme} />}
+          />
+        </Route>
+      </Routes>
       <Toaster theme={theme} />
     </TooltipProvider>
   );

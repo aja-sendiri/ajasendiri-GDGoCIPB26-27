@@ -7,6 +7,7 @@ import {
   runMigrateStatus,
 } from './commands/migrate.js';
 import { runDevWithRouteWatcher, runSyncRoutes } from './commands/sync-routes.js';
+import { runSeed } from './commands/seed.js';
 
 const USAGE_TEXT = [
   'Artha Backend CLI',
@@ -20,6 +21,7 @@ const USAGE_TEXT = [
   '  bun run migrate:fresh [--force]',
   '  bun run migrate:rollback [--step=<n>]',
   '  bun run migrate:status',
+  '  bun run seed',
 ].join('\n');
 
 function extractFlagValue(args: readonly string[], flagName: string): string | undefined {
@@ -134,6 +136,11 @@ async function main(): Promise<void> {
 
     case 'migrate:status': {
       await runMigrateStatus();
+      return;
+    }
+
+    case 'seed': {
+      await runSeed();
       return;
     }
 
