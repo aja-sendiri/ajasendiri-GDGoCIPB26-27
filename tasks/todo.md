@@ -61,11 +61,11 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Estimated scope:** `M`
 
 ### T5: Add migration for `job_queue` outbox and `action_drafts` traceability FKs
-- **Description:** Create a timestamped migration adding `public.job_queue` (`id`, `job_type`, `payload`, `idempotency_key` unique, `status`, `attempts`, `max_attempts`, `run_after`, `locked_at`, `locked_until`, `worker_id`, `last_error`, timestamps), partial index for `FOR UPDATE SKIP LOCKED` polling, `service_role`-only access (no `authenticated` table grant), plus nullable traceability FKs on `public.action_drafts` (`conversation_id`, `message_id`, `agent_run_id`) with `on delete set null`.
+- **Description:** Create a timestamped migration adding `public.job_queue` (`id`, `job_type`, `payload`, `idempotency_key` unique, `status`, `attempts`, `max_attempts`, `run_after`, `locked_at`, `locked_until`, `worker_id`, `last_error`, timestamps), partial index for `FOR UPDATE SKIP LOCKED` polling, `service_role`-only access (no `authenticated` table grant), plus nullable traceability FKs on `public.action_drafts` (`session_id` or `conversation_id` referencing `public.conversations(id)`, `message_id`, `agent_run_id`) with `on delete set null`. Keep `document_id` -> `context_file_id`, `risk_level`, `workspace_id`, and `'executing'` alignment in `T19a` after `feat/files` merges; never edit `0001_initial_schema.sql`.
 - **Acceptance criteria:**
   1. `job_queue` enforces `UNIQUE (idempotency_key)` and has partial index on `(run_after, created_at) WHERE status IN ('queued', 'retrying')`.
   2. `job_queue` enables RLS with `service_role` grants and revokes direct `authenticated` write access.
-  3. `action_drafts` keeps full backward compatibility (new FK columns are nullable) and reversible `-- @down`.
+  3. `action_drafts` keeps full backward compatibility (new FK columns are nullable, avoiding duplicate session ID columns once `session_id` <-> `conversations.id` is confirmed) and reversible `-- @down`.
 - **Verification:** `cd backend && bun run test && bun run migrate:status` (plus SQL inspection)
 - **Dependencies:** `T4`
 - **Files likely touched:** `backend/src/db/migrations/<timestamp>_create_job_queue_and_draft_links.sql`, `backend/tests/cli/migration-cli.test.ts`
@@ -183,7 +183,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 ## Phase 5: Post-Approval Executor Worker (HITL Completion)
 
 ### T14: Enqueue post-approval execution atomically in `decideApproval`
-- **Description:** Update `decideApproval` so approving a `pending_review` draft transitions status to `approved`, writes `audit_logs`, and inserts an `execute_approved_action` job (`idempotency_key = "exec:" + draft.id`) through the transactional outbox when `decision === 'approve'`. Rejections do not enqueue execution jobs.
+- **Description:** Update `decideApproval` so approving a `pending_review` draft transitions status to `approved`, writes `audit_logs`, and inserts an `execute_approved_action` job (`idempotency_key = "exec:" + draft.id`) through the transactional outbox when `decision === 'approve'`. The worker transitions `approved` -> `executing` -> `executed` / `failed` in `T15`. Rejections do not enqueue execution jobs.
 - **Acceptance criteria:**
   1. Approving twice or concurrently returns `409` on the second call and produces exactly one job row.
   2. Rejecting transitions to `rejected` and enqueues zero jobs.
@@ -194,10 +194,10 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Estimated scope:** `M`
 
 ### T15: Implement idempotent executor for `record_purchase`, `record_sale`, and `stock_adjustment`
-- **Description:** Build the DB-transactional executor handler for financial and inventory mutation drafts. Claim `approved` drafts conditionally, upsert `transactions` (`action_draft_id` unique), apply `products.stock_qty` deltas, insert `stock_movements`, transition `action_drafts.status` to `executed` (with `executed_at`) or `failed`, and emit `audit_logs` + in-app `notifications`.
+- **Description:** Build the DB-transactional executor handler for financial and inventory mutation drafts. Claim `approved` drafts conditionally with `'approved' -> 'executing'` (note: requires the `'executing'` check-constraint update from `T19a`, or coordinating the status migration before running against live Postgres), upsert `transactions` (`action_draft_id` unique), apply `products.stock_qty` deltas, insert `stock_movements`, transition `action_drafts.status` from `'executing'` to `'executed'` (with `executed_at`) or `'failed'`, and emit `audit_logs` + in-app `notifications`.
 - **Acceptance criteria:**
-  1. Re-running the same job after completion is a safe no-op (no duplicate `transactions` or `stock_movements`).
-  2. Invalid or missing product references mark the draft `failed` with clear Bahasa Indonesia error metadata and write a failure notification.
+  1. Atomic claim `'approved' -> 'executing'` prevents concurrent double-execution, and re-running after `'executed'` is a safe no-op (no duplicate `transactions` or `stock_movements`).
+  2. Invalid or missing product references transition `'executing' -> 'failed'` with clear Bahasa Indonesia error metadata and write a failure notification.
   3. All queries filter explicitly by `draft.user_id`.
 - **Verification:** `cd backend && bun run test && bun run typecheck && bun run build`
 - **Dependencies:** `T14`
@@ -205,7 +205,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Estimated scope:** `M`
 
 ### T16: Implement handlers for `purchase_order_draft`, `invoice_draft`, and `followup_message`
-- **Description:** Complete executor coverage for the remaining 3 `action_type` values by persisting corresponding draft `transactions` (`status='draft'`) or notification/outbox payload records, recording `executed` / `failed`, `audit_logs`, and `notifications`, plus comprehensive retry/dead-letter tests.
+- **Description:** Complete executor coverage for the remaining 3 `action_type` values by persisting corresponding draft `transactions` (`status='draft'`) or notification/outbox payload records, transitioning `'executing' -> 'executed'` / `'failed'`, writing `audit_logs` and `notifications`, plus comprehensive retry/dead-letter tests.
 - **Acceptance criteria:**
   1. All 6 `action_type` enum values execute deterministically without unhandled switch branches.
   2. Follow-up message drafts never send external messages silently without an explicitly configured channel.
@@ -216,7 +216,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Estimated scope:** `S`
 
 ### Checkpoint 5: End-to-End HITL Execution
-- Run full loop: `POST /api/chat/messages` -> worker creates `action_drafts (pending_review)` -> `PATCH /api/approvals/:id/decision` (`approve`) -> worker transitions to `executed`, inserts `transactions`/`stock_movements` (once under forced retry), `audit_logs`, and `notifications`.
+- Run full loop: `POST /api/chat/messages` -> worker creates `action_drafts (pending_review)` -> `PATCH /api/approvals/:id/decision` (`approve`) -> worker transitions `'approved' -> 'executing' -> 'executed'`, inserts `transactions`/`stock_movements` (once under forced retry), `audit_logs`, and `notifications`.
 
 ---
 
@@ -249,39 +249,61 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 
 ---
 
-## Phase 7: `#15 Files` Integration [BLOCKED on Ozakae `#15`]
+## Phase 7: `#15 Files` Integration [WAITING ON PR `feat/files`]
 
-Blocked until Ozakae confirms canonical table/bucket (`public.documents` + `receipts` vs. `public.context_files` + `context-files`) on <https://github.com/aja-sendiri/artha/issues/15#issuecomment-7938737475>.
+Agreement with Ozakae/Dico (2026-12-22): canonical file table and private bucket are **`public.context_files` + `context-files`** (`origin/feat/files` @ `ff8f973`, awaiting PR merge into `main`, no force push). Ozakae will delete the unused `receipts` bucket in the Supabase dashboard. Never edit `0001_initial_schema.sql`; apply all schema changes through new timestamped migrations after the `feat/files` PR merges.
 
-### T19: `[BLOCKED]` Unify canonical file schema and add chat attachment FK migration
-- **Description:** Align `#15` migration with `0001_initial_schema.sql`, ensuring `action_drafts` and a `chat_message_files` join table reference one canonical file table and private Storage bucket with RLS and `service_role` grants.
+### T19a: `[WAITING ON PR feat/files]` Add migration aligning `action_drafts` and `chat_message_files` to `public.context_files`
+- **Description:** After `feat/files` merges to `main`, create a new timestamped migration (`-- @up` / `-- @down`) that replaces `action_drafts.document_id` with `context_file_id` (`uuid references public.context_files(id) on delete set null`), adds nullable/safe-default `risk_level`, `workspace_id`, and `session_id` (mapped/reused directly as FK to `public.conversations(id)` so there are no duplicate session columns), extends status check to include `'executing'` (`pending_review | approved | executing | rejected | executed | failed`), adds `chat_message_files` join table referencing `public.context_files(id)` with RLS + `service_role` grants, and applies the atomic `confidence_score` vs. `ai_confidence` decision once confirmed.
 - **Acceptance criteria:**
-  1. Single canonical file table and bucket across `#13`, `#14`, and `#15`.
-  2. Join table supports `-- @down` rollback, `(user_id)` ownership checks, and `service_role` grants.
-  3. `migrate:status` and migration CLI tests pass.
+  1. `action_drafts` references `public.context_files(id)` via `context_file_id`, allows `'executing'` status, and keeps existing `POST /api/approvals` payloads valid via nullable/safe defaults.
+  2. `session_id` maps directly to `public.conversations(id)` without creating a duplicate session concept.
+  3. Reversible `-- @down` block, RLS, and `service_role` grants pass `migrate:status` and migration CLI tests.
 - **Verification:** `cd backend && bun run test && bun run migrate:status`
-- **Dependencies:** Ozakae decision on `#15`, `T4`
-- **Files likely touched:** `backend/src/db/migrations/<timestamp>_link_chat_files.sql`, `docs/database.md`
+- **Dependencies:** PR `feat/files` merged to `main`, `T4`, owner confirmation on `confidence_score` vs. `ai_confidence` and `session_id` <-> `conversations.id`
+- **Files likely touched:** `backend/src/db/migrations/<timestamp>_align_action_drafts_and_context_files.sql`, `backend/tests/cli/migration-cli.test.ts`, `docs/database.md`
+- **Estimated scope:** `M`
+
+### T19b: `[WAITING ON PR feat/files]` Update backend `approvals` enum for `'executing'` (and optional `ai_confidence` rename)
+- **Description:** Update backend `approvals` DTO, Zod request/row schemas, resource mapper, and unit tests to support `'executing'` status (`pending_review | approved | executing | rejected | executed | failed`), plus atomic rename of `confidence_score` -> `ai_confidence` ONLY if confirmed in Open Question #2.
+- **Acceptance criteria:**
+  1. `GET /api/approvals?status=executing` and row validation accept `'executing'` cleanly without `500` errors.
+  2. `approvals.test.ts` covers `'executing'` transition serialization and preserves `409` guards on non-pending decisions.
+  3. If `confidence_score` is renamed, zero leftover `confidence_score` references remain in backend `approvals`.
+- **Verification:** `cd backend && bun run test && bun run typecheck && bun run build`
+- **Dependencies:** `T19a`
+- **Files likely touched:** `backend/src/modules/approvals/approvals.dto.ts`, `backend/src/modules/approvals/approvals.request.ts`, `backend/src/modules/approvals/approvals.resource.ts`, `backend/tests/modules/approvals.test.ts`
 - **Estimated scope:** `S`
 
-### T20: `[BLOCKED]` Harden file parser and lock `/api/contexts` to `requireAuth`
-- **Description:** Harden `contexts.parser.ts` (if merged) per [agent-stack-best-practices.md](../docs/research/agent-stack-best-practices.md): ZIP entry/ratio pre-scan + actual inflated byte cap, `unpdf` `pages`/`maxImageSize`/worker timeout with `loadingTask.destroy()`, quoted CSV parsing, and lock `/api/contexts` to `requireAuth` without `findDefaultUserId()`.
+### T19c: `[WAITING ON PR feat/files]` Update frontend `approvals` enum, badge, and counts for `'executing'` (and optional `ai_confidence` rename)
+- **Description:** Update frontend `approvals` Zod schema, card status badge map, list tab labels/badges (Bahasa Indonesia copy, e.g. *Sedang dijalankan*), and `useApprovals` status counters/filter logic to handle `'executing'` explicitly (and rename `confidence_score` -> `ai_confidence` atomically with `T19b` ONLY if confirmed).
+- **Acceptance criteria:**
+  1. `approvalStatusSchema` accepts `'executing'` and `approval-card.tsx` renders an accessible Bahasa Indonesia status badge.
+  2. `useApprovals.ts` and `approval-list.tsx` count/filter `'executing'` drafts cleanly without dropping items from tabs.
+  3. `cd frontend && bun run lint && bun run build` passes with zero TypeScript or ESLint errors.
+- **Verification:** `cd frontend && bun run lint && bun run build`
+- **Dependencies:** `T19a` (coordinate atomic merge with `T19b` if renaming `confidence_score`)
+- **Files likely touched:** `frontend/src/features/approvals/types/schema.ts`, `frontend/src/features/approvals/components/approval-card.tsx`, `frontend/src/features/approvals/components/approval-list.tsx`, `frontend/src/features/approvals/hooks/useApprovals.ts`
+- **Estimated scope:** `S`
+
+### T20: `[WAITING ON PR feat/files]` Harden `contexts.parser.ts` and lock `/api/contexts` to `requireAuth`
+- **Description:** Harden `contexts.parser.ts` per [agent-stack-best-practices.md](../docs/research/agent-stack-best-practices.md): ZIP entry/ratio pre-scan + actual inflated byte cap, `unpdf` `pages`/`maxImageSize`/worker timeout with `loadingTask.destroy()`, quoted CSV parsing, and lock `contexts.controller.ts`/`contexts.route.ts` to `requireAuth` without `findDefaultUserId()`.
 - **Acceptance criteria:**
   1. `/api/contexts` rejects unauthenticated requests with `401` and scopes every query by `user.id`.
   2. Oversized ZIP bombs, excessive PDF pages, and malformed CSV quotes fail safely without crashing or hanging the server.
   3. Unit tests cover hostile ZIP/CSV/auth cases.
 - **Verification:** `cd backend && bun run test && bun run typecheck && bun run build`
-- **Dependencies:** Ozakae decision on `#15`, `T19`
+- **Dependencies:** PR `feat/files` merged to `main`, `T19a`
 - **Files likely touched:** `backend/src/modules/contexts/contexts.controller.ts`, `backend/src/modules/contexts/contexts.route.ts`, `backend/src/modules/contexts/contexts.parser.ts`, `backend/src/modules/contexts/contexts.service.ts`, `backend/tests/modules/contexts.test.ts`
 - **Estimated scope:** `M`
 
-### T21: `[BLOCKED]` Implement Supabase `FileContextRepository` and `read_file_context` tool
-- **Description:** Provide the concrete Supabase adapter for `FileContextRepository` (created in `T8`), register `read_file_context` in the agent orchestrator with strict Level 2 untrusted-data framing and text truncation, and test cross-tenant rejection.
+### T21: `[WAITING ON PR feat/files]` Implement Supabase `FileContextRepository` and `read_file_context` tool
+- **Description:** Provide the concrete Supabase adapter for `FileContextRepository` (created in `T8`) querying `public.context_files`, register `read_file_context` in the agent orchestrator with strict Level 2 untrusted-data framing and text truncation, and test cross-tenant rejection.
 - **Acceptance criteria:**
-  1. `read_file_context` verifies `user_id` ownership and truncates extracted content within configured token/char budget.
+  1. `read_file_context` queries `public.context_files` with explicit `user_id` ownership filtering and truncates extracted content within configured token/char budget.
   2. Output is clearly delimited as untrusted Level 2 data in tool responses.
   3. Unit tests confirm injection text inside extracted files cannot bypass `pending_review` draft-only controls.
 - **Verification:** `cd backend && bun run test && bun run typecheck && bun run build`
-- **Dependencies:** `T8`, `T10`, `T19`, `T20`
+- **Dependencies:** `T8`, `T10`, `T19a`, `T20`
 - **Files likely touched:** `backend/src/modules/chat/tools/file-context.supabase.ts`, `backend/src/modules/chat/tools/read-tools.ts`, `backend/src/modules/chat/agent/run-orchestrator.ts`, `backend/tests/modules/chat/file-context.test.ts`
 - **Estimated scope:** `S`

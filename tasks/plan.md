@@ -32,12 +32,18 @@ Build the backend-first **Chat AI** module for **Artha** (`aja-sendiri/artha#13`
 
 3. **Persistent HITL & Full Audit Traceability**
    - Every mutating AI action creates a `pending_review` row in `public.action_drafts` with deterministic `idempotency_key` (`<runId>:<toolCallId>`) and links back to the originating `conversation_id`, `message_id`, and `agent_run_id`.
+   - Target `action_drafts` lifecycle (aligned with `#15` agreement, activated via new migration in `T19a`): `pending_review` -> `approved` -> `executing` -> `executed` / `failed` (or `pending_review` -> `rejected`).
    - Full persistence of `agent_runs`, `agent_run_events`, and `tool_calls` in Postgres provides replayability, cost/latency visibility, and transparent jury demo traceability.
-   - Post-approval execution (`approved` -> `executed` / `failed`) runs through the same transactional outbox + Postgres worker with DB-level idempotency checks.
+   - Post-approval execution (`approved` -> `executing` -> `executed` / `failed`) runs through the same transactional outbox + Postgres worker with DB-level idempotency checks.
 
-4. **Decoupled File Integration (`#13` <-> `#15`)**
-   - Schema ownership between `public.documents` + `receipts` (`0001_initial_schema.sql`) and `public.context_files` + `context-files` (`origin/feat/files`) is awaiting Ozakae's decision on <https://github.com/aja-sendiri/artha/issues/15#issuecomment-7938737475>.
-   - Agent tools depend strictly on a `FileContextRepository` interface. Only the attachment FK migration, parser hardening, and Supabase adapter (`T19` to `T21`) are blocked on `#15`.
+4. **Canonical File Integration (`#13` <-> `#15`, Agreed 2026-12-22)**
+   - **Canonical table & bucket:** `public.context_files` + private Storage bucket `context-files` (`origin/feat/files` @ `ff8f973`). Ozakae will merge `origin/feat/files` via PR (no force push) and delete the unused `receipts` bucket in the Supabase dashboard.
+   - **Post-merge `action_drafts` alignment (new timestamped migration, never edit `0001_initial_schema.sql`):**
+     - Replace `document_id` with `context_file_id` (`uuid references public.context_files(id) on delete set null`; safe because BE/FE `approvals` do not read `document_id`).
+     - Add nullable / safe-default columns `risk_level`, `workspace_id`, and `session_id` so existing `POST /api/approvals` payloads remain compatible. Design note: ensure `session_id` maps directly to `public.conversations(id)` so Artha does not maintain two duplicate session concepts.
+     - Extend status check constraint to include `'executing'` (`pending_review | approved | executing | rejected | executed | failed`) and update BE/FE `approvals` enums, badges, and tab counts atomically (`T19b` and `T19c`).
+     - Pending confirmation: keep `confidence_score` (currently live on `action_drafts` and BE/FE `approvals`) or atomically rename to `ai_confidence` across DB + BE + FE `approvals`.
+   - Agent tools stay decoupled behind `FileContextRepository` until the `feat/files` PR merges and `T19a` to `T21` land.
 
 5. **Mandatory Security Prerequisite**
    - Lock `/api/approvals` (and `/api/contexts` once `#15` merges) to `requireAuth` and remove `findDefaultUserId()` fallbacks.
@@ -86,8 +92,8 @@ Build the backend-first **Chat AI** module for **Artha** (`aja-sendiri/artha#13`
       read-only domain tools)                    inside decideApproval)
         |                                         |
         v                                         v
-  T9 (draft-only create_action_draft        T15 (record_purchase/sale/
-      tool + idempotency)                        stock_adjustment executor)
+  T9 (draft-only create_action_draft        T15 (approved -> executing ->
+      tool + idempotency)                        executed | failed executor)
         |                                         |
         v                                         v
   T10 (durable agent orchestrator +         T16 (draft/followup handlers +
@@ -120,14 +126,24 @@ Build the backend-first **Chat AI** module for **Artha** (`aja-sendiri/artha#13`
                              v
               [CP6: Pre-Freeze Gate (2027-01-06)]
 
---- SEPARATE TRACK: BLOCKED ON OZAKAE #15 ---
-  #15 Schema Decision (issuecomment-7938737475)
+--- SEPARATE TRACK: WAITING ON PR feat/files (ff8f973 -> main) ---
+  PR feat/files merged (public.context_files + context-files)
         |
         v
-  T19 (canonical file FK migration)
+  T19a (new migration: action_drafts alignment +
+        chat_message_files FK to context_files)
         |
-        v
-  T20 (harden contexts.parser.ts + lock /api/contexts)
+        +-------------------------------+
+        |                               |
+        v                               v
+  T19b (BE approvals enum           T19c (FE approvals enum,
+        'executing' + optional            badge & tab counts for
+        confidence rename)                'executing' + optional rename)
+        |                               |
+        +---------------+---------------+
+                        |
+                        v
+  T20 (harden contexts.parser.ts + lock /api/contexts to requireAuth)
         |
         v
   T21 (Supabase FileContextRepository + read_file_context tool)
@@ -145,7 +161,7 @@ Detailed acceptance criteria, verification commands, dependencies, file lists (`
 - **Phase 4: Chat API & Replayable Progress Stream** (`T11`, `T12`, `T13`) -> **CP4: End-to-End Chat Backend**
 - **Phase 5: Post-Approval Executor Worker** (`T14`, `T15`, `T16`) -> **CP5: End-to-End HITL Execution**
 - **Phase 6: Pre-Freeze Hardening, Docs & Live Demo Evals** (`T17`, `T18`) -> **CP6: Pre-Freeze Gate**
-- **Phase 7: `#15 Files` Integration [BLOCKED on Ozakae `#15`]** (`T19`, `T20`, `T21`)
+- **Phase 7: `#15 Files` Integration [WAITING ON PR `feat/files`]** (`T19a`, `T19b`, `T19c`, `T20`, `T21`)
 
 ---
 
@@ -155,13 +171,14 @@ Detailed acceptance criteria, verification commands, dependencies, file lists (`
 - `T1` (`approvals` auth lock), `T2` (`GET /api/health`), and `T3` (`lib/ai.ts` + env config) touch disjoint files after verifying `backend/src/routes/index.ts` sync.
 - Once **CP2** passes, **Phase 3** (`T8` to `T10`, agentic tools & orchestrator) and **Phase 5** (`T14` to `T16`, post-approval executor) can execute in parallel by separate contributors as long as both share the finalized `JobQueue` interface and `job_queue` schema.
 - `T17` (rate limits/docs) and `T18` (synthetic evals/competition log) can run mostly in parallel after **CP4/CP5**.
+- After `T19a` lands, `T19b` (BE `approvals` enum/mapper) and `T19c` (FE `approvals` enum/badge/tab counts) can run in parallel.
 
 **Must remain strictly sequential:**
 - `T4 -> T5` (timestamped SQL migrations with explicit FK ordering).
 - `T5 -> T6 -> T7` (`job_queue` table -> adapter -> worker runner).
 - `T8 -> T9 -> T10` (read tools & `FileContextRepository` -> draft tool -> orchestrator loop).
 - `T10 -> T11 -> T12 -> T13` (orchestrator contract -> HTTP 202 enqueue -> run/SSE endpoints -> integration tests).
-- `T19 -> T20 -> T21` (all gated behind Ozakae's `#15` schema decision).
+- `feat/files PR merge -> T19a -> (T19b || T19c) -> T20 -> T21` (new `action_drafts` migration must follow `context_files` table creation; never edit `0001_initial_schema.sql`).
 
 ---
 
@@ -175,7 +192,9 @@ Detailed acceptance criteria, verification commands, dependencies, file lists (`
 | Non-strict JSON / malformed tool outputs from Ollama Cloud or 9Router models | P1 | Failed structured drafts or crashed worker runs | Enforce Zod validation + bounded server-side retry/repair in `backend/src/lib/ai.ts`; route critical strict-schema extraction to Gemini when configured; never rely on raw LLM JSON |
 | Groq `tools` + `response_format` `400` conflict & tight free-tier TPM (~8K TPM) | P1 | Agent loop fails or hits rate limits during live demo | Never mix `tools` and `Output.object` in one Groq call (use 2-pass split); avoid Groq free tier as sole live-demo backend |
 | Orphaned worker lease, timeouts, or duplicate execution | P1 | Stuck `queued`/`running` runs or double ledger entries | Use short claim transactions with `locked_until` leases, stale-lease sweeper, `attempts`/backoff, deterministic `idempotency_key` (`UNIQUE`), and DB transaction checks on execution |
-| Dual-table / dual-bucket divergence (`documents`/`receipts` vs. `context_files`/`context-files` in `#15`) | P1 | Split FKs, duplicated uploads, broken tool lookups | Keep `T19` to `T21` behind `FileContextRepository` until Ozakae confirms canonical table/bucket on issue `#15` |
+| Migration ordering before `feat/files` PR merges (`origin/feat/files` @ `ff8f973`) | P1 | Foreign key `context_file_id` fails if applied before `public.context_files` exists; deleting `receipts` early breaks references | Wait for `feat/files` PR merge to `main`, then add new timestamped migration (`T19a`); never edit `0001_initial_schema.sql`; delete `receipts` bucket in Supabase dashboard only after merge & code cleanup |
+| `confidence_score` vs. `ai_confidence` schema drift on `action_drafts` | P1 | Renaming `confidence_score` without updating BE/FE `approvals` breaks live API parsing and UI rendering | Keep `confidence_score` until owner confirms; if renaming to `ai_confidence`, ship DB migration (`T19a`), BE (`T19b`), and FE (`T19c`) together atomically |
+| Duplicate session concept (`session_id` vs. `conversations.id`) | P2 | Two unlinked session IDs fragment traceability between chat runs and approval drafts | Map/reuse `session_id` directly as FK to `public.conversations(id)` (or standardize on a single canonical column name) before applying `T19a` |
 | Unhardened `contexts.parser.ts` on `origin/feat/files` (ZIP-bomb, PDF hang, naive CSV split) | P1 | Server OOM, event-loop freeze, malformed extracted rows | Pre-scan ZIP entries + count actual inflated bytes; cap PDF `pages` & `maxImageSize` in isolated worker with hard timeout; replace naive CSV split before wiring `#15` |
 | 9Router upstream stability or ToS compliance during live demo | P1 | Demo outage or unexpected model switching | Require a stable hosted gateway endpoint (never fragile localhost tunnel), verify upstream ToS, and keep an env-switchable backup provider (`@ai-sdk/google` paid or Ollama Cloud) |
 | Unlocalized English copy/email templates from `feat/auth` (`#23`) | P2 | Violates Tech League 2026 Bahasa Indonesia UI policy | Keep all new Chat AI user-facing error messages and notification copy in Bahasa Indonesia with foreign technical terms in *italic*; track `#23` cleanup separately |
@@ -185,7 +204,9 @@ Detailed acceptance criteria, verification commands, dependencies, file lists (`
 
 ## Open Questions
 
-1. **Issue `#15` canonical file schema (Ozakae):** Will Artha standardize on `public.documents` + `receipts` bucket (`0001_initial_schema.sql`) or `public.context_files` + `context-files` bucket (`origin/feat/files`)? Blocks `T19` to `T21`.
-2. **Hosting topology for API + persistent worker:** Which target platform (VPS, Railway, Fly.io, or Docker Compose host) will run the Hono API server and the persistent `bun run worker` process continuously through `2027-01-19 23:59 WIB`?
-3. **Production/demo LLM provider tier & env keys:** Which primary and fallback credentials will be provisioned for the live demo (Paid Gemini Tier vs. hosted 9Router endpoint vs. Ollama Cloud Pro/Pay-as-you-go)?
-4. **Loop & budget thresholds:** What exact default caps should apply to `stopWhen: isStepCount(n)` (proposed `6` to `8`), per-run token budget, max tool output characters, and daily agent-run rate limit per user?
+1. **PR `feat/files` merge & `receipts` cleanup timing:** `origin/feat/files` is at `ff8f973` with no PR opened yet. When will Ozakae open/merge the PR and remove the unused `receipts` bucket in Supabase dashboard so `T19a` to `T21` can start?
+2. **`confidence_score` vs. `ai_confidence` on `action_drafts`:** Keep the live `confidence_score` column (used across BE/FE `approvals`) or atomically rename it to `ai_confidence` in DB + BE (`T19b`) + FE (`T19c`)?
+3. **`session_id` <-> `conversations.id` mapping:** Standardize on `session_id` referencing `public.conversations(id)` (avoiding a separate `conversation_id` column on `action_drafts`), or keep `conversation_id` and drop the extra `session_id` alias?
+4. **Hosting topology for API + persistent worker:** Which target platform (VPS, Railway, Fly.io, or Docker Compose host) will run the Hono API server and the persistent `bun run worker` process continuously through `2027-01-19 23:59 WIB`?
+5. **Production/demo LLM provider tier & env keys:** Which primary and fallback credentials will be provisioned for the live demo (Paid Gemini Tier vs. hosted 9Router endpoint vs. Ollama Cloud Pro/Pay-as-you-go)?
+6. **Loop & budget thresholds:** What exact default caps should apply to `stopWhen: isStepCount(n)` (proposed `6` to `8`), per-run token budget, max tool output characters, and daily agent-run rate limit per user?
