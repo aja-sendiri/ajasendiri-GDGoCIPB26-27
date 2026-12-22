@@ -219,6 +219,22 @@ export function isSupabaseConfigured(config: EnvConfig = env): boolean {
   return config.supabaseUrl !== '' && config.supabaseServiceRoleKey !== '';
 }
 
+export function isDatabaseConfigured(source: NodeJS.ProcessEnv = process.env): boolean {
+  const rawUrl = source.DATABASE_URL?.trim() ?? '';
+  if (rawUrl === '') {
+    return false;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+
+  return parsed.protocol === 'postgres:' || parsed.protocol === 'postgresql:';
+}
+
 export function isAiConfigured(config: EnvConfig = env): boolean {
   if (config.aiApiKey === '' || config.aiModel === '') {
     return false;

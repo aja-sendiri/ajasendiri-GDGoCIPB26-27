@@ -1,5 +1,9 @@
 import type { Context } from 'hono';
-import { isAiConfigured, isSupabaseConfigured } from '../../config/env.js';
+import {
+  isAiConfigured,
+  isDatabaseConfigured,
+  isSupabaseConfigured,
+} from '../../config/env.js';
 import { successResponse } from '../../helpers/response.js';
 
 export interface HealthStatusResource {
@@ -7,6 +11,7 @@ export interface HealthStatusResource {
   readonly uptimeSeconds: number;
   readonly readiness: {
     readonly supabaseConfigured: boolean;
+    readonly databaseConfigured: boolean;
     readonly aiConfigured: boolean;
   };
 }
@@ -17,6 +22,7 @@ export function handleGetHealth(c: Context): Response {
     uptimeSeconds: Math.floor(process.uptime()),
     readiness: {
       supabaseConfigured: isSupabaseConfigured(),
+      databaseConfigured: isDatabaseConfigured(),
       aiConfigured: isAiConfigured(),
     },
   };
