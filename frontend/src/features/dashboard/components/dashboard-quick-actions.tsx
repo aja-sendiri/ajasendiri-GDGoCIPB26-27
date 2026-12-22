@@ -27,7 +27,7 @@ export function DashboardQuickActions({ actions }: DashboardQuickActionsProps) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="grid gap-3 xl:grid-cols-3">
+        <div className="grid items-stretch gap-3 xl:grid-cols-3">
           {actions.map((action) => {
             const Icon = ACTION_ICON_MAP[action.icon];
             const isPrimary = action.primary === true;
@@ -36,7 +36,7 @@ export function DashboardQuickActions({ actions }: DashboardQuickActionsProps) {
                 key={action.id}
                 to={action.path}
                 className={cn(
-                  'group flex min-h-11 cursor-pointer items-start justify-between gap-3 rounded-xl border p-3.5 transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
+                  'group flex h-full min-h-11 cursor-pointer items-start justify-between gap-3 rounded-xl border p-4 transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
                   isPrimary
                     ? 'border-primary/25 bg-accent/60 hover:bg-accent'
                     : 'border-border bg-card hover:bg-muted/60',

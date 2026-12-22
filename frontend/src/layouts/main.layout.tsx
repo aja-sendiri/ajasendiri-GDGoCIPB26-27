@@ -61,8 +61,8 @@ export function MainLayout({
             ) : null}
           </div>
         </header>
-        <main className="flex flex-1 flex-col gap-6 p-4 md:p-6">
-          <div className="flex w-full max-w-5xl flex-col gap-6">{children}</div>
+        <main className="flex flex-1 flex-col gap-6 p-4 md:p-6 lg:p-8">
+          <div className="flex w-full min-w-0 flex-col gap-6">{children}</div>
         </main>
       </SidebarInset>
     </SidebarProvider>

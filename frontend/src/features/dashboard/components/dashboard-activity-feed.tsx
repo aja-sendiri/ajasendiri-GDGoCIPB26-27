@@ -8,7 +8,6 @@ import {
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -32,15 +31,12 @@ const ACTIVITY_ICON_MAP: Record<DashboardActivityIcon, LucideIcon> = {
 
 export function DashboardActivityFeed({ items }: DashboardActivityFeedProps) {
   return (
-    <Card className="flex flex-col">
+    <Card className="flex h-full flex-col">
       <CardHeader>
         <CardTitle>Aktivitas AI &amp; Berkas Terbaru</CardTitle>
         <CardDescription>
-          Contoh jejak pemrosesan dokumen dan draf operasional harian.
+          Jejak pemrosesan dokumen dan draf operasional harian dalam mode contoh.
         </CardDescription>
-        <CardAction>
-          <Badge variant="outline">Contoh</Badge>
-        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3">
         {items.map((item) => {
@@ -48,9 +44,9 @@ export function DashboardActivityFeed({ items }: DashboardActivityFeedProps) {
           return (
             <div
               key={item.id}
-              className="flex items-start gap-3 rounded-lg border border-border bg-card p-3"
+              className="flex items-start gap-3 rounded-lg border border-border bg-card p-3.5"
             >
-              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+              <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
                 <Icon className="size-4" />
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-1">

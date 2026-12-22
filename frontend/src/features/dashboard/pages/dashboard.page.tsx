@@ -35,7 +35,7 @@ export function DashboardPage() {
 
       <DashboardQuickActions actions={DASHBOARD_QUICK_ACTIONS} />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid items-stretch gap-4 lg:grid-cols-2">
         <DashboardDraftList items={DEMO_DRAFT_PREVIEWS} />
         <DashboardActivityFeed items={DEMO_RECENT_ACTIVITIES} />
       </div>
