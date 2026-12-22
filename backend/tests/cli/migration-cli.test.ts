@@ -75,6 +75,29 @@ describe('migration-files', () => {
     expect(realFiles[0]?.name).toBe('0001_initial_schema.sql');
     expect(realFiles[0]?.upSql.length).toBeGreaterThan(0);
 
+    const chatMigration = realFiles.find((file) =>
+      file.name.endsWith('_create_chat_agent_tables.sql'),
+    );
+    expect(chatMigration).toBeDefined();
+    expect(chatMigration?.hasMarkers).toBe(true);
+    expect(chatMigration?.upSql).toContain('public.conversations');
+    expect(chatMigration?.upSql).toContain('public.agent_run_events');
+    expect(chatMigration?.upSql).toContain('unique (run_id, seq)');
+    expect(chatMigration?.upSql).toContain('to service_role');
+    expect(chatMigration?.downSql).toContain('drop table if exists public.conversations');
+
+    const queueMigration = realFiles.find((file) =>
+      file.name.endsWith('_create_job_queue_and_draft_links.sql'),
+    );
+    expect(queueMigration).toBeDefined();
+    expect(queueMigration?.hasMarkers).toBe(true);
+    expect(queueMigration?.upSql).toContain('public.job_queue');
+    expect(queueMigration?.upSql).toContain('revoke all on public.job_queue from public, anon, authenticated');
+    expect(queueMigration?.upSql).toContain('session_id uuid references public.conversations(id)');
+    expect(queueMigration?.upSql).not.toContain('conversation_id uuid');
+    expect(queueMigration?.upSql).toContain("'executing'");
+    expect(queueMigration?.downSql).toContain('drop table if exists public.job_queue');
+
     const tempDir = await mkdtemp(join(tmpdir(), 'artha-migrations-'));
     try {
       await writeFile(join(tempDir, '2026-12-21_092030_second.sql'), '-- @up\nselect 2;\n-- @down\nselect 2;\n');
