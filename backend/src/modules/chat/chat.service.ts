@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { env } from '../../config/env.js';
 import { AppException } from '../../exceptions/app-exception.js';
 import type { JobQueue } from '../../jobs/job-queue.dto.js';
 import { getJobQueue, getJobSqlClient } from '../../jobs/job-queue.js';
@@ -239,6 +240,45 @@ export const defaultChatRepository: ChatRepository = {
       throw new AppException(500, 'Database row for agent_runs failed validation.');
     }
     return parsed.data;
+  },
+
+  async findExistingRunByIdempotencyKey(userId, idempotencyKey) {
+    const supabase = getSupabaseAdmin();
+    const runKey = `run:${idempotencyKey}`;
+    const { data, error } = await supabase
+      .from('agent_runs')
+      .select(AGENT_RUN_COLUMNS)
+      .eq('user_id', userId)
+      .eq('idempotency_key', runKey)
+      .maybeSingle();
+
+    if (error !== null) {
+      throw new AppException(500, 'Failed to check existing agent run.');
+    }
+    if (data === null) {
+      return null;
+    }
+
+    const parsed = agentRunRowSchema.safeParse(data);
+    if (!parsed.success) {
+      throw new AppException(500, 'Database row for agent_runs failed validation.');
+    }
+    return parsed.data;
+  },
+
+  async countRunsSince(userId, sinceIso) {
+    const supabase = getSupabaseAdmin();
+    const { count, error } = await supabase
+      .from('agent_runs')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .gte('created_at', sinceIso);
+
+    if (error !== null) {
+      throw new AppException(500, 'Failed to count recent agent runs.');
+    }
+
+    return count ?? 0;
   },
 
   async enqueueMessageRunAtomic(
@@ -496,12 +536,60 @@ export async function getConversationDetail(
   };
 }
 
+export interface ChatRateLimitOptions {
+  readonly dailyLimit?: number | undefined;
+  readonly burstLimitPerMin?: number | undefined;
+}
+
 export async function enqueueMessageRun(
   userId: string,
   input: EnqueueMessageDto,
   repo: ChatRepository = defaultChatRepository,
   jobQueue?: JobQueue,
+  rateLimits?: ChatRateLimitOptions,
 ): Promise<EnqueueMessageResult> {
+  const conversation = await repo.findConversationById(input.conversation_id, userId);
+  if (conversation === null) {
+    throw new AppException(404, 'Percakapan tidak ditemukan.');
+  }
+
+  const existing = await repo.findExistingRunByIdempotencyKey(
+    userId,
+    input.idempotency_key,
+  );
+  if (existing !== null) {
+    return {
+      conversation_id: existing.conversation_id,
+      message_id: existing.trigger_message_id ?? '',
+      run_id: existing.id,
+      status: existing.status,
+      idempotent_replay: true,
+    };
+  }
+
+  const nowMs = Date.now();
+  const burstLimit = rateLimits?.burstLimitPerMin ?? env.chatBurstRunLimitPerMin;
+  const dailyLimit = rateLimits?.dailyLimit ?? env.chatDailyRunLimit;
+
+  const [burstCount, dailyCount] = await Promise.all([
+    repo.countRunsSince(userId, new Date(nowMs - 60_000).toISOString()),
+    repo.countRunsSince(userId, new Date(nowMs - 86_400_000).toISOString()),
+  ]);
+
+  if (burstCount >= burstLimit) {
+    throw new AppException(
+      429,
+      'Terlalu banyak permintaan dalam satu menit. Silakan tunggu sebentar dan coba lagi.',
+    );
+  }
+
+  if (dailyCount >= dailyLimit) {
+    throw new AppException(
+      429,
+      'Kuota harian permintaan AI Anda telah tercapai. Silakan coba lagi besok.',
+    );
+  }
+
   const queue = jobQueue ?? getJobQueue();
   return repo.enqueueMessageRunAtomic(userId, input, queue);
 }

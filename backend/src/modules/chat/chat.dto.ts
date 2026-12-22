@@ -55,6 +55,11 @@ export interface ChatRepository {
     conversationId: string,
     userId: string,
   ): Promise<AgentRunRecord | null>;
+  findExistingRunByIdempotencyKey(
+    userId: string,
+    idempotencyKey: string,
+  ): Promise<AgentRunRecord | null>;
+  countRunsSince(userId: string, sinceIso: string): Promise<number>;
   enqueueMessageRunAtomic(
     userId: string,
     input: EnqueueMessageDto,

@@ -67,6 +67,18 @@ function createFakeChatEnv() {
       );
       return matched[matched.length - 1] ?? null;
     },
+    async findExistingRunByIdempotencyKey(userId, idempotencyKey) {
+      const runKey = `run:${idempotencyKey}`;
+      return (
+        runs.find((row) => row.user_id === userId && row.idempotency_key === runKey) ?? null
+      );
+    },
+    async countRunsSince(userId, sinceIso) {
+      const sinceMs = new Date(sinceIso).getTime();
+      return runs.filter(
+        (row) => row.user_id === userId && new Date(row.created_at).getTime() >= sinceMs,
+      ).length;
+    },
     async enqueueMessageRunAtomic(userId, input, jobQueue) {
       const conv = conversations.find(
         (row) => row.id === input.conversation_id && row.user_id === userId,
@@ -467,5 +479,83 @@ describe('chat HTTP module and SSE replay', () => {
     expect(body).toContain('event: run_completed');
     expect(body).toContain('event: done');
     expect(body).not.toContain(OWNER_ID);
+  });
+
+  test('enforces per-user burst and daily 429 rate limits without blocking idempotent replay', async () => {
+    const envFake = createFakeChatEnv();
+    await envFake.testApp.request('/api/chat/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ title: 'Rate Limit Test' }),
+    });
+
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < 10; i += 1) {
+      envFake.runs.push({
+        id: `44444444-4444-4444-8444-1000000000${String(i).padStart(2, '0')}`,
+        conversation_id: CONV_ID,
+        user_id: OWNER_ID,
+        trigger_message_id: null,
+        assistant_message_id: null,
+        status: 'queued',
+        provider: null,
+        model: null,
+        steps_used: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        error_message: null,
+        idempotency_key: `run:preexisting-${i}`,
+        metadata: {},
+        started_at: null,
+        completed_at: null,
+        cancelled_at: null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+    }
+
+    const limitedRes = await envFake.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({
+        conversation_id: CONV_ID,
+        content: 'Melewati batas',
+        idempotency_key: 'fresh-key-blocked',
+      }),
+    });
+    expect(limitedRes.status).toBe(429);
+    const limitedBody = (await limitedRes.json()) as { success: boolean; message: string };
+    expect(limitedBody.success).toBe(false);
+    expect(limitedBody.message).toContain('Terlalu banyak permintaan');
+
+    const replayRes = await envFake.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({
+        conversation_id: CONV_ID,
+        content: 'Retry idempoten',
+        idempotency_key: 'preexisting-0',
+      }),
+    });
+    expect(replayRes.status).toBe(202);
+    const replayBody = (await replayRes.json()) as { data: { run_id: string } };
+    expect(replayBody.data.run_id).toBe('44444444-4444-4444-8444-100000000000');
+
+    const otherConv = await envFake.testApp.request('/api/chat/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OTHER_ID },
+      body: JSON.stringify({ title: 'User Lain' }),
+    });
+    const otherConvBody = (await otherConv.json()) as { data: { id: string } };
+    const otherAllowed = await envFake.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OTHER_ID },
+      body: JSON.stringify({
+        conversation_id: otherConvBody.data.id,
+        content: 'Harus lolos karena user berbeda',
+        idempotency_key: 'other-user-key',
+      }),
+    });
+    expect(otherAllowed.status).toBe(202);
   });
 });

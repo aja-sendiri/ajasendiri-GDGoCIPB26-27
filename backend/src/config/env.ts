@@ -17,6 +17,8 @@ export interface EnvConfig {
   readonly workerPollIntervalMs: number;
   readonly workerLeaseSeconds: number;
   readonly workerConcurrency: number;
+  readonly chatDailyRunLimit: number;
+  readonly chatBurstRunLimitPerMin: number;
 }
 
 const DEFAULT_AI_MAX_STEPS = 6;
@@ -34,6 +36,14 @@ const MAX_WORKER_LEASE_SECONDS = 3_600;
 const DEFAULT_WORKER_CONCURRENCY = 2;
 const MIN_WORKER_CONCURRENCY = 1;
 const MAX_WORKER_CONCURRENCY = 20;
+
+const DEFAULT_CHAT_DAILY_RUN_LIMIT = 50;
+const MIN_CHAT_DAILY_RUN_LIMIT = 1;
+const MAX_CHAT_DAILY_RUN_LIMIT = 1_000;
+
+const DEFAULT_CHAT_BURST_RUN_LIMIT_PER_MIN = 10;
+const MIN_CHAT_BURST_RUN_LIMIT_PER_MIN = 1;
+const MAX_CHAT_BURST_RUN_LIMIT_PER_MIN = 120;
 
 function parsePort(rawPort: string | undefined): number {
   const parsed = Number(rawPort ?? 3000);
@@ -181,6 +191,20 @@ export function loadEnvConfig(source: NodeJS.ProcessEnv = process.env): EnvConfi
       DEFAULT_WORKER_CONCURRENCY,
       MIN_WORKER_CONCURRENCY,
       MAX_WORKER_CONCURRENCY,
+    ),
+    chatDailyRunLimit: parseBoundedInt(
+      'CHAT_DAILY_RUN_LIMIT',
+      source.CHAT_DAILY_RUN_LIMIT,
+      DEFAULT_CHAT_DAILY_RUN_LIMIT,
+      MIN_CHAT_DAILY_RUN_LIMIT,
+      MAX_CHAT_DAILY_RUN_LIMIT,
+    ),
+    chatBurstRunLimitPerMin: parseBoundedInt(
+      'CHAT_BURST_RUN_LIMIT_PER_MIN',
+      source.CHAT_BURST_RUN_LIMIT_PER_MIN,
+      DEFAULT_CHAT_BURST_RUN_LIMIT_PER_MIN,
+      MIN_CHAT_BURST_RUN_LIMIT_PER_MIN,
+      MAX_CHAT_BURST_RUN_LIMIT_PER_MIN,
     ),
   };
 }
