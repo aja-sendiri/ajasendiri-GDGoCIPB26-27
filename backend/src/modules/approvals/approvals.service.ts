@@ -3,6 +3,11 @@ import { AppException } from '../../exceptions/app-exception.js';
 import type { JobQueue } from '../../jobs/job-queue.dto.js';
 import { getJobQueue, getJobSqlClient } from '../../jobs/job-queue.js';
 import { createBunSqlExecutor } from '../../jobs/postgres-job-queue.js';
+import {
+  isUniqueViolation,
+  nullableTimestampSchema,
+  timestampSchema,
+} from '../../lib/db-helpers.js';
 import { getSupabaseAdmin } from '../../lib/supabase.js';
 import type {
   ActionDraftRowDto,
@@ -17,15 +22,6 @@ import { approvalActionTypeSchema, approvalStatusSchema } from './approvals.requ
 
 const ACTION_DRAFT_COLUMNS =
   'id, user_id, action_type, title, summary, payload, confidence_score, total_amount, status, idempotency_key, duplicate_warning, reviewed_at, executed_at, created_at, updated_at';
-
-const timestampSchema = z.union([z.string(), z.date()]).transform((value) =>
-  value instanceof Date ? value.toISOString() : value,
-);
-
-const nullableTimestampSchema = z
-  .union([z.string(), z.date()])
-  .nullable()
-  .transform((value) => (value instanceof Date ? value.toISOString() : value));
 
 const actionDraftRowSchema = z.object({
   id: z.string(),
@@ -65,10 +61,6 @@ function parseRows(raw: unknown): ActionDraftRowDto[] {
     throw new AppException(500, 'Database rows for action_drafts failed validation');
   }
   return parsed.data;
-}
-
-function isUniqueViolation(error: { readonly code?: string }): boolean {
-  return error.code === '23505';
 }
 
 export const supabaseApprovalsRepository: ApprovalsRepository = {

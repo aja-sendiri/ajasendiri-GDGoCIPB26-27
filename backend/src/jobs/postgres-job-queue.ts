@@ -1,6 +1,7 @@
 import type { SQL } from 'bun';
 import { z } from 'zod';
 import { AppException } from '../exceptions/app-exception.js';
+import { nullableTimestampSchema, timestampSchema } from '../lib/db-helpers.js';
 import type {
   AgentRunJobPayload,
   EnqueueJobOptions,
@@ -24,15 +25,6 @@ const JOB_COLUMNS =
 
 const RETURNING_JOB_COLUMNS =
   'jq.id, jq.job_type, jq.payload, jq.idempotency_key, jq.status, jq.attempts, jq.max_attempts, jq.run_after, jq.locked_at, jq.locked_until, jq.worker_id, jq.last_error, jq.created_at, jq.updated_at';
-
-const timestampSchema = z.union([z.string(), z.date()]).transform((value) =>
-  value instanceof Date ? value.toISOString() : value,
-);
-
-const nullableTimestampSchema = z
-  .union([z.string(), z.date()])
-  .nullable()
-  .transform((value) => (value instanceof Date ? value.toISOString() : value));
 
 const jobRowSchema = z.object({
   id: z.string(),

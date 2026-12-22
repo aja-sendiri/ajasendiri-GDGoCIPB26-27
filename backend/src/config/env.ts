@@ -1,6 +1,8 @@
 export type AuthVerifyMode = 'claims' | 'strict';
 export type AiProvider = 'openai-compatible' | 'google' | 'groq';
 
+import { parsePostgresUrl } from '../lib/db-helpers.js';
+
 export interface EnvConfig {
   readonly port: number;
   readonly frontendUrl: string;
@@ -220,19 +222,7 @@ export function isSupabaseConfigured(config: EnvConfig = env): boolean {
 }
 
 export function isDatabaseConfigured(source: NodeJS.ProcessEnv = process.env): boolean {
-  const rawUrl = source.DATABASE_URL?.trim() ?? '';
-  if (rawUrl === '') {
-    return false;
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-
-  return parsed.protocol === 'postgres:' || parsed.protocol === 'postgresql:';
+  return parsePostgresUrl(source.DATABASE_URL).ok;
 }
 
 export function isAiConfigured(config: EnvConfig = env): boolean {
