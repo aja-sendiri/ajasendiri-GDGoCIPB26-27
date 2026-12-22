@@ -13,6 +13,7 @@ const EVENT_BATCH_LIMIT = 100;
 export interface RunEventsStreamOptions {
   readonly runId: string;
   readonly userId: string;
+  readonly workspaceId: string;
   readonly afterSeq: number;
   readonly initialStatus: AgentRunStatus;
   readonly repo: ChatRepository;
@@ -74,6 +75,7 @@ export function createRunEventsSseResponse(
         const events = await options.repo.listRunEventsAfter(
           options.runId,
           options.userId,
+          options.workspaceId,
           lastSeq,
           EVENT_BATCH_LIMIT,
         );
@@ -127,7 +129,11 @@ export function createRunEventsSseResponse(
 
       await emitMissedEvents();
 
-      const currentRun = await options.repo.findRunById(options.runId, options.userId);
+      const currentRun = await options.repo.findRunById(
+        options.runId,
+        options.userId,
+        options.workspaceId,
+      );
       if (currentRun === null || TERMINAL_STATUSES.has(currentRun.status)) {
         await emitMissedEvents();
         if (!clientAborted && !stream.aborted && !stream.closed) {

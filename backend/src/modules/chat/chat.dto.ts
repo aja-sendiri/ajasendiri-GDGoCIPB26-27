@@ -10,6 +10,7 @@ import type {
 export interface ConversationRecord {
   readonly id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly title: string | null;
   readonly status: 'active' | 'archived';
   readonly metadata: Record<string, unknown>;
@@ -47,31 +48,64 @@ export interface RunDetailRecord {
 }
 
 export interface ChatRepository {
-  createConversation(userId: string, title: string | null): Promise<ConversationRecord>;
-  listConversations(userId: string, limit: number): Promise<ConversationRecord[]>;
-  findConversationById(id: string, userId: string): Promise<ConversationRecord | null>;
-  listMessages(conversationId: string, userId: string, limit: number): Promise<ChatMessageRecord[]>;
+  createConversation(
+    userId: string,
+    workspaceId: string,
+    title: string | null,
+  ): Promise<ConversationRecord>;
+  listConversations(
+    userId: string,
+    workspaceId: string,
+    limit: number,
+  ): Promise<ConversationRecord[]>;
+  findConversationById(
+    id: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ConversationRecord | null>;
+  listMessages(
+    conversationId: string,
+    userId: string,
+    workspaceId: string,
+    limit: number,
+  ): Promise<ChatMessageRecord[]>;
   findLatestRunForConversation(
     conversationId: string,
     userId: string,
+    workspaceId: string,
   ): Promise<AgentRunRecord | null>;
   findExistingRunByIdempotencyKey(
     userId: string,
+    workspaceId: string,
     idempotencyKey: string,
   ): Promise<AgentRunRecord | null>;
   countRunsSince(userId: string, sinceIso: string): Promise<number>;
   enqueueMessageRunAtomic(
     userId: string,
+    workspaceId: string,
     input: EnqueueMessageDto,
     jobQueue: JobQueue,
     rateLimits?: { readonly dailyLimit: number; readonly burstLimitPerMin: number },
   ): Promise<EnqueueMessageResult>;
-  findRunById(runId: string, userId: string): Promise<AgentRunRecord | null>;
-  listToolCallsForRun(runId: string, userId: string): Promise<ToolCallRecord[]>;
-  cancelRun(runId: string, userId: string): Promise<AgentRunRecord | null>;
+  findRunById(
+    runId: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<AgentRunRecord | null>;
+  listToolCallsForRun(
+    runId: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ToolCallRecord[]>;
+  cancelRun(
+    runId: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<AgentRunRecord | null>;
   listRunEventsAfter(
     runId: string,
     userId: string,
+    workspaceId: string,
     afterSeq: number,
     limit: number,
   ): Promise<AgentRunEventRecord[]>;
