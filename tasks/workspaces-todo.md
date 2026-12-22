@@ -191,7 +191,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 
 ## Phase 3: Frontend Workspace Context, Switcher UI, `/settings` & Refetch
 
-### [ ] T-W7: Add `dropdown-menu.tsx`, `dialog.tsx`, `WorkspaceContext`, and `X-Workspace-Id` header injection
+### [x] T-W7: Add `dropdown-menu.tsx`, `dialog.tsx`, `WorkspaceContext`, and `X-Workspace-Id` header injection
 - **Description:** Add shadcn/ui `dropdown-menu.tsx` and `dialog.tsx` (using already-installed `radix-ui` / `shadcn`, no `collapsible.tsx`), create `workspace-context.ts` and `WorkspaceContext.tsx` under `frontend/src/features/workspaces/` (loads user's workspaces, picks stored ID from `localStorage` keyed by `user.id` or falls back to default workspace, exposes `activeWorkspaceId`, `activeWorkspace`, `workspaces`, `setActiveWorkspace`, `refreshWorkspaces`), and inject `X-Workspace-Id` centrally in `frontend/src/lib/api-client.ts`.
 - **Acceptance criteria:**
   1. `apiRequest<T>()` attaches `X-Workspace-Id` when an active workspace is registered (and allows skipping for `/api/workspaces` bootstrap requests or explicit overrides).
@@ -207,7 +207,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `frontend/src/lib/api-client.ts`
 - **Estimated scope:** `M`
 
-### [ ] T-W8: Build `WorkspaceSwitcher` (`version-switcher.tsx` pattern) and `CreateWorkspaceDialog` in `AppSidebar`
+### [x] T-W8: Build `WorkspaceSwitcher` (`version-switcher.tsx` pattern) and `CreateWorkspaceDialog` in `AppSidebar`
 - **Description:** Implement `workspaces.api.ts` (`list`, `create`, `rename`, `setDefault`, `delete`), `WorkspaceSwitcher` following shadcn/ui `components/version-switcher.tsx` (`DropdownMenu` + `SidebarMenuButton` + `ChevronsUpDown` + `Check` + quick action to open `CreateWorkspaceDialog` and link to `/settings`), wrap `AuthenticatedShell` in `WorkspaceProvider`, and render `WorkspaceSwitcher` inside `SidebarHeader` in `AppSidebar` (accessible on desktop expanded, icon collapsed, and mobile sheet).
 - **Acceptance criteria:**
   1. UI copy is in Bahasa Indonesia with foreign technical terms in *italic*, semantic light/dark tokens, `44px` minimum mobile touch targets, `cursor-pointer` / `cursor-not-allowed`, and visible `focus-visible` outlines.
@@ -223,7 +223,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `frontend/src/App.tsx`
 - **Estimated scope:** `M`
 
-### [ ] T-W9: Add workspace management section to `/settings` and frontend unit tests
+### [x] T-W9: Add workspace management section to `/settings` and frontend unit tests
 - **Description:** Create `WorkspaceSettingsSection` allowing owners to view all workspaces, create a new workspace, rename an existing workspace, set the default workspace, and delete non-final workspaces with confirmation (`AlertDialog` / `confirm-action-dialog.tsx`), mount it in `SettingsPage`, export public helpers from `features/workspaces/index.ts`, and add unit tests for workspace storage/fallback logic and API validation.
 - **Acceptance criteria:**
   1. Rename, set default, and delete flows refresh `WorkspaceContext` and keep `activeWorkspaceId` valid (switching to default if active workspace is deleted).
@@ -238,7 +238,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `frontend/tests/workspaces.test.ts`
 - **Estimated scope:** `S`
 
-### [ ] T-W10: Wire `useApprovals(activeWorkspaceId)` to abort, reset, and refetch on switch
+### [x] T-W10: Wire `useApprovals(activeWorkspaceId)` to abort, reset, and refetch on switch
 - **Description:** Update `useApprovals` and `getApprovals` to accept `activeWorkspaceId: string | null`, wait until an active workspace is ready before fetching, abort any in-flight request via `AbortController` when switching workspaces, clear stale `items` and `pendingDecision`, refetch fresh data for the newly active workspace, and add focused tests.
 - **Acceptance criteria:**
   1. Switching from workspace A to workspace B immediately aborts pending A requests and never flashes workspace A drafts under workspace B.
@@ -252,8 +252,8 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `frontend/tests/approvals.test.ts`
 - **Estimated scope:** `S`
 
-### [ ] Checkpoint 3: End-to-End Frontend & Pre-PR Gate
-- [ ] `cd frontend && bun run test && bun run lint && bun run build` passes cleanly.
-- [ ] `cd backend && bun run test && bun run typecheck && bun run build` passes cleanly.
-- [ ] Manual smoke check confirms creating, renaming, setting default, deleting, and switching workspaces updates `/approvals` and sidebar badge cleanly in light and dark modes (desktop expanded, collapsed icon mode, and mobile viewport).
-- [ ] Relative markdown links verified, zero em dashes, zero explanatory comments added, and `git status -s` clean before opening PR.
+### [x] Checkpoint 3: End-to-End Frontend & Pre-PR Gate
+- [x] `cd frontend && bun install --frozen-lockfile && bun run test && bun run lint && bun run build` passes cleanly.
+- [x] `cd backend && bun run routes:sync && bun run check:file-size && bun run test && bun run typecheck && bun run build` passes cleanly.
+- [x] Relative markdown links verified, zero em dashes, zero explanatory comments added, and `git status -s` clean before opening PR.
+- [ ] Manual browser smoke check against a live Supabase DB (with `2026-12-22_230000_create_workspaces_and_scope_tables.sql` applied) confirms switching, creating, renaming, setting default, and deleting workspaces in light/dark modes and mobile viewport.

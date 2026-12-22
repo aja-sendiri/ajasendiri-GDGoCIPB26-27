@@ -37,14 +37,18 @@ Every timestamped migration uses explicit markers:
 [0001_initial_schema.sql](../backend/src/db/migrations/0001_initial_schema.sql) defines 9 core tables:
 
 - `public.profiles`
-- `public.contacts`
-- `public.products`
+- `public.workspaces` (added in [2026-12-22_230000_create_workspaces_and_scope_tables.sql](../backend/src/db/migrations/2026-12-22_230000_create_workspaces_and_scope_tables.sql); `owner_id -> auth.users(id)`, partial unique index `uq_workspaces_owner_default` on `(owner_id) where is_default = true`, RLS `owner_id = (select auth.uid())`, granted to `authenticated` and `service_role`)
+- `public.contacts` (`workspace_id NOT NULL` FK)
+- `public.products` (`workspace_id NOT NULL` FK, unique partial index `uq_products_workspace_sku` on `(workspace_id, sku) where sku is not null`)
 - `public.documents` (dropped and replaced by `public.context_files` in `2026-12-22_152411_unify_documents_into_context_files.sql`)
-- `public.action_drafts` (unique constraint `uq_action_drafts_user_idempotency` on `(user_id, idempotency_key)`)
-- `public.transactions`
-- `public.stock_movements`
-- `public.notifications`
-- `public.audit_logs`
+- `public.context_files` (`workspace_id NOT NULL` FK `context_files_workspace_id_fkey`, backfilled in `2026-12-22_230000_create_workspaces_and_scope_tables.sql`)
+- `public.action_drafts` (`workspace_id NOT NULL` FK, unique constraint `uq_action_drafts_workspace_idempotency` on `(workspace_id, idempotency_key)`, `context_file_id` FK)
+- `public.transactions` (`workspace_id NOT NULL` FK)
+- `public.stock_movements` (`workspace_id NOT NULL` FK)
+- `public.notifications` (`workspace_id NOT NULL` FK)
+- `public.audit_logs` (`workspace_id NOT NULL` FK)
+- `public.conversations`, `public.chat_messages` (`uq_chat_messages_workspace_idempotency`), `public.agent_runs` (`uq_agent_runs_workspace_idempotency`), `public.agent_run_events`, `public.tool_calls` (all `workspace_id NOT NULL` FKs)
+- `public.job_queue` (nullable `workspace_id` FK with partial index `idx_job_queue_workspace_id`)
 
 Additional resources created in `0001_initial_schema.sql`:
 
@@ -56,5 +60,6 @@ Additional resources created in `0001_initial_schema.sql`:
 
 - **Grant `service_role` on every new table:** Because the backend API uses `SUPABASE_SERVICE_ROLE_KEY`, add `grant select, insert, update, delete on public.<table> to service_role;` (plus matching `revoke` in `-- @down`), following [2026-12-21_094901_grant_service_role_access.sql](../backend/src/db/migrations/2026-12-21_094901_grant_service_role_access.sql). Without it, backend queries fail with permission errors even when `authenticated` policies exist.
 - **Keep RLS enabled on user-owned tables:** Grant minimum required privileges to `authenticated`, enable RLS, and compare ownership with `(select auth.uid()) = user_id` (matching `0001_initial_schema.sql`).
-- **Remember service role bypasses RLS:** RLS protects direct client/authenticated access only. Backend services must still scope every query by `user_id` explicitly (see [docs/backend.md](backend.md)).
+- **Remember service role bypasses RLS:** RLS protects direct client/authenticated access only. Backend services must still scope every query by both `user_id` and verified `workspace_id` explicitly (see [docs/backend.md](backend.md)).
+- **Default workspace provisioning:** `handle_new_user()` (updated in [2026-12-22_230000_create_workspaces_and_scope_tables.sql](../backend/src/db/migrations/2026-12-22_230000_create_workspaces_and_scope_tables.sql)) creates one default workspace (`is_default = true`) for every new signup alongside `public.profiles`, matching the backfill for existing accounts and [backend/src/cli/commands/seed.ts](../backend/src/cli/commands/seed.ts).
 - **Harden `security definer` functions:** Pin `set search_path = ''`, schema-qualify all references, and explicitly `revoke execute on function ... from public, anon, authenticated;` unless client execution is intentional (matching `set_updated_at()` and `handle_new_user()` in `0001_initial_schema.sql`).

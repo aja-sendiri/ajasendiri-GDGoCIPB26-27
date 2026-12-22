@@ -25,8 +25,8 @@ Compact architecture index for **Artha** (`main` branch). Read the linked doc un
 ## Cross-Package Contracts
 
 - **API envelope:** `{ success: true, message, data }` or `{ success: false, message }` under `/api` ([response.ts](backend/src/helpers/response.ts), [api-client.ts](frontend/src/lib/api-client.ts)).
-- **Active backend modules on `feat/chat-ai`:** `approvals` (`/api/approvals`), `auth` (`/api/auth`), `chat` (`/api/chat`), and `health` (`/api/health`) in [backend/src/routes/index.ts](backend/src/routes/index.ts).
-- **Active frontend module:** `approvals` (`/approvals` in [frontend/src/routes/index.tsx](frontend/src/routes/index.tsx)).
+- **Active backend modules:** `approvals` (`/api/approvals`), `auth` (`/api/auth`), `chat` (`/api/chat`), `contexts` (`/api/contexts`), `health` (`/api/health`), and `workspaces` (`/api/workspaces`) in [backend/src/routes/index.ts](backend/src/routes/index.ts).
+- **Active frontend modules:** `approvals` (`/approvals`), `settings` (`/settings`, workspace management), and `workspaces` (`WorkspaceProvider`, `WorkspaceSwitcher`, `CreateWorkspaceDialog`, `WorkspaceSettingsSection`).
 - **Entry points:** `backend/src/index.ts` (HTTP), `backend/src/jobs/worker.ts` (persistent worker via `bun run worker`), `backend/src/cli/index.ts` (CLI), `frontend/src/main.tsx` (SPA).
 - **Generators:** `cd backend && bun run make:modules <name...>` and `bun run make:migration <name>`; `cd frontend && bun run make:module`.
 
@@ -46,6 +46,5 @@ Compact architecture index for **Artha** (`main` branch). Read the linked doc un
 - **No CI workflow:** `.github/workflows/` does not exist yet; run backend and frontend verification scripts locally.
 - **Frontend toolchain:** `frontend/` runs on `vite-plus` (`vp dev`, `vp build`, `vp preview`, lint-only `vp check` via `check.fmt: false` and `tsc -b` in `build`) plus `bun test` (`bun run test`).
 - **Relative imports in `approvals`:** `frontend/src/features/approvals/` still uses `../` imports instead of `@/` (tracked for a separate refactor).
-- **Waiting on PR `feat/files` (`#15`):** `T19a` (`context_file_id`, `risk_level`, `workspace_id`, `chat_message_files`), `T19c` (frontend `'executing'` badge/tab), `T20` (`contexts.parser.ts` hardening + `requireAuth`), and `T21` (`FileContextRepository` Supabase adapter) wait for `feat/files` PR merge.
-- **Live Postgres / provider smoke tests pending:** `DATABASE_URL` and live AI credentials are not configured in this worktree; mock/unit suites pass locally.
+- **Waiting on follow-up tasks:** Live Postgres / AI provider smoke tests (`DATABASE_URL` and AI credentials are not configured in this worktree) and applying `2026-12-22_230000_create_workspaces_and_scope_tables.sql` to remote Supabase.
 - **Language alignment follow-up:** `frontend/src/config/navigation.ts` uses `'Approval'` and incoming auth work uses English UI/email copy; align user-facing text to Bahasa Indonesia per [AGENTS.md](AGENTS.md) when integrating.

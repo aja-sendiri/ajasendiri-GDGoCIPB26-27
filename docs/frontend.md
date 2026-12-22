@@ -37,7 +37,15 @@ Route all backend calls through `apiRequest<T>(path, isValidData, options)` in [
 
 - Validates JSON responses against `{ success, message, data }` with prototype-pollution guards (`isPlainObject`, `isApiEnvelope`).
 - Validates `payload.data` via the caller-supplied `isValidData` runtime guard before returning typed `T`.
+- Injects `X-Workspace-Id` automatically via `setActiveWorkspaceIdProvider` (managed by [workspace-context.tsx](../frontend/src/features/workspaces/workspace-context.tsx)) for workspace-scoped routes, skipping `/api/auth`, `/api/workspaces`, and `/api/health`.
 - Throws `ApiError` (`status`, `code`, `message`) for HTTP failures or malformed payloads.
+
+## Multi-Workspace State & UI
+
+- **Context & storage:** [workspace-context.tsx](../frontend/src/features/workspaces/workspace-context.tsx) fetches `/api/workspaces`, persists `activeWorkspaceId` in `localStorage` under `artha:active-workspace:<user.id>`, ignores corrupt or stale IDs (falling back to `is_default` then first workspace), and guards async updates with `AbortController` and request sequence numbers.
+- **Sidebar switcher:** [workspace-switcher.tsx](../frontend/src/features/workspaces/components/workspace-switcher.tsx) follows the shadcn/ui `version-switcher.tsx` pattern (`DropdownMenu` + `SidebarMenuButton` + `ChevronsUpDown` + `Check`) with quick creation via `CreateWorkspaceDialog` and a link to `/settings`.
+- **Settings management:** [workspace-settings-section.tsx](../frontend/src/features/workspaces/components/workspace-settings-section.tsx) powers `/settings` for listing, creating, renaming, setting default, and deleting non-default workspaces.
+- **Refetch on switch:** `useApprovals(activeWorkspaceId)` ([useApprovals.ts](../frontend/src/features/approvals/hooks/useApprovals.ts)) waits until `activeWorkspaceId` is ready, aborts in-flight requests on switch, and clears stale items and `pendingDecision` immediately using derived workspace-keyed state.
 
 ## Environment Variables
 
