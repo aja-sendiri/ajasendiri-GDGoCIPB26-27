@@ -77,7 +77,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 
 ## Phase 2: Backend Workspace Isolation (`approvals`, `jobs`, `chat`, `contexts`)
 
-### [ ] T-W3a: Extract `approvals.repository.ts` and scope `approvals` module by `workspace_id`
+### [x] T-W3a: Extract `approvals.repository.ts` and scope `approvals` module by `workspace_id`
 - **Description:** Extract `supabaseApprovalsRepository` out of `approvals.service.ts` (currently 367 lines, WARN) into `approvals.repository.ts`, require `requireWorkspace` on all `/api/approvals` routes, and filter every list/find/create/transition/decideWithOutbox/delete query by both `user_id` and `workspace_id`.
 - **Acceptance criteria:**
   1. `approvals.service.ts` and `approvals.repository.ts` are each well below `350` lines.
@@ -93,7 +93,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `backend/src/modules/approvals/approvals.route.ts`
 - **Estimated scope:** `M`
 
-### [ ] T-W3b: Scope `job_queue` payloads and post-approval executor by `workspace_id`
+### [x] T-W3b: Scope `job_queue` payloads and post-approval executor by `workspace_id`
 - **Description:** Add `workspace_id` to `AgentRunJobPayload` and `ExecuteApprovedActionJobPayload`, validate it with Zod in `execute-approval.ts`, assert `draft.workspace_id === payload.workspace_id` inside `claimApprovedDraft`, and scope all `products`, `transactions`, `stock_movements`, `audit_logs`, and `notifications` reads/writes to that `workspace_id`.
 - **Acceptance criteria:**
   1. Invalid or missing `workspace_id` in `execute_approved_action` job payload fails validation safely without mutating state.
@@ -109,7 +109,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `backend/src/jobs/handlers/execute-draft-actions.ts`
 - **Estimated scope:** `M`
 
-### [ ] T-W3c: Add cross-workspace isolation tests for `approvals` and executor
+### [x] T-W3c: Add cross-workspace isolation tests for `approvals` and executor
 - **Description:** Update and expand unit tests for `approvals` and `execute-approval` to verify strict workspace scoping, outbox `workspace_id` propagation, and cross-workspace IDOR rejections.
 - **Acceptance criteria:**
   1. Tests verify workspace A cannot list, view, decide, or delete drafts owned by workspace B (even under the same `user_id`).
@@ -121,7 +121,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `backend/tests/jobs/execute-approval.test.ts`
 - **Estimated scope:** `S`
 
-### [ ] T-W4a: Scope `chat` schemas, transactions, repository, service, and controller by `workspace_id`
+### [x] T-W4a: Scope `chat` schemas, transactions, repository, service, and controller by `workspace_id`
 - **Description:** Thread `workspaceId` through `conversations`, `chat_messages`, `agent_runs`, `agent_run_events`, and `tool_calls` queries and atomic `enqueueMessageRunInTransaction` (including `agent_run` job payload), while preserving user-level or workspace-level rate limits cleanly.
 - **Acceptance criteria:**
   1. `enqueueMessageRunInTransaction` verifies `conversation_id` belongs to both `user_id` and `workspace_id` and embeds `workspace_id` in the `agent_run` job payload.
@@ -136,7 +136,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `backend/src/modules/chat/chat.controller.ts`
 - **Estimated scope:** `M`
 
-### [ ] T-W4b: Protect `chat` routes with `requireWorkspace`, split `agent.repository.ts`, and update `chat` tests
+### [x] T-W4b: Protect `chat` routes with `requireWorkspace`, split `agent.repository.ts`, and update `chat` tests
 - **Description:** Attach `requireWorkspace` to `chat.route.ts`, add `workspace_id` scoping to `agent.repository.ts` (extracting cohesive assistant-message or event helper so `agent.repository.ts` stays below `350` lines instead of expanding from `346`), and add cross-workspace isolation assertions in `chat.test.ts`.
 - **Acceptance criteria:**
   1. `agent.repository.ts` remains `<= 350` lines with zero new `check:file-size` warnings.
@@ -151,7 +151,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `backend/tests/modules/chat/chat.test.ts`
 - **Estimated scope:** `M`
 
-### [ ] T-W5: Scope `read-tools`, `draft-tool`, and `run-orchestrator` by `workspace_id`
+### [x] T-W5: Scope `read-tools`, `draft-tool`, and `run-orchestrator` by `workspace_id`
 - **Description:** Pass `workspaceId` into `agent_run` job validation in `run-orchestrator.ts` (currently 335 lines), `read-tools.ts` (338 lines), and `draft-tool.ts`, ensuring `read_products`, `read_contacts`, `read_approvals_history`, and `create_action_draft` (including `contact_id` ownership check and duplicate warning lookup) only touch the run's workspace. Extract small helper code if edits would push `read-tools.ts` or `run-orchestrator.ts` above `350` lines.
 - **Acceptance criteria:**
   1. `agent_run` handler validates `workspace_id` UUID from job payload and rejects runs belonging to a different workspace.
@@ -167,7 +167,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `backend/tests/modules/chat/draft-tool.test.ts`
 - **Estimated scope:** `M`
 
-### [ ] T-W6: Add `context_files.workspace_id` foreign key and enforce workspace ownership in `contexts`
+### [x] T-W6: Add `context_files.workspace_id` foreign key and enforce workspace ownership in `contexts`
 - **Description:** After PR #25 merges (`T-W0`), backfill any null `context_files.workspace_id` rows to the owner's default workspace, add the FK to `public.workspaces(id)` (`NOT NULL` or strict backfill policy matching PR #25 schema), enforce `requireWorkspace` on `/api/contexts`, and verify ownership in `contexts.service.ts` (keeping it `<= 350` lines if still over warning after PR #25).
 - **Acceptance criteria:**
   1. Migration adds FK constraint `context_files_workspace_id_fkey` and complete `-- @down`.
@@ -182,10 +182,10 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `backend/tests/modules/contexts.test.ts`
 - **Estimated scope:** `S`
 
-### [ ] Checkpoint 2: Backend Workspace Isolation & IDOR Gate
-- [ ] `cd backend && bun run test && bun run typecheck && bun run build` passes with zero errors.
-- [ ] `check:file-size` shows zero errors and reduced warning count (`approvals.service.ts` cleared).
-- [ ] Negative cross-workspace tests pass for `workspaces`, `approvals`, `execute-approval`, `chat`, tools, and `contexts`.
+### [x] Checkpoint 2: Backend Workspace Isolation & IDOR Gate
+- [x] `cd backend && bun run test && bun run typecheck && bun run build` passes with zero errors (`120 pass, 0 fail, 1104 expect() calls`).
+- [x] `check:file-size` shows zero errors and reduced warning count (`approvals.service.ts` cleared; only untouched `worker-runner.ts` 385 remains).
+- [x] Negative cross-workspace tests pass for `workspaces`, `approvals`, `execute-approval`, `chat`, tools, and `contexts`.
 
 ---
 
