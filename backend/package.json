@@ -14,16 +14,20 @@
     "migrate:rollback": "bun src/cli/index.ts migrate:rollback",
     "migrate:status": "bun src/cli/index.ts migrate:status",
     "seed": "bun src/cli/index.ts seed",
+    "check:file-size": "bun scripts/check-file-size.ts",
     "test": "bun test",
-    "typecheck": "bun run routes:sync && tsc --noEmit",
-    "build": "bun run routes:sync && tsc --noEmit && bun build src/index.ts --outdir dist --target bun",
-    "start": "bun dist/index.js"
+    "typecheck": "bun run routes:sync && bun run check:file-size && tsc --noEmit",
+    "build": "bun run typecheck && bun build src/index.ts --outdir dist --target bun",
+    "start": "bun dist/index.js",
+    "worker": "bun src/jobs/worker.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@ai-sdk/google": "^4.0.148",
     "@ai-sdk/groq": "^4.0.100",
+    "@ai-sdk/openai-compatible": "^3.0.111",
     "@supabase/supabase-js": "^2.120.1",
     "ai": "^7.1.16",
     "bullmq": "^6.9.0",

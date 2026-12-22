@@ -1,6 +1,6 @@
 # Frontend Architecture & Contracts
 
-Guide for `frontend/` (React + Vite SPA, Tailwind CSS v4, shadcn/ui). Check [frontend/package.json](../frontend/package.json) for current dependency versions and scripts.
+Guide for `frontend/` (React + Vite+ SPA, Tailwind CSS v4, shadcn/ui). Check [frontend/package.json](../frontend/package.json) for current dependency versions and scripts.
 
 ## Feature-Sliced Layout
 
@@ -21,7 +21,7 @@ frontend/src/features/<name>/
 - **Use `@/` imports across the frontend**, including inside a feature folder, so refactors move cleanly. (Known drift on `main`: `frontend/src/features/approvals/` still uses relative `../` imports in several files; normalize them in a separate refactor task, not bundled with unrelated changes.)
 - Keep components, hooks, and API helpers focused on one responsibility. Split growing views or hooks into cohesive sub-modules rather than large all-in-one files.
 - `frontend/tsconfig.app.json` enforces `strict`, `verbatimModuleSyntax`, `noUnusedLocals`, `noUnusedParameters`, `erasableSyntaxOnly`, and `noFallthroughCasesInSwitch`.
-- Keep `.tsx` files focused on React components so `eslint-plugin-react-refresh` stays clean; place hooks, contexts, and type guards in adjacent `.ts` files.
+- Keep `.tsx` files focused on React components so Oxlint's `react/only-export-components` rule in [frontend/vite.config.ts](../frontend/vite.config.ts) stays clean; place hooks, contexts, and type guards in adjacent `.ts` files.
 - Never assume TanStack Query is installed; `main` uses plain React hooks plus `apiRequest<T>()`.
 
 ## Feature Sync Gotchas
@@ -72,6 +72,6 @@ Apply these SPA-relevant rules when writing or reviewing React code (ordered by 
 5. **Rendering hygiene:** Use explicit ternary expressions (`cond ? <A /> : null`) instead of `&&` when the left side can be `0`/`NaN`. Animate wrapper `div`s rather than raw SVGs, consider `content-visibility` for long lists, and trim unnecessary SVG coordinate precision.
 6. **Hot-path JS hygiene:** Prefer `Map`/`Set` for repeated lookups, exit early, hoist `RegExp` literals out of loops, combine chained `filter`/`map` passes, check array length before heavy comparisons, and use immutable sorting (`toSorted()`).
 
-## Testing Gap
+## Verification & Testing
 
-`frontend/package.json` currently has no automated test runner script. Verify frontend changes with `cd frontend && bun run lint && bun run build`, plus targeted browser checks when changing UI flows, light/dark modes, or responsive layouts.
+`frontend/` uses **Vite+** (`vite-plus`) for bundling and lint-only Oxlint checks (`bun run lint` runs `features:sync && vp check` with `check.fmt: false` and `tsrs` disabled; `bun run build` runs `features:sync && tsc -b && vp build`), plus **Bun Test** (`bun run test`) for unit tests under `frontend/tests/`. Verify frontend changes with `cd frontend && bun run test && bun run lint && bun run build`, plus targeted browser checks when changing UI flows, light/dark modes, or responsive layouts.

@@ -7,7 +7,7 @@ Portable engineering standards for all contributors and AI coding agents working
 When two files solve the same concern differently, resolve the canonical pattern using this order (highest wins):
 
 1. **Repository docs:** `AGENTS.md`, `CODEBASE.md`, and `docs/*.md`.
-2. **Enforced tooling configs:** `tsconfig*.json`, `eslint.config.js`, `package.json` scripts.
+2. **Enforced tooling configs:** `tsconfig*.json`, `vite.config.ts` (`lint` / `check` blocks), `package.json` scripts.
 3. **Dominant code pattern:** Only when ranks 1 and 2 are silent.
 4. **Explicit user decision:** Confirms the winner when rank 3 is ambiguous or mid-migration.
 5. **General language/framework best practices:** Fallback when nothing above applies.
@@ -28,12 +28,12 @@ There is currently **no `.github/workflows/` CI pipeline** on `main`; all checks
 
 | Scope | Required Checks |
 | :--- | :--- |
-| Backend code or CLI | `cd backend && bun run test && bun run typecheck && bun run build` |
-| Frontend code | `cd frontend && bun run lint && bun run build` |
+| Backend code or CLI | `cd backend && bun run test && bun run typecheck && bun run build` (`typecheck` and `build` include `check:file-size`) |
+| Frontend code | `cd frontend && bun run test && bun run lint && bun run build` (plus `cd backend && bun run check:file-size` for source-size limits) |
 | Database migrations | Check SQL `-- @up` / `-- @down`, `grant ... to service_role`, RLS, and `bun run migrate:status` when DB is reachable |
 | Docs-only changes | Verify all relative links resolve, claims match live files, and no secrets or fabricated facts appear |
 
-Note: `frontend/package.json` has no automated test script yet; inspect UI changes manually across light/dark modes and mobile/desktop viewports when modifying screens.
+Note: `frontend/` runs lint-only `vp check` (`check.fmt: false` in `frontend/vite.config.ts`), `tsc -b` in `build`, and `bun test` via `bun run test`; inspect UI changes manually across light/dark modes and mobile/desktop viewports when modifying screens.
 
 ## 4. Pre-Launch Readiness Checklist
 

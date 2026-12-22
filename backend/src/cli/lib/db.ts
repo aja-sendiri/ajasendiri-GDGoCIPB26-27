@@ -1,27 +1,23 @@
 import { SQL } from 'bun';
+import { parsePostgresUrl } from '../../lib/db-helpers.js';
 
 const MIGRATION_ADVISORY_LOCK_ID = 748291645;
 
 export function resolveDatabaseUrl(): string {
-  const rawUrl = process.env.DATABASE_URL?.trim() ?? '';
-  if (rawUrl === '') {
-    throw new Error(
-      'Missing DATABASE_URL in backend/.env. Copy the Session pooler URI (port 5432) from Supabase Dashboard -> Connect -> Session pooler.',
-    );
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error('Invalid DATABASE_URL format. Expected a valid postgres:// or postgresql:// URI.');
-  }
-
-  if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+  const result = parsePostgresUrl(process.env.DATABASE_URL);
+  if (!result.ok) {
+    if (result.reason === 'missing') {
+      throw new Error(
+        'Missing DATABASE_URL in backend/.env. Copy the Session pooler URI (port 5432) from Supabase Dashboard -> Connect -> Session pooler.',
+      );
+    }
+    if (result.reason === 'invalid') {
+      throw new Error('Invalid DATABASE_URL format. Expected a valid postgres:// or postgresql:// URI.');
+    }
     throw new Error('Invalid DATABASE_URL protocol. Expected postgres:// or postgresql://.');
   }
 
-  return rawUrl;
+  return result.url;
 }
 
 export function getSanitizedTarget(databaseUrl: string): string {

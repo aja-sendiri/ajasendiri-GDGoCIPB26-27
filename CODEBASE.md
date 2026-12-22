@@ -6,7 +6,7 @@ Compact architecture index for **Artha** (`main` branch). Read the linked doc un
 
 - **Product:** Human-in-the-Loop (HITL) AI operations copilot for Indonesian SMBs (UMKM), built for **Tech League 2026 - Software Development** (GDGoC IPB University).
 - **Runtime:** Bun (`bun@1.4.0` declared in `frontend/package.json`; local runtime verified on `1.4.5`).
-- **Packages:** Independent `backend/` (Hono API server on `:3000`) and `frontend/` (React + Vite SPA on `:5173`), with no root `package.json` and no cross-package relative imports.
+- **Packages:** Independent `backend/` (Hono API server on `:3000`) and `frontend/` (React + Vite+ SPA on `:5173`), with no root `package.json` and no cross-package relative imports.
   - Note: Empty/legacy local directories (`apps/`, `packages/`, `research/`) are outside the active source layout.
 
 ## Documentation Map
@@ -25,8 +25,9 @@ Compact architecture index for **Artha** (`main` branch). Read the linked doc un
 ## Cross-Package Contracts
 
 - **API envelope:** `{ success: true, message, data }` or `{ success: false, message }` under `/api` ([response.ts](backend/src/helpers/response.ts), [api-client.ts](frontend/src/lib/api-client.ts)).
-- **Active module on `main`:** `approvals` (`/api/approvals` in [backend/src/routes/index.ts](backend/src/routes/index.ts), `/approvals` in [frontend/src/routes/index.tsx](frontend/src/routes/index.tsx)).
-- **Entry points:** `backend/src/index.ts` (HTTP), `backend/src/cli/index.ts` (CLI), `frontend/src/main.tsx` (SPA).
+- **Active backend modules on `feat/chat-ai`:** `approvals` (`/api/approvals`), `auth` (`/api/auth`), `chat` (`/api/chat`), and `health` (`/api/health`) in [backend/src/routes/index.ts](backend/src/routes/index.ts).
+- **Active frontend module:** `approvals` (`/approvals` in [frontend/src/routes/index.tsx](frontend/src/routes/index.tsx)).
+- **Entry points:** `backend/src/index.ts` (HTTP), `backend/src/jobs/worker.ts` (persistent worker via `bun run worker`), `backend/src/cli/index.ts` (CLI), `frontend/src/main.tsx` (SPA).
 - **Generators:** `cd backend && bun run make:modules <name...>` and `bun run make:migration <name>`; `cd frontend && bun run make:module`.
 
 ## Naming Conventions
@@ -34,18 +35,17 @@ Compact architecture index for **Artha** (`main` branch). Read the linked doc un
 | Artifact | Convention | Example |
 | :--- | :--- | :--- |
 | Directories | `kebab-case` | `src/features/approvals/` |
-| Backend module files / export | `<module>.<role>.ts` / `<module>Route` | `approvals.service.ts`, `approvalsRoute` |
+| Backend module files / export | `<module>.<role>.ts` / `<module>Route` | `approvals.service.ts`, `chat.repository.ts`, `approvalsRoute` |
 | Frontend feature files | `kebab-case.<role>.tsx` | `approvals.page.tsx`, `approval-card.tsx` |
 | Frontend hooks & API helpers | `camelCase.ts` | `useApprovals.ts`, `getApprovals.ts` |
 | SQL tables & columns | `snake_case` (plural tables) | `action_drafts`, `idempotency_key` |
 | TS types / values / consts | `PascalCase` / `camelCase` / `UPPER_SNAKE_CASE` | `ApprovalResource`, `apiRequest`, `SIDEBAR_NAV_ITEMS` |
 
-## Known Drifts & Gaps on `main`
+## Known Drifts & Gaps
 
 - **No CI workflow:** `.github/workflows/` does not exist yet; run backend and frontend verification scripts locally.
-- **No frontend test runner:** `frontend/package.json` has `lint` and `build`, without a `test` script.
+- **Frontend toolchain:** `frontend/` runs on `vite-plus` (`vp dev`, `vp build`, `vp preview`, lint-only `vp check` via `check.fmt: false` and `tsc -b` in `build`) plus `bun test` (`bun run test`).
 - **Relative imports in `approvals`:** `frontend/src/features/approvals/` still uses `../` imports instead of `@/` (tracked for a separate refactor).
-- **Optional auth on `main`:** `/api/approvals` uses `resolveOptionalUserId(c)` and `createApproval` falls back to `findDefaultUserId()` until strict auth merges into `main`.
-- **Unwired stack packages:** `ai`, `@ai-sdk/groq`, `@ai-sdk/react`, `bullmq`, `ioredis`, `unpdf`, `exceljs`, and `jszip` are installed but not yet wired; `backend/src/jobs/` contains only `.gitkeep`.
-- **Language alignment follow-up:** `frontend/src/config/navigation.ts` uses `'Approval'` and incoming auth work on `feat/auth` uses English UI/email copy; align user-facing text to Bahasa Indonesia per [AGENTS.md](AGENTS.md) when integrating.
-- **Unused env keys in `.env.example`:** `SUPABASE_ANON_KEY` (backend) and `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` (frontend) are not read by `src/config/env.ts` on `main`.
+- **Waiting on PR `feat/files` (`#15`):** `T19a` (`context_file_id`, `risk_level`, `workspace_id`, `chat_message_files`), `T19c` (frontend `'executing'` badge/tab), `T20` (`contexts.parser.ts` hardening + `requireAuth`), and `T21` (`FileContextRepository` Supabase adapter) wait for `feat/files` PR merge.
+- **Live Postgres / provider smoke tests pending:** `DATABASE_URL` and live AI credentials are not configured in this worktree; mock/unit suites pass locally.
+- **Language alignment follow-up:** `frontend/src/config/navigation.ts` uses `'Approval'` and incoming auth work uses English UI/email copy; align user-facing text to Bahasa Indonesia per [AGENTS.md](AGENTS.md) when integrating.

@@ -1,0 +1,123 @@
+export type AgentRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface AgentRunRecord {
+  readonly id: string;
+  readonly conversation_id: string;
+  readonly user_id: string;
+  readonly trigger_message_id: string | null;
+  readonly assistant_message_id: string | null;
+  readonly status: AgentRunStatus;
+  readonly provider: string | null;
+  readonly model: string | null;
+  readonly steps_used: number;
+  readonly input_tokens: number;
+  readonly output_tokens: number;
+  readonly error_message: string | null;
+  readonly idempotency_key: string;
+  readonly metadata: Record<string, unknown>;
+  readonly started_at: string | null;
+  readonly completed_at: string | null;
+  readonly cancelled_at: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export interface AgentRunEventRecord {
+  readonly id: string;
+  readonly run_id: string;
+  readonly user_id: string;
+  readonly seq: number;
+  readonly event_type: string;
+  readonly payload: Record<string, unknown>;
+  readonly created_at: string;
+}
+
+export interface ToolCallRecord {
+  readonly id: string;
+  readonly run_id: string;
+  readonly user_id: string;
+  readonly tool_call_id: string;
+  readonly tool_name: string;
+  readonly step_number: number;
+  readonly status: 'pending' | 'completed' | 'failed';
+  readonly args: Record<string, unknown>;
+  readonly result_summary: Record<string, unknown> | null;
+  readonly error_message: string | null;
+  readonly latency_ms: number | null;
+  readonly created_at: string;
+}
+
+export interface ChatMessageRecord {
+  readonly id: string;
+  readonly conversation_id: string;
+  readonly user_id: string;
+  readonly role: 'user' | 'assistant' | 'system' | 'tool';
+  readonly content: string;
+  readonly parts: readonly Record<string, unknown>[];
+  readonly metadata: Record<string, unknown>;
+  readonly idempotency_key: string | null;
+  readonly created_at: string;
+}
+
+export interface RecordToolCallInput {
+  readonly run_id: string;
+  readonly user_id: string;
+  readonly tool_call_id: string;
+  readonly tool_name: string;
+  readonly step_number: number;
+  readonly status: 'completed' | 'failed';
+  readonly args: Record<string, unknown>;
+  readonly result_summary: Record<string, unknown> | null;
+  readonly error_message: string | null;
+  readonly latency_ms: number;
+}
+
+export interface SaveAssistantMessageInput {
+  readonly conversation_id: string;
+  readonly user_id: string;
+  readonly content: string;
+  readonly parts: readonly Record<string, unknown>[];
+  readonly metadata: Record<string, unknown>;
+  readonly idempotency_key: string;
+}
+
+export interface CompleteRunInput {
+  readonly assistant_message_id: string;
+  readonly steps_used: number;
+  readonly input_tokens: number;
+  readonly output_tokens: number;
+}
+
+export interface AgentRunRepository {
+  findRunById(runId: string, userId: string): Promise<AgentRunRecord | null>;
+  claimRun(
+    runId: string,
+    userId: string,
+    provider: string,
+    model: string,
+    allowReclaimRunning?: boolean,
+  ): Promise<AgentRunRecord | null>;
+  resetRunToQueued(runId: string, userId: string): Promise<boolean>;
+  isRunCancelled(runId: string, userId: string): Promise<boolean>;
+  appendEvent(
+    runId: string,
+    userId: string,
+    eventType: string,
+    payload: Record<string, unknown>,
+  ): Promise<AgentRunEventRecord>;
+  recordToolCall(entry: RecordToolCallInput): Promise<ToolCallRecord>;
+  listConversationMessages(
+    conversationId: string,
+    userId: string,
+    limit: number,
+  ): Promise<ChatMessageRecord[]>;
+  saveAssistantMessage(input: SaveAssistantMessageInput): Promise<ChatMessageRecord>;
+  completeRun(runId: string, userId: string, update: CompleteRunInput): Promise<boolean>;
+  failRun(
+    runId: string,
+    userId: string,
+    sanitizedError: string,
+    stepsUsed: number,
+  ): Promise<boolean>;
+  markCancelled(runId: string, userId: string, stepsUsed: number): Promise<boolean>;
+}
