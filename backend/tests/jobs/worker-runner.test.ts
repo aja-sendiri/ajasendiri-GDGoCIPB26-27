@@ -1,0 +1,217 @@
+import { describe, expect, test } from 'bun:test';
+import type {
+  FailJobResult,
+  JobQueue,
+  JobRecord,
+} from '../../src/jobs/job-queue.dto.js';
+import {
+  createWorkerRunner,
+  type WorkerLogEntry,
+} from '../../src/jobs/worker-runner.js';
+
+function makeJob(overrides: Partial<JobRecord> = {}): JobRecord {
+  const nowIso = new Date().toISOString();
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    job_type: 'agent_run',
+    payload: { run_id: '22222222-2222-4222-8222-222222222222', secret_prompt: 'do-not-log' },
+    idempotency_key: 'agent_run:22222222-2222-4222-8222-222222222222',
+    status: 'running',
+    attempts: 1,
+    max_attempts: 2,
+    run_after: nowIso,
+    locked_at: nowIso,
+    locked_until: new Date(Date.now() + 60_000).toISOString(),
+    worker_id: 'worker-test',
+    last_error: null,
+    created_at: nowIso,
+    updated_at: nowIso,
+    ...overrides,
+  };
+}
+
+function createFakeQueue(initialJobs: JobRecord[]) {
+  const pending = [...initialJobs];
+  const completed: string[] = [];
+  const failed: Array<{ id: string; error: unknown; result: FailJobResult }> = [];
+  let renewCount = 0;
+  let reclaimCount = 0;
+  let claimCalls = 0;
+
+  const queue: JobQueue = {
+    async enqueueAgentRun(payload) {
+      return makeJob({ payload: { ...payload } });
+    },
+    async enqueueApprovedAction(payload) {
+      return makeJob({ job_type: 'execute_approved_action', payload: { ...payload } });
+    },
+    async claimNextJob(workerId) {
+      claimCalls += 1;
+      const next = pending.shift();
+      if (next === undefined) {
+        return null;
+      }
+      return {
+        ...next,
+        status: 'running',
+        worker_id: workerId,
+      };
+    },
+    async completeJob(jobId) {
+      completed.push(jobId);
+      return true;
+    },
+    async failJob(jobId, _workerId, error) {
+      const target = initialJobs.find((job) => job.id === jobId);
+      const isDead = target !== undefined && target.attempts >= target.max_attempts;
+      const result: FailJobResult = {
+        status: isDead ? 'dead' : 'retrying',
+        runAfter: isDead ? null : new Date(Date.now() + 5_000).toISOString(),
+        lastError: typeof error === 'string' ? error : 'error',
+      };
+      failed.push({ id: jobId, error, result });
+      return result;
+    },
+    async reclaimExpiredLeases() {
+      reclaimCount += 1;
+      return 0;
+    },
+    async renewLease() {
+      renewCount += 1;
+      return true;
+    },
+  };
+
+  return {
+    queue,
+    completed,
+    failed,
+    getRenewCount: () => renewCount,
+    getReclaimCount: () => reclaimCount,
+    getClaimCalls: () => claimCalls,
+  };
+}
+
+describe('worker runner', () => {
+  test('dispatches jobs by type and marks completed without logging payloads', async () => {
+    const agentJob = makeJob({ id: 'job-agent', job_type: 'agent_run' });
+    const execJob = makeJob({ id: 'job-exec', job_type: 'execute_approved_action' });
+    const fake = createFakeQueue([agentJob, execJob]);
+    const logs: WorkerLogEntry[] = [];
+    const dispatched: string[] = [];
+
+    const runner = createWorkerRunner({
+      queue: fake.queue,
+      handlers: {
+        async agent_run(ctx) {
+          dispatched.push(`agent:${ctx.job.id}`);
+        },
+        async execute_approved_action(ctx) {
+          dispatched.push(`exec:${ctx.job.id}`);
+        },
+      },
+      workerId: 'worker-test',
+      pollIntervalMs: 50,
+      leaseSeconds: 60,
+      concurrency: 1,
+      onLog: (entry) => logs.push(entry),
+    });
+
+    expect(await runner.processOne()).toBe(true);
+    expect(await runner.processOne()).toBe(true);
+    expect(await runner.processOne()).toBe(false);
+
+    expect(dispatched).toEqual(['agent:job-agent', 'exec:job-exec']);
+    expect(fake.completed).toEqual(['job-agent', 'job-exec']);
+    expect(JSON.stringify(logs)).not.toContain('do-not-log');
+  });
+
+  test('transitions failing jobs to retrying and dead-letter with sanitized errors', async () => {
+    const retryJob = makeJob({ id: 'job-retry', attempts: 1, max_attempts: 2 });
+    const deadJob = makeJob({ id: 'job-dead', attempts: 2, max_attempts: 2 });
+    const fake = createFakeQueue([retryJob, deadJob]);
+    const logs: WorkerLogEntry[] = [];
+
+    const runner = createWorkerRunner({
+      queue: fake.queue,
+      handlers: {
+        async agent_run(ctx) {
+          throw new Error(
+            `boom ${ctx.job.id} Bearer sk-secret-12345678 https://internal.example.com`,
+          );
+        },
+        async execute_approved_action() {
+          return;
+        },
+      },
+      workerId: 'worker-test',
+      pollIntervalMs: 50,
+      leaseSeconds: 60,
+      concurrency: 1,
+      onLog: (entry) => logs.push(entry),
+    });
+
+    await runner.processOne();
+    await runner.processOne();
+
+    expect(fake.failed.length).toBe(2);
+    expect(fake.failed[0]?.result.status).toBe('retrying');
+    expect(fake.failed[1]?.result.status).toBe('dead');
+
+    const serializedLogs = JSON.stringify(logs);
+    expect(serializedLogs).not.toContain('sk-secret-12345678');
+    expect(serializedLogs).not.toContain('internal.example.com');
+  });
+
+  test('renews leases during long-running jobs and drains in-flight work on graceful stop', async () => {
+    const slowJob = makeJob({ id: 'job-slow' });
+    const fake = createFakeQueue([slowJob]);
+    const logs: WorkerLogEntry[] = [];
+    let releaseJob!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseJob = resolve;
+    });
+    let startedResolve!: () => void;
+    const started = new Promise<void>((resolve) => {
+      startedResolve = resolve;
+    });
+
+    const runner = createWorkerRunner({
+      queue: fake.queue,
+      handlers: {
+        async agent_run() {
+          startedResolve();
+          await gate;
+        },
+        async execute_approved_action() {
+          return;
+        },
+      },
+      workerId: 'worker-test',
+      pollIntervalMs: 25,
+      leaseSeconds: 15,
+      concurrency: 2,
+      heartbeatIntervalMs: 50,
+      reclaimIntervalMs: 500,
+      onLog: (entry) => logs.push(entry),
+    });
+
+    runner.start();
+    await started;
+    await new Promise((resolve) => setTimeout(resolve, 130));
+
+    expect(fake.getReclaimCount()).toBeGreaterThanOrEqual(1);
+    expect(fake.getRenewCount()).toBeGreaterThanOrEqual(1);
+    expect(runner.getActiveCount()).toBe(1);
+
+    const stopPromise = runner.stop();
+    const callsAtStop = fake.getClaimCalls();
+    releaseJob();
+    await stopPromise;
+
+    expect(runner.getActiveCount()).toBe(0);
+    expect(fake.completed).toEqual(['job-slow']);
+    expect(fake.getClaimCalls()).toBe(callsAtStop);
+    expect(logs.some((entry) => entry.event === 'worker_stopped')).toBe(true);
+  });
+});

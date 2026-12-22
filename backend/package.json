@@ -17,7 +17,8 @@
     "test": "bun test",
     "typecheck": "bun run routes:sync && tsc --noEmit",
     "build": "bun run routes:sync && tsc --noEmit && bun build src/index.ts --outdir dist --target bun",
-    "start": "bun dist/index.js"
+    "start": "bun dist/index.js",
+    "worker": "bun src/jobs/worker.ts"
   },
   "keywords": [],
   "author": "",
