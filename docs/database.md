@@ -39,7 +39,7 @@ Every timestamped migration uses explicit markers:
 - `public.profiles`
 - `public.contacts`
 - `public.products`
-- `public.documents`
+- `public.documents` (dilebur ke `public.context_files` oleh migrasi `2026-12-22_152411_unify_documents_into_context_files.sql`)
 - `public.action_drafts` (unique constraint `uq_action_drafts_user_idempotency` on `(user_id, idempotency_key)`)
 - `public.transactions`
 - `public.stock_movements`
@@ -48,7 +48,8 @@ Every timestamped migration uses explicit markers:
 
 Additional resources created in `0001_initial_schema.sql`:
 
-- Private Storage bucket: `receipts` (`public = false`), scoped by first folder segment matching `auth.uid()`.
+- Private Storage bucket: `receipts` (policy dicabut oleh migrasi unify; pakai bucket `context-files` dari `2026-12-21_160500_create_context_files_table.sql`).
+- Berkas usaha disimpan di `public.context_files`; `action_drafts.context_file_id` adalah FK ke tabel ini (menggantikan `document_id`).
 - Realtime publication (`supabase_realtime`): `public.notifications` and `public.action_drafts`.
 
 ## Grants, RLS & Security Definer Rules
