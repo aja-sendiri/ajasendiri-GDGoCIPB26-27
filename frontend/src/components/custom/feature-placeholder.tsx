@@ -24,7 +24,6 @@ export interface FeaturePlaceholderProps {
   readonly title: string;
   readonly description: string;
   readonly icon: LucideIcon;
-  readonly issueLabel: string;
   readonly moduleSummary: string;
   readonly plannedItems: readonly string[];
 }
@@ -33,7 +32,6 @@ export function FeaturePlaceholder({
   title,
   description,
   icon: Icon,
-  issueLabel,
   moduleSummary,
   plannedItems,
 }: FeaturePlaceholderProps) {
@@ -42,7 +40,7 @@ export function FeaturePlaceholder({
       <PageHeader
         title={title}
         description={description}
-        trailing={<Badge variant="secondary">Placeholder {issueLabel}</Badge>}
+        trailing={<Badge variant="secondary">Segera Hadir</Badge>}
       />
 
       <Card>
@@ -59,7 +57,7 @@ export function FeaturePlaceholder({
               <EmptyMedia variant="icon">
                 <Icon />
               </EmptyMedia>
-              <EmptyTitle>Menunggu pengembangan {issueLabel}</EmptyTitle>
+              <EmptyTitle>Sedang disiapkan</EmptyTitle>
               <EmptyDescription>
                 Halaman ini disiapkan agar navigasi <em>sidebar</em> tetap lengkap sambil menunggu
                 integrasi modul terkait.

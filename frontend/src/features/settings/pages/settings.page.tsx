@@ -13,8 +13,7 @@ export function SettingsPage() {
       title="Pengaturan"
       description="Atur preferensi ruang kerja, profil usaha, dan kanal pemberitahuan Artha."
       icon={SettingsIcon}
-      issueLabel="#17"
-      moduleSummary="Halaman pengaturan lengkap akan ditambahkan pada task #17."
+      moduleSummary="Halaman pengaturan lengkap akan segera tersedia."
       plannedItems={PLANNED_ITEMS}
     />
   );

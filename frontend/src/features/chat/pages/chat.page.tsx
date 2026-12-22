@@ -13,8 +13,7 @@ export function ChatPage() {
       title="Chat AI"
       description="Ruang percakapan asisten operasional untuk analisis dan pembuatan draf aksi."
       icon={MessageSquareIcon}
-      issueLabel="#13"
-      moduleSummary="Antarmuka chat AI terintegrasi backend dan antrean Human-in-the-Loop akan ditambahkan pada task #13."
+      moduleSummary="Antarmuka percakapan AI yang terhubung ke sistem belakang dan antrean tinjauan manusia akan segera tersedia."
       plannedItems={PLANNED_ITEMS}
     />
   );

@@ -60,7 +60,7 @@ export const DEMO_DRAFT_PREVIEWS: readonly DashboardDraftPreview[] = [
   {
     id: 'demo-draft-2',
     title: 'Draf PO Stok Kemasan',
-    actionLabel: 'Purchase Order',
+    actionLabel: 'Pesanan Pembelian',
     partyName: 'Mitra Kemasan Demo',
     amountIdr: 1800000,
     confidenceScore: 92,
@@ -69,8 +69,8 @@ export const DEMO_DRAFT_PREVIEWS: readonly DashboardDraftPreview[] = [
   },
   {
     id: 'demo-draft-3',
-    title: 'Draf Invoice Pelanggan Demo',
-    actionLabel: 'Invoice',
+    title: 'Draf Faktur Pelanggan Demo',
+    actionLabel: 'Faktur',
     partyName: 'Toko Maju Contoh',
     amountIdr: 3200000,
     confidenceScore: 89,
@@ -79,8 +79,8 @@ export const DEMO_DRAFT_PREVIEWS: readonly DashboardDraftPreview[] = [
   },
   {
     id: 'demo-draft-4',
-    title: 'Pesan Follow-up Jadwal Kirim',
-    actionLabel: 'Follow-up',
+    title: 'Pesan Tindak Lanjut Jadwal Kirim',
+    actionLabel: 'Tindak Lanjut',
     partyName: 'Gudang Barat Demo',
     amountIdr: null,
     confidenceScore: 94,
@@ -93,7 +93,7 @@ export const DEMO_RECENT_ACTIVITIES: readonly DashboardActivity[] = [
   {
     id: 'demo-activity-1',
     title: 'Ekstraksi nota pembelian selesai',
-    description: 'File nota-bahan-demo.pdf dipetakan menjadi draf transaksi contoh.',
+    description: 'Berkas nota-bahan-demo.pdf dipetakan menjadi draf transaksi contoh.',
     category: 'Files',
     timeLabel: '10 menit lalu',
     icon: 'file-text',
@@ -116,7 +116,7 @@ export const DEMO_RECENT_ACTIVITIES: readonly DashboardActivity[] = [
   },
   {
     id: 'demo-activity-4',
-    title: 'Rekap spreadsheet stok terindeks',
+    title: 'Rekap lembar kerja stok terindeks',
     description: 'Berkas stok-mingguan-contoh.csv siap dipakai sebagai konteks.',
     category: 'Files',
     timeLabel: '3 jam lalu',
@@ -128,7 +128,7 @@ export const DASHBOARD_QUICK_ACTIONS: readonly DashboardQuickAction[] = [
   {
     id: 'quick-chat',
     label: 'Buka Chat AI',
-    description: 'Buat instruksi atau ringkas chat operasional menjadi draf.',
+    description: 'Buat instruksi atau ringkas percakapan operasional menjadi draf.',
     path: '/chat',
     icon: 'message-square',
     primary: true,
@@ -136,7 +136,7 @@ export const DASHBOARD_QUICK_ACTIONS: readonly DashboardQuickAction[] = [
   {
     id: 'quick-files',
     label: 'Kelola Files',
-    description: 'Tinjau ruang nota PDF, foto, dan spreadsheet konteks.',
+    description: 'Tinjau ruang nota PDF, foto, dan lembar kerja konteks.',
     path: '/files',
     icon: 'folder',
   },

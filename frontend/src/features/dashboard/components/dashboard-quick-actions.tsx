@@ -27,7 +27,7 @@ export function DashboardQuickActions({ actions }: DashboardQuickActionsProps) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 xl:grid-cols-3">
           {actions.map((action) => {
             const Icon = ACTION_ICON_MAP[action.icon];
             const isPrimary = action.primary === true;

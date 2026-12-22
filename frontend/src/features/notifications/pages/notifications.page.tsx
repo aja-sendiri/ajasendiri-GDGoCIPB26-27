@@ -13,8 +13,7 @@ export function NotificationsPage() {
       title="Notifikasi"
       description="Pantau pembaruan persetujuan, hasil pemrosesan dokumen, dan peringatan sistem."
       icon={BellIcon}
-      issueLabel="#16"
-      moduleSummary="Pusat notifikasi waktu nyata akan diimplementasikan pada task #16."
+      moduleSummary="Pusat notifikasi waktu nyata akan segera tersedia."
       plannedItems={PLANNED_ITEMS}
     />
   );

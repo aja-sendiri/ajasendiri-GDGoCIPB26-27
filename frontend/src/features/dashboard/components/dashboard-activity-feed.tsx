@@ -34,7 +34,7 @@ export function DashboardActivityFeed({ items }: DashboardActivityFeedProps) {
   return (
     <Card className="flex flex-col">
       <CardHeader>
-        <CardTitle>Aktivitas AI &amp; Files Terbaru</CardTitle>
+        <CardTitle>Aktivitas AI &amp; Berkas Terbaru</CardTitle>
         <CardDescription>
           Contoh jejak pemrosesan dokumen dan draf operasional harian.
         </CardDescription>

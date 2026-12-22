@@ -18,7 +18,7 @@ export function DashboardPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Dashboard Artha"
-        description="Ringkasan operasional dan antrean Human-in-the-Loop dalam tampilan statis awal."
+        description="Ringkasan operasional dan antrean tinjauan manusia dalam tampilan statis awal."
         trailing={<Badge variant="secondary">Data Demo</Badge>}
       />
 
