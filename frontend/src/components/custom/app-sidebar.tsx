@@ -62,7 +62,7 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
         <SidebarGroup>
           <SidebarGroupLabel>Navigasi</SidebarGroupLabel>
           <SidebarGroupContent>
-            <SidebarMenu>
+            <SidebarMenu className="gap-1">
               {navItems.map((item) => {
                 const Icon = SIDEBAR_ICON_MAP[item.icon];
                 const isActive = isNavItemActive(pathname, item.path);
@@ -75,7 +75,7 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
                       asChild
                       tooltip={item.label}
                       isActive={isActive}
-                      className="min-h-11 cursor-pointer sm:min-h-8"
+                      className="h-11 cursor-pointer sm:h-10 sm:py-2.5"
                     >
                       <Link
                         to={item.path}

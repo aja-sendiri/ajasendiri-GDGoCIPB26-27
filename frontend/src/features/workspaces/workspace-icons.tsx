@@ -55,7 +55,7 @@ export function WorkspaceIconPicker({
   return (
     <div className="flex flex-col gap-1.5" role="group" aria-label={label} id={id}>
       <span className="text-sm font-medium text-foreground">{label}</span>
-      <div className="grid grid-cols-6 gap-2">
+      <div className="grid max-w-xs grid-cols-4 gap-1.5 sm:grid-cols-6 sm:gap-2">
         {WORKSPACE_ICONS.map((key) => {
           const Icon = WORKSPACE_ICON_MAP[key];
           const optionLabel = WORKSPACE_ICON_LABEL_MAP[key];
