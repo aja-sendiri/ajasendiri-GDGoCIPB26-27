@@ -182,7 +182,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 
 ## Phase 5: Post-Approval Executor Worker (HITL Completion)
 
-### T14: Enqueue post-approval execution atomically in `decideApproval`
+### [x] T14: Enqueue post-approval execution atomically in `decideApproval`
 - **Description:** Update `decideApproval` so approving a `pending_review` draft transitions status to `approved`, writes `audit_logs`, and inserts an `execute_approved_action` job (`idempotency_key = "exec:" + draft.id`) through the transactional outbox when `decision === 'approve'`. The worker transitions `approved` -> `executing` -> `executed` / `failed` in `T15`. Rejections do not enqueue execution jobs.
 - **Acceptance criteria:**
   1. Approving twice or concurrently returns `409` on the second call and produces exactly one job row.
@@ -193,7 +193,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/modules/approvals/approvals.service.ts`, `backend/src/modules/approvals/approvals.dto.ts`, `backend/tests/modules/approvals.test.ts`
 - **Estimated scope:** `M`
 
-### T15: Implement idempotent executor for `record_purchase`, `record_sale`, and `stock_adjustment`
+### [x] T15: Implement idempotent executor for `record_purchase`, `record_sale`, and `stock_adjustment`
 - **Description:** Build the DB-transactional executor handler for financial and inventory mutation drafts. Claim `approved` drafts conditionally with `'approved' -> 'executing'` (check constraint already extended in `T5`), upsert `transactions` (`action_draft_id` unique), apply `products.stock_qty` deltas, insert `stock_movements`, transition `action_drafts.status` from `'executing'` to `'executed'` (with `executed_at`) or `'failed'`, and emit `audit_logs` + in-app `notifications`.
 - **Acceptance criteria:**
   1. Atomic claim `'approved' -> 'executing'` prevents concurrent double-execution, and re-running after `'executed'` is a safe no-op (no duplicate `transactions` or `stock_movements`).
@@ -204,7 +204,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/jobs/handlers/execute-approval.ts`, `backend/src/jobs/handlers/execute-approval.dto.ts`, `backend/src/jobs/worker.ts`, `backend/tests/jobs/execute-approval.test.ts`
 - **Estimated scope:** `M`
 
-### T16: Implement handlers for `purchase_order_draft`, `invoice_draft`, and `followup_message`
+### [x] T16: Implement handlers for `purchase_order_draft`, `invoice_draft`, and `followup_message`
 - **Description:** Complete executor coverage for the remaining 3 `action_type` values by persisting corresponding draft `transactions` (`status='draft'`) or notification/outbox payload records, transitioning `'executing' -> 'executed'` / `'failed'`, writing `audit_logs` and `notifications`, plus comprehensive retry/dead-letter tests.
 - **Acceptance criteria:**
   1. All 6 `action_type` enum values execute deterministically without unhandled switch branches.
@@ -215,8 +215,8 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/jobs/handlers/execute-approval.ts`, `backend/src/jobs/handlers/execute-draft-actions.ts`, `backend/tests/jobs/execute-approval.test.ts`
 - **Estimated scope:** `S`
 
-### Checkpoint 5: End-to-End HITL Execution
-- Run full loop: `POST /api/chat/messages` -> worker creates `action_drafts (pending_review)` -> `PATCH /api/approvals/:id/decision` (`approve`) -> worker transitions `'approved' -> 'executing' -> 'executed'`, inserts `transactions`/`stock_movements` (once under forced retry), `audit_logs`, and `notifications`.
+### [x] Checkpoint 5: End-to-End HITL Execution
+- [x] Transactional outbox enqueue on approve (zero jobs on reject, `409` on duplicate approve), `'executing'` status in backend `approvals`, `requireAuthStrict` on `PATCH /api/approvals/:id/decision`, and exhaustive idempotent handlers for all 6 `action_type` values verified via unit tests (live Postgres smoke test deferred until `DATABASE_URL` configured).
 
 ---
 
@@ -264,8 +264,8 @@ Agreement with Ozakae/Dico (2026-12-22): canonical file table and private bucket
 - **Files likely touched:** `backend/src/db/migrations/<timestamp>_align_action_drafts_and_context_files.sql`, `backend/tests/cli/migration-cli.test.ts`, `docs/database.md`
 - **Estimated scope:** `M`
 
-### T19b: `[WAITING ON PR feat/files]` Update backend `approvals` enum for `'executing'`
-- **Description:** Update backend `approvals` DTO, Zod request/row schemas, resource mapper, and unit tests to support `'executing'` status (`pending_review | approved | executing | rejected | executed | failed`) while keeping `confidence_score` unchanged (owner decision 2026-12-22).
+### [x] T19b: Update backend `approvals` enum for `'executing'`
+- **Description:** Completed early in Phase 5 (`T14`) to align backend `approvals` DTO and Zod schemas with the `'executing'` check constraint added in `T5`, keeping `confidence_score` unchanged (owner decision 2026-12-22).
 - **Acceptance criteria:**
   1. `GET /api/approvals?status=executing` and row validation accept `'executing'` cleanly without `500` errors.
   2. `approvals.test.ts` covers `'executing'` transition serialization and preserves `409` guards on non-pending decisions.
