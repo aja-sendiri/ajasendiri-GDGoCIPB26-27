@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   saveAssistantMessageWithClient,
   type AssistantMessageClient,
-} from '../../../src/modules/chat/agent/agent.dto.js';
+} from '../../../src/modules/chat/agent/agent.repository.js';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const CONV_ID = '22222222-2222-4222-8222-222222222222';

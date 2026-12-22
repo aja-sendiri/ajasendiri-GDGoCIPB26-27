@@ -11,10 +11,8 @@ import {
   createSupabaseReadToolsRepositories,
   type ReadToolsRepositories,
 } from '../tools/read-tools.js';
-import {
-  createSupabaseAgentRunRepository,
-  type AgentRunRepository,
-} from './agent.dto.js';
+import type { AgentRunRepository } from './agent.dto.js';
+import { createSupabaseAgentRunRepository } from './agent.repository.js';
 import { AGENT_SYSTEM_INSTRUCTIONS, buildAgentMessages } from './prompts.js';
 
 const DEFAULT_MAX_STEPS = 6;
