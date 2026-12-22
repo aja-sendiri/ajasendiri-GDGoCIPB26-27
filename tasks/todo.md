@@ -49,7 +49,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 
 ## Phase 2: Database Schema & Durable Postgres Queue
 
-### T4: Add migration for `conversations`, `chat_messages`, `agent_runs`, `agent_run_events`, `tool_calls`
+### [x] T4: Add migration for `conversations`, `chat_messages`, `agent_runs`, `agent_run_events`, `tool_calls`
 - **Description:** Create a timestamped migration (`-- @up` / `-- @down`) defining the 5 core Chat AI / agent observability tables with `user_id` ownership, sequence numbers on `agent_run_events` (for `Last-Event-ID` replay), JSONB `parts`/`metadata`, RLS `(select auth.uid()) = user_id`, `grant ... to service_role`, Realtime publication on `agent_runs` and `agent_run_events`, and lookup indexes.
 - **Acceptance criteria:**
   1. Migration includes reversible `-- @down` block and explicit `grant`/`revoke` for both `authenticated` and `service_role`.
@@ -60,19 +60,19 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/db/migrations/<timestamp>_create_chat_agent_tables.sql`, `backend/tests/cli/migration-cli.test.ts`
 - **Estimated scope:** `M`
 
-### T5: Add migration for `job_queue` outbox and `action_drafts` traceability FKs
-- **Description:** Create a timestamped migration adding `public.job_queue` (`id`, `job_type`, `payload`, `idempotency_key` unique, `status`, `attempts`, `max_attempts`, `run_after`, `locked_at`, `locked_until`, `worker_id`, `last_error`, timestamps), partial index for `FOR UPDATE SKIP LOCKED` polling, `service_role`-only access (no `authenticated` table grant), plus nullable traceability FKs on `public.action_drafts` (`session_id` referencing `public.conversations(id)`, `message_id`, `agent_run_id`) with `on delete set null`. Keep `document_id` -> `context_file_id`, `risk_level`, `workspace_id`, and `'executing'` alignment in `T19a` after `feat/files` merges; never edit `0001_initial_schema.sql`.
+### [x] T5: Add migration for `job_queue` outbox and `action_drafts` traceability FKs + `'executing'` status
+- **Description:** Create a timestamped migration adding `public.job_queue` (`id`, `job_type`, `payload`, `idempotency_key` unique, `status`, `attempts`, `max_attempts`, `run_after`, `locked_at`, `locked_until`, `worker_id`, `last_error`, timestamps), partial index for `FOR UPDATE SKIP LOCKED` polling, `service_role`-only access (no `authenticated`/`anon` table grant), nullable traceability FKs on `public.action_drafts` (`session_id` referencing `public.conversations(id)`, `message_id`, `agent_run_id`) with `on delete set null`, and extending `action_drafts.status` check constraint to include `'executing'`. Keep `document_id` -> `context_file_id`, `risk_level`, `workspace_id`, and `chat_message_files` in `T19a` after `feat/files` merges; never edit `0001_initial_schema.sql`.
 - **Acceptance criteria:**
   1. `job_queue` enforces `UNIQUE (idempotency_key)` and has partial index on `(run_after, created_at) WHERE status IN ('queued', 'retrying')`.
-  2. `job_queue` enables RLS with `service_role` grants and revokes direct `authenticated` write access.
-  3. `action_drafts` keeps full backward compatibility (new FK columns are nullable, using `session_id` directly referencing `public.conversations(id)` with no duplicate `conversation_id` column) and reversible `-- @down`.
+  2. `job_queue` enables RLS with `service_role` grants and revokes direct `authenticated`/`anon` access.
+  3. `action_drafts` keeps full backward compatibility (new FK columns are nullable, using `session_id` directly referencing `public.conversations(id)` with no duplicate `conversation_id` column), keeps `confidence_score`, allows `'executing'` status, and has reversible `-- @down`.
 - **Verification:** `cd backend && bun run test && bun run migrate:status` (plus SQL inspection)
 - **Dependencies:** `T4`
 - **Files likely touched:** `backend/src/db/migrations/<timestamp>_create_job_queue_and_draft_links.sql`, `backend/tests/cli/migration-cli.test.ts`
 - **Estimated scope:** `M`
 
-### T6: Implement `JobQueue` interface and Postgres `FOR UPDATE SKIP LOCKED` adapter
-- **Description:** Define a thin `JobQueue` interface (`enqueueAgentRun`, `enqueueApprovedAction`, `claimNextJob`, `completeJob`, `failJob`, `reclaimExpiredLeases`) and implement a Postgres adapter using short atomic transactions via Bun `SQL` (`DATABASE_URL`, `prepare: false`) so `FOR UPDATE SKIP LOCKED` claiming and transactional outbox inserts execute safely without Redis.
+### [x] T6: Implement `JobQueue` interface and Postgres `FOR UPDATE SKIP LOCKED` adapter
+- **Description:** Define a thin `JobQueue` interface (`enqueueAgentRun`, `enqueueApprovedAction`, `claimNextJob`, `completeJob`, `failJob`, `reclaimExpiredLeases`, `renewLease`) and implement a Postgres adapter using short atomic transactions via Bun `SQL` (`DATABASE_URL`, `prepare: false`) so `FOR UPDATE SKIP LOCKED` claiming and transactional outbox inserts execute safely without Redis.
 - **Acceptance criteria:**
   1. `enqueue*` methods accept an optional transaction handle so business rows and job rows commit atomically.
   2. Claiming never holds a DB transaction across job execution; expired `locked_until` leases are reclaimed safely.
@@ -82,7 +82,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/jobs/job-queue.dto.ts`, `backend/src/jobs/postgres-job-queue.ts`, `backend/src/jobs/job-queue.ts`, `backend/tests/jobs/postgres-job-queue.test.ts`
 - **Estimated scope:** `M`
 
-### T7: Implement persistent worker entrypoint and `bun run worker` script
+### [x] T7: Implement persistent worker entrypoint and `bun run worker` script
 - **Description:** Create `backend/src/jobs/worker.ts` polling `JobQueue` with configurable concurrency, heartbeat lease renewal, stale-lease recovery timer, handler registry (`agent_run`, `execute_approved_action`), structured error logging without secret leakage, and graceful `SIGTERM`/`SIGINT` drain. Add `"worker": "bun src/jobs/worker.ts"` to `backend/package.json`.
 - **Acceptance criteria:**
   1. Worker stops claiming new jobs on `SIGTERM`/`SIGINT`, waits for in-flight handler completion, and closes DB pool cleanly.
@@ -93,9 +93,9 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/jobs/worker.ts`, `backend/src/jobs/worker-runner.ts`, `backend/package.json`, `backend/tests/jobs/worker-runner.test.ts`
 - **Estimated scope:** `S`
 
-### Checkpoint 2: Durable Queue Core
-- Confirm `T4` to `T7` pass `bun run test && bun run typecheck && bun run build`.
-- Verify migrations apply and roll back cleanly on a test Postgres instance (when reachable) and concurrent worker claim tests never execute the same job twice.
+### [x] Checkpoint 2: Durable Queue Core
+- [x] Confirm `T4` to `T7` pass `bun run test && bun run typecheck && bun run build`.
+- [x] Verify migrations load/parse cleanly with reversible `-- @down` blocks and fake-executor claim/retry/dead-letter/lease-reclaim tests pass (live Postgres apply deferred until DB reachable).
 
 ---
 
@@ -194,7 +194,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Estimated scope:** `M`
 
 ### T15: Implement idempotent executor for `record_purchase`, `record_sale`, and `stock_adjustment`
-- **Description:** Build the DB-transactional executor handler for financial and inventory mutation drafts. Claim `approved` drafts conditionally with `'approved' -> 'executing'` (note: requires the `'executing'` check-constraint update from `T19a`, or coordinating the status migration before running against live Postgres), upsert `transactions` (`action_draft_id` unique), apply `products.stock_qty` deltas, insert `stock_movements`, transition `action_drafts.status` from `'executing'` to `'executed'` (with `executed_at`) or `'failed'`, and emit `audit_logs` + in-app `notifications`.
+- **Description:** Build the DB-transactional executor handler for financial and inventory mutation drafts. Claim `approved` drafts conditionally with `'approved' -> 'executing'` (check constraint already extended in `T5`), upsert `transactions` (`action_draft_id` unique), apply `products.stock_qty` deltas, insert `stock_movements`, transition `action_drafts.status` from `'executing'` to `'executed'` (with `executed_at`) or `'failed'`, and emit `audit_logs` + in-app `notifications`.
 - **Acceptance criteria:**
   1. Atomic claim `'approved' -> 'executing'` prevents concurrent double-execution, and re-running after `'executed'` is a safe no-op (no duplicate `transactions` or `stock_movements`).
   2. Invalid or missing product references transition `'executing' -> 'failed'` with clear Bahasa Indonesia error metadata and write a failure notification.
@@ -254,7 +254,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 Agreement with Ozakae/Dico (2026-12-22): canonical file table and private bucket are **`public.context_files` + `context-files`** (`origin/feat/files` @ `ff8f973`, awaiting PR merge into `main`, no force push). Ozakae will delete the unused `receipts` bucket in the Supabase dashboard. Never edit `0001_initial_schema.sql`; apply all schema changes through new timestamped migrations after the `feat/files` PR merges.
 
 ### T19a: `[WAITING ON PR feat/files]` Add migration aligning `action_drafts` and `chat_message_files` to `public.context_files`
-- **Description:** After `feat/files` merges to `main`, create a new timestamped migration (`-- @up` / `-- @down`) that replaces `action_drafts.document_id` with `context_file_id` (`uuid references public.context_files(id) on delete set null`), adds nullable/safe-default `risk_level`, `workspace_id`, and `session_id` (referencing `public.conversations(id)` directly, no duplicate `conversation_id` column), extends status check to include `'executing'` (`pending_review | approved | executing | rejected | executed | failed`), adds `chat_message_files` join table referencing `public.context_files(id)` with RLS + `service_role` grants, and keeps `confidence_score` unchanged (owner decision 2026-12-22).
+- **Description:** After `feat/files` merges to `main`, create a new timestamped migration (`-- @up` / `-- @down`) that replaces `action_drafts.document_id` with `context_file_id` (`uuid references public.context_files(id) on delete set null`), adds nullable/safe-default `risk_level`, `workspace_id`, and keeps `session_id` (already added in `T5` referencing `public.conversations(id)` directly, no duplicate `conversation_id` column) and `'executing'` status check (already extended in `T5`), adds `chat_message_files` join table referencing `public.context_files(id)` with RLS + `service_role` grants, and keeps `confidence_score` unchanged (owner decision 2026-12-22).
 - **Acceptance criteria:**
   1. `action_drafts` references `public.context_files(id)` via `context_file_id`, allows `'executing'` status, keeps `confidence_score`, and keeps existing `POST /api/approvals` payloads valid via nullable/safe defaults.
   2. `session_id` maps directly to `public.conversations(id)` without creating a duplicate session concept.
