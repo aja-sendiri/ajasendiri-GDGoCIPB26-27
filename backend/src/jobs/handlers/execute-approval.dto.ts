@@ -59,6 +59,7 @@ export interface ApprovalExecutorTx {
 export interface ApprovalExecutorRepository {
   findDraft(draftId: string, userId: string): Promise<ExecutableDraftRow | null>;
   claimApprovedDraft(draftId: string, userId: string): Promise<ExecutableDraftRow | null>;
+  releaseDraftClaim(draftId: string, userId: string): Promise<boolean>;
   runInTransaction<T>(fn: (tx: ApprovalExecutorTx) => Promise<T>): Promise<T>;
   markDraftFailed(
     draftId: string,
@@ -79,5 +80,12 @@ export class DomainExecutionError extends Error {
   public constructor(message: string) {
     super(message);
     this.name = 'DomainExecutionError';
+  }
+}
+
+export class DraftStateConflictError extends Error {
+  public constructor(message = 'Status draf telah berubah sebelum eksekusi selesai.') {
+    super(message);
+    this.name = 'DraftStateConflictError';
   }
 }

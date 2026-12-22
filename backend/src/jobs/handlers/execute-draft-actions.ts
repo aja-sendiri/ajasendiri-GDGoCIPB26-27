@@ -1,4 +1,8 @@
-import type { ApprovalExecutorTx, ExecutableDraftRow } from './execute-approval.dto.js';
+import {
+  DraftStateConflictError,
+  type ApprovalExecutorTx,
+  type ExecutableDraftRow,
+} from './execute-approval.dto.js';
 
 export function resolveDraftAmount(draft: ExecutableDraftRow): number {
   if (draft.total_amount === null) {
@@ -40,7 +44,10 @@ export async function executePurchaseOrderDraft(
     items: extractDraftItems(draft.payload),
   });
 
-  await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  const updated = await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  if (!updated) {
+    throw new DraftStateConflictError();
+  }
   await tx.insertAuditLog({
     user_id: draft.user_id,
     entity_type: 'action_draft',
@@ -84,7 +91,10 @@ export async function executeInvoiceDraft(
     items: extractDraftItems(draft.payload),
   });
 
-  await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  const updated = await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  if (!updated) {
+    throw new DraftStateConflictError();
+  }
   await tx.insertAuditLog({
     user_id: draft.user_id,
     entity_type: 'action_draft',
@@ -116,7 +126,10 @@ export async function executeFollowupMessage(
       ? draft.payload.message.trim().slice(0, 500)
       : (draft.summary ?? `Tindak lanjut "${draft.title}" siap dikirim secara manual.`);
 
-  await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  const updated = await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  if (!updated) {
+    throw new DraftStateConflictError();
+  }
   await tx.insertAuditLog({
     user_id: draft.user_id,
     entity_type: 'action_draft',

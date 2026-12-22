@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  buildExecutorTx,
   createExecuteApprovalJobHandler,
   executeApprovalDraft,
 } from '../../src/jobs/handlers/execute-approval.js';
@@ -44,6 +45,10 @@ function createFakeExecutorRepo(
   const auditLogs: AuditLogInputDto[] = [];
   const notifications: NotificationInsertInput[] = [];
   let failOnTransaction = false;
+  let releaseCalls = 0;
+  let markFailedCalls = 0;
+  let failAdjustProduct = false;
+  let failMarkExecuted = false;
 
   const repo: ApprovalExecutorRepository = {
     async findDraft(draftId, userId) {
@@ -64,8 +69,19 @@ function createFakeExecutorRepo(
       return { ...executing };
     },
 
+    async releaseDraftClaim(draftId, userId) {
+      releaseCalls += 1;
+      const row = drafts.get(draftId);
+      if (row === undefined || row.user_id !== userId || row.status !== 'executing') {
+        return false;
+      }
+      drafts.set(draftId, { ...row, status: 'approved' });
+      return true;
+    },
+
     async runInTransaction(fn) {
       if (failOnTransaction) {
+        failOnTransaction = false;
         throw new Error('pg connection dropped postgres://admin:secret@db.internal:5432/postgres');
       }
 
@@ -93,6 +109,9 @@ function createFakeExecutorRepo(
           return { id: prod.id, name: prod.name, stock_qty: prod.stock_qty };
         },
         async adjustProductStock(productId, userId, deltaQty) {
+          if (failAdjustProduct) {
+            return null;
+          }
           const prod = products.get(productId);
           if (prod === undefined || prod.user_id !== userId) {
             return null;
@@ -105,6 +124,9 @@ function createFakeExecutorRepo(
           movements.push(input);
         },
         async markDraftExecuted(draftId, userId) {
+          if (failMarkExecuted) {
+            return false;
+          }
           const row = drafts.get(draftId);
           if (row === undefined || row.user_id !== userId || row.status !== 'executing') {
             return false;
@@ -137,6 +159,7 @@ function createFakeExecutorRepo(
     },
 
     async markDraftFailed(draftId, userId, _sanitizedError, auditEntry, notification) {
+      markFailedCalls += 1;
       const row = drafts.get(draftId);
       if (row === undefined || row.user_id !== userId || row.status !== 'executing') {
         return false;
@@ -156,8 +179,16 @@ function createFakeExecutorRepo(
     movements,
     auditLogs,
     notifications,
+    getReleaseCalls: () => releaseCalls,
+    getMarkFailedCalls: () => markFailedCalls,
     triggerInfraError: () => {
       failOnTransaction = true;
+    },
+    triggerAdjustStockNull: () => {
+      failAdjustProduct = true;
+    },
+    triggerMarkExecutedFalse: () => {
+      failMarkExecuted = true;
     },
   };
 }
@@ -260,8 +291,11 @@ describe('post-approval executor', () => {
     expect(lowStockEnv.notifications[0]?.body).toContain('tidak mencukupi');
   });
 
-  test('cross-tenant execution is skipped and infra errors are sanitized without leaking DB URI', async () => {
-    const env = createFakeExecutorRepo([makeDraft({ id: DRAFT_ID, user_id: OWNER_ID })]);
+  test('cross-tenant execution is skipped and transient infra errors release claim for retry without marking failed', async () => {
+    const env = createFakeExecutorRepo(
+      [makeDraft({ id: DRAFT_ID, user_id: OWNER_ID })],
+      [{ id: PRODUCT_ID, user_id: OWNER_ID, name: 'Arabika', stock_qty: 5 }],
+    );
 
     const crossTenant = await executeApprovalDraft(DRAFT_ID, OTHER_ID, env.repo);
     expect(crossTenant.status).toBe('skipped');
@@ -300,7 +334,50 @@ describe('post-approval executor', () => {
       expect(thrown.message).not.toContain('secret');
       expect(thrown.message).not.toContain('db.internal');
     }
-    expect(env.drafts.get(DRAFT_ID)?.status).toBe('failed');
-    expect(env.notifications[0]?.body).not.toContain('secret');
+    expect(env.getReleaseCalls()).toBe(1);
+    expect(env.getMarkFailedCalls()).toBe(0);
+    expect(env.drafts.get(DRAFT_ID)?.status).toBe('approved');
+    expect(env.notifications.length).toBe(0);
+
+    const retryOutcome = await executeApprovalDraft(DRAFT_ID, OWNER_ID, env.repo);
+    expect(retryOutcome.status).toBe('executed');
+    expect(env.drafts.get(DRAFT_ID)?.status).toBe('executed');
+    expect(env.products.get(PRODUCT_ID)?.stock_qty).toBe(15);
+  });
+
+  test('stock locking SQL includes FOR UPDATE and non-negative guard, and handles null adjust/markExecuted false cleanly', async () => {
+    const queries: string[] = [];
+    const tx = buildExecutorTx({
+      async query(text) {
+        queries.push(text.replace(/\s+/g, ' ').trim().toLowerCase());
+        return [{ id: PRODUCT_ID, name: 'Arabika', stock_qty: 5 }];
+      },
+    });
+    await tx.getProductForUser(PRODUCT_ID, OWNER_ID);
+    await tx.adjustProductStock(PRODUCT_ID, OWNER_ID, -2);
+    expect(queries[0]).toContain('for update');
+    expect(queries[1]).toContain('($3 >= 0 or stock_qty + $3 >= 0)');
+
+    const nullAdjustEnv = createFakeExecutorRepo(
+      [makeDraft({ id: 'd-race-stock', action_type: 'record_sale', payload: { items: [{ product_id: PRODUCT_ID, qty: 2 }] } })],
+      [{ id: PRODUCT_ID, user_id: OWNER_ID, name: 'Arabika', stock_qty: 5 }],
+    );
+    nullAdjustEnv.triggerAdjustStockNull();
+    const raceOut = await executeApprovalDraft('d-race-stock', OWNER_ID, nullAdjustEnv.repo);
+    expect(raceOut.status).toBe('failed');
+    expect(nullAdjustEnv.movements.length).toBe(0);
+    expect(nullAdjustEnv.transactions.size).toBe(0);
+
+    const conflictEnv = createFakeExecutorRepo(
+      [makeDraft({ id: 'd-state-conflict', action_type: 'record_purchase' })],
+      [{ id: PRODUCT_ID, user_id: OWNER_ID, name: 'Arabika', stock_qty: 5 }],
+    );
+    conflictEnv.triggerMarkExecutedFalse();
+    const conflictOut = await executeApprovalDraft('d-state-conflict', OWNER_ID, conflictEnv.repo);
+    expect(conflictOut.status).toBe('skipped');
+    expect(conflictEnv.auditLogs.length).toBe(0);
+    expect(conflictEnv.notifications.length).toBe(0);
+    expect(conflictEnv.getMarkFailedCalls()).toBe(0);
+    expect(conflictEnv.products.get(PRODUCT_ID)?.stock_qty).toBe(5);
   });
 });

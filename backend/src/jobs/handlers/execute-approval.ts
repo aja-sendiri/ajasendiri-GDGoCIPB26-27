@@ -5,6 +5,7 @@ import { createBunSqlExecutor, sanitizeJobError } from '../postgres-job-queue.js
 import type { JobHandler } from '../worker-runner.js';
 import {
   DomainExecutionError,
+  DraftStateConflictError,
   type ApprovalExecutorRepository,
   type ApprovalExecutorTx,
   type ExecutableDraftRow,
@@ -55,7 +56,9 @@ const stockItemSchema = z.object({
   reason: z.string().trim().max(300).optional(),
 });
 
-function buildTxWrapper(txExecutor: ReturnType<typeof createBunSqlExecutor>): ApprovalExecutorTx {
+export function buildExecutorTx(
+  txExecutor: { query(text: string, values?: readonly unknown[]): Promise<readonly unknown[]> },
+): ApprovalExecutorTx {
   return {
     async upsertTransaction(input) {
       const rows = await txExecutor.query(
@@ -87,7 +90,7 @@ function buildTxWrapper(txExecutor: ReturnType<typeof createBunSqlExecutor>): Ap
 
     async getProductForUser(productId, userId) {
       const rows = await txExecutor.query(
-        'select id, name, stock_qty from public.products where id = $1 and user_id = $2 limit 1',
+        'select id, name, stock_qty from public.products where id = $1 and user_id = $2 limit 1 for update',
         [productId, userId],
       );
       if (rows[0] === undefined) {
@@ -106,6 +109,7 @@ function buildTxWrapper(txExecutor: ReturnType<typeof createBunSqlExecutor>): Ap
          set stock_qty = stock_qty + $3
          where id = $1
            and user_id = $2
+           and ($3 >= 0 or stock_qty + $3 >= 0)
          returning id, name, stock_qty`,
         [productId, userId, deltaQty],
       );
@@ -207,9 +211,23 @@ export function createPostgresApprovalExecutorRepository(): ApprovalExecutorRepo
       return parsed.data;
     },
 
+    async releaseDraftClaim(draftId, userId) {
+      const executor = createBunSqlExecutor(getJobSqlClient());
+      const rows = await executor.query(
+        `update public.action_drafts
+         set status = 'approved'
+         where id = $1
+           and user_id = $2
+           and status = 'executing'
+         returning id`,
+        [draftId, userId],
+      );
+      return rows.length > 0;
+    },
+
     async runInTransaction<T>(fn: (tx: ApprovalExecutorTx) => Promise<T>): Promise<T> {
       const sql = getJobSqlClient();
-      return sql.begin(async (tx) => fn(buildTxWrapper(createBunSqlExecutor(tx))));
+      return sql.begin(async (tx) => fn(buildExecutorTx(createBunSqlExecutor(tx))));
     },
 
     async markDraftFailed(draftId, userId, sanitizedError, auditEntry, notification) {
@@ -226,6 +244,10 @@ export function createPostgresApprovalExecutorRepository(): ApprovalExecutorRepo
            returning id`,
           [draftId, userId, sanitizedError],
         );
+
+        if (rows.length === 0) {
+          return false;
+        }
 
         await txExecutor.query(
           `insert into public.audit_logs (user_id, entity_type, entity_id, event, metadata)
@@ -268,6 +290,7 @@ async function applyStockDeltas(
     throw new DomainExecutionError('Penyesuaian stok memerlukan minimal satu item produk yang valid.');
   }
 
+  const parsedItems: Array<z.infer<typeof stockItemSchema>> = [];
   for (const rawItem of rawItems) {
     if (mode !== 'adjustment' && rawItem.product_id === undefined) {
       continue;
@@ -277,8 +300,12 @@ async function applyStockDeltas(
     if (!parsed.success) {
       throw new DomainExecutionError('Data item produk pada draf tidak valid.');
     }
+    parsedItems.push(parsed.data);
+  }
 
-    const item = parsed.data;
+  parsedItems.sort((a, b) => a.product_id.localeCompare(b.product_id));
+
+  for (const item of parsedItems) {
     const product = await tx.getProductForUser(item.product_id, draft.user_id);
     if (product === null) {
       throw new DomainExecutionError('Produk yang dirujuk tidak ditemukan atau bukan milik akun Anda.');
@@ -303,7 +330,7 @@ async function applyStockDeltas(
 
     const updated = await tx.adjustProductStock(item.product_id, draft.user_id, deltaQty);
     if (updated === null) {
-      throw new DomainExecutionError('Produk yang dirujuk tidak dapat diperbarui.');
+      throw new DomainExecutionError(`Stok produk "${product.name}" tidak mencukupi untuk transaksi ini.`);
     }
 
     await tx.insertStockMovement({
@@ -340,7 +367,10 @@ async function executeRecordMutation(
   });
 
   await applyStockDeltas(tx, draft, transaction.id, mode);
-  await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  const updated = await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  if (!updated) {
+    throw new DraftStateConflictError();
+  }
 
   await tx.insertAuditLog({
     user_id: draft.user_id,
@@ -439,42 +469,52 @@ export async function executeApprovalDraft(
       actionType: claimed.action_type,
     };
   } catch (error: unknown) {
-    const isDomain = error instanceof DomainExecutionError;
-    const reason = isDomain
-      ? error.message
-      : 'Eksekusi draf gagal karena gangguan sistem. Silakan periksa data terkait.';
-    const sanitizedDetail = sanitizeJobError(error);
+    if (error instanceof DraftStateConflictError) {
+      return {
+        status: 'skipped',
+        draftId: claimed.id,
+        reason: 'draft_state_changed',
+      };
+    }
 
-    await repo.markDraftFailed(
-      claimed.id,
-      claimed.user_id,
-      reason,
-      {
-        user_id: claimed.user_id,
-        entity_type: 'action_draft',
-        entity_id: claimed.id,
-        event: 'approval_failed',
-        metadata: {
-          action_type: claimed.action_type,
-          reason,
-          detail: isDomain ? reason : sanitizedDetail,
+    if (error instanceof DomainExecutionError) {
+      const reason = error.message;
+      await repo.markDraftFailed(
+        claimed.id,
+        claimed.user_id,
+        reason,
+        {
+          user_id: claimed.user_id,
+          entity_type: 'action_draft',
+          entity_id: claimed.id,
+          event: 'approval_failed',
+          metadata: {
+            action_type: claimed.action_type,
+            reason,
+            detail: reason,
+          },
         },
-      },
-      {
-        user_id: claimed.user_id,
-        action_draft_id: claimed.id,
-        channel: 'in_app',
-        title: 'Eksekusi draf gagal',
-        body: `Draf "${claimed.title}" gagal dijalankan: ${reason}`,
-      },
-    );
+        {
+          user_id: claimed.user_id,
+          action_draft_id: claimed.id,
+          channel: 'in_app',
+          title: 'Eksekusi draf gagal',
+          body: `Draf "${claimed.title}" gagal dijalankan: ${reason}`,
+        },
+      );
 
-    if (isDomain) {
       return {
         status: 'failed',
         draftId: claimed.id,
         reason,
       };
+    }
+
+    const sanitizedDetail = sanitizeJobError(error);
+    try {
+      await repo.releaseDraftClaim(claimed.id, claimed.user_id);
+    } catch {
+      void 0;
     }
 
     throw new Error(sanitizedDetail);

@@ -96,14 +96,40 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
   async function executeClaimedJob(job: JobRecord): Promise<void> {
     const abortController = new AbortController();
     let heartbeatBusy = false;
+    let leaseLost = false;
+
+    const handleLeaseLoss = (error?: unknown): void => {
+      if (leaseLost) {
+        return;
+      }
+      leaseLost = true;
+      clearInterval(heartbeatTimer);
+      abortController.abort(new Error('Job lease lost.'));
+      log({
+        level: 'error',
+        event: 'lease_renew_failed',
+        workerId,
+        jobId: job.id,
+        jobType: job.job_type,
+        error:
+          error !== undefined
+            ? sanitizeJobError(error)
+            : 'Worker lease is no longer owned by this process.',
+      });
+    };
 
     const heartbeatTimer = setInterval(() => {
-      if (heartbeatBusy) {
+      if (heartbeatBusy || leaseLost) {
         return;
       }
       heartbeatBusy = true;
       void queue
         .renewLease(job.id, workerId, safeLeaseSeconds)
+        .then((renewed) => {
+          if (!renewed) {
+            handleLeaseLoss();
+          }
+        })
         .catch((error: unknown) => {
           log({
             level: 'error',
@@ -136,7 +162,16 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
         job,
       });
 
-      await queue.completeJob(job.id, workerId);
+      if (leaseLost) {
+        return;
+      }
+
+      const completed = await queue.completeJob(job.id, workerId);
+      if (!completed) {
+        handleLeaseLoss();
+        return;
+      }
+
       log({
         level: 'info',
         event: 'job_completed',
@@ -146,6 +181,10 @@ export function createWorkerRunner(options: WorkerRunnerOptions): WorkerRunner {
         attempt: job.attempts,
       });
     } catch (error: unknown) {
+      if (leaseLost) {
+        return;
+      }
+
       const sanitizedError = sanitizeJobError(error);
       let failedStatus: 'retrying' | 'dead' | undefined;
       try {
