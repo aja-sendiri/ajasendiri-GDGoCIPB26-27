@@ -45,14 +45,37 @@ const FORBIDDEN_PAYLOAD_KEYS = new Set([
   'agent_run_id',
   'session_id',
   'message_id',
+  '__proto__',
+  'constructor',
+  'prototype',
 ]);
 
-function sanitizeDraftPayload(payload: Record<string, unknown>): Record<string, unknown> {
+function sanitizeDraftValue(value: unknown, depth = 0): unknown {
+  if (depth > 8) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeDraftValue(item, depth + 1));
+  }
+  if (typeof value === 'object' && value !== null) {
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      return sanitizeDraftPayload(value as Record<string, unknown>, depth + 1);
+    }
+  }
+  return value;
+}
+
+export function sanitizeDraftPayload(
+  payload: Record<string, unknown>,
+  depth = 0,
+): Record<string, unknown> {
   const sanitized: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(payload)) {
-    if (!FORBIDDEN_PAYLOAD_KEYS.has(key)) {
-      sanitized[key] = value;
+    if (FORBIDDEN_PAYLOAD_KEYS.has(key)) {
+      continue;
     }
+    sanitized[key] = sanitizeDraftValue(value, depth);
   }
   return sanitized;
 }

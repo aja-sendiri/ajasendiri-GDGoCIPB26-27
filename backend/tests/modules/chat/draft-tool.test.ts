@@ -4,6 +4,7 @@ import type { ActionDraftRowDto, ApprovalsRepository } from '../../../src/module
 import {
   createActionDraftInputSchema,
   createActionDraftTool,
+  sanitizeDraftPayload,
 } from '../../../src/modules/chat/tools/draft-tool.js';
 
 const OWNER_ID = '11111111-1111-4111-8111-111111111111';
@@ -272,5 +273,22 @@ describe('create_action_draft tool', () => {
     expect(raced.idempotent_replay).toBe(true);
     expect(raced.status).toBe('pending_review');
     expect(deps.drafts.length).toBe(1);
+  });
+
+  test('sanitizeDraftPayload strips prototype keys recursively across nested objects and arrays', () => {
+    const hostile = JSON.parse(
+      '{"ok":1,"__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"bad":2},"nested":{"keep":"yes","__proto__":{"x":1},"items":[{"constructor":"evil","val":42}]}}',
+    ) as Record<string, unknown>;
+
+    const cleaned = sanitizeDraftPayload(hostile);
+    expect(Object.prototype.hasOwnProperty.call(cleaned, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(cleaned, 'constructor')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(cleaned, 'prototype')).toBe(false);
+    const nested = cleaned.nested as Record<string, unknown>;
+    expect(nested.keep).toBe('yes');
+    expect(Object.prototype.hasOwnProperty.call(nested, '__proto__')).toBe(false);
+    const items = nested.items as Array<Record<string, unknown>>;
+    expect(Object.prototype.hasOwnProperty.call(items[0] ?? {}, 'constructor')).toBe(false);
+    expect(items[0]?.val).toBe(42);
   });
 });

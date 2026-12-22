@@ -83,7 +83,7 @@ const contactRowSchema = z.object({
 });
 
 function escapeUntrustedTag(text: string): string {
-  return text.replace(/<\/untrusted_data/gi, '<\\/untrusted_data');
+  return text.replace(/<\s*(\/?)\s*untrusted_data/gi, '<\\$1untrusted_data');
 }
 
 export function escapeLikePattern(value: string): string {
