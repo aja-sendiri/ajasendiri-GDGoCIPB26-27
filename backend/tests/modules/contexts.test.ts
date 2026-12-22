@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
+import { app } from '../../src/app.js';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import type {
@@ -8,15 +9,17 @@ import type {
   ContextsRepository,
   CreateContextRecordInput,
   ListContextsQueryDto,
-} from './contexts.dto.js';
-import { parseContextLocally } from './contexts.parser.js';
-import { toContextCreateResource } from './contexts.resource.js';
+} from '../../src/modules/contexts/contexts.dto.js';
+import { assertFileSignature, parseContextLocally } from '../../src/modules/contexts/contexts.parser.js';
+import { toContextCreateResource } from '../../src/modules/contexts/contexts.resource.js';
 import {
   computeSha256Hex,
   deleteContextFile,
   registerContextFile,
   uploadContextFile,
-} from './contexts.service.js';
+} from '../../src/modules/contexts/contexts.service.js';
+
+const USER_ID = '00000000-0000-4000-8000-000000000001';
 
 function createMockRepository(initialRows: ContextFileRowDto[] = []): {
   repo: ContextsRepository;
@@ -31,9 +34,9 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
   const auditEvents: ContextAuditLogInputDto[] = [];
 
   const repo: ContextsRepository = {
-    async list(query: ListContextsQueryDto, userId: string | null) {
+    async list(query: ListContextsQueryDto, userId: string) {
       return rows.filter((row) => {
-        if (userId !== null && row.user_id !== userId) return false;
+        if (row.user_id !== userId) return false;
         if (query.workspace_id !== undefined && row.workspace_id !== query.workspace_id) {
           return false;
         }
@@ -46,9 +49,9 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
         return true;
       });
     },
-    async findById(id: string, userId: string | null) {
+    async findById(id: string, userId: string) {
       return (
-        rows.find((row) => row.id === id && (userId === null || row.user_id === userId)) ??
+        rows.find((row) => row.id === id && row.user_id === userId) ??
         null
       );
     },
@@ -61,9 +64,6 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
             (workspaceId === null || row.workspace_id === workspaceId),
         ) ?? null
       );
-    },
-    async findDefaultUserId() {
-      return '00000000-0000-4000-8000-000000000001';
     },
     async create(input: CreateContextRecordInput) {
       const now = new Date().toISOString();
@@ -87,9 +87,9 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
       rows.push(row);
       return row;
     },
-    async deleteById(id: string, userId: string | null) {
+    async deleteById(id: string, userId: string) {
       const idx = rows.findIndex(
-        (row) => row.id === id && (userId === null || row.user_id === userId),
+        (row) => row.id === id && row.user_id === userId,
       );
       if (idx === -1) return false;
       rows.splice(idx, 1);
@@ -196,7 +196,7 @@ describe('contexts.service', () => {
         source_type: 'xlsx',
         bytes,
       },
-      null,
+      USER_ID,
       repo,
     );
     assert.equal(first.duplicateMatch, null);
@@ -211,7 +211,7 @@ describe('contexts.service', () => {
         source_type: 'xlsx',
         bytes,
       },
-      null,
+      USER_ID,
       repo,
     );
     const resource = toContextCreateResource(second.row, second.duplicateMatch);
@@ -229,21 +229,106 @@ describe('contexts.service', () => {
         workspace_id: null,
         file_name: 'chat-wa.txt',
         source_type: 'chat_text',
-        storage_path: 'user-1/default/chat-wa.txt',
+        storage_path: `${USER_ID}/default/chat-wa.txt`,
         mime_type: 'text/plain',
         file_size: 24,
         content_hash: 'a'.repeat(64),
         raw_text: 'Pesan kopi arabika 10 kg',
       },
-      null,
+      USER_ID,
       repo,
     );
 
     assert.equal(created.row.ai_status, 'completed');
     assert.equal(rows.length, 1);
 
-    await deleteContextFile(created.row.id, null, repo);
+    await deleteContextFile(created.row.id, USER_ID, repo);
     assert.equal(rows.length, 0);
-    assert.deepEqual(removedPaths, ['user-1/default/chat-wa.txt']);
+    assert.deepEqual(removedPaths, [`${USER_ID}/default/chat-wa.txt`]);
+  });
+});
+
+describe('contexts guards', () => {
+  it('rejects requests without a login token', async () => {
+    const res = await app.request('/api/contexts');
+    assert.equal(res.status, 401);
+  });
+
+  it('rejects files whose bytes do not match their extension', () => {
+    const fake = new TextEncoder().encode('MZ-not-a-pdf');
+    assert.throws(() => assertFileSignature('pdf', 'nota.pdf', fake));
+    assert.throws(() => assertFileSignature('zip', 'arsip.zip', fake));
+    assert.throws(() => assertFileSignature('xlsx', 'stok.csv', new Uint8Array([65, 0, 66])));
+    assert.doesNotThrow(() =>
+      assertFileSignature('pdf', 'nota.pdf', new TextEncoder().encode('%PDF-1.7')),
+    );
+  });
+
+  it('keeps quoted CSV cells intact', async () => {
+    const csv = '\uFEFFname,note\n"Kopi, Arabika","kata ""enak"""';
+    const result = await parseContextLocally({
+      sourceType: 'xlsx',
+      fileName: 'stok.csv',
+      mimeType: 'text/csv',
+      bytes: new TextEncoder().encode(csv),
+    });
+    assert.deepEqual(result.extractedJson?.['headers'], ['name', 'note']);
+    assert.deepEqual(result.extractedJson?.['sample_rows'], [['Kopi, Arabika', 'kata "enak"']]);
+  });
+
+  it('fails ZIP archives with too many entries (zip-bomb guard)', async () => {
+    const zip = new JSZip();
+    for (let i = 0; i <= 1000; i += 1) zip.file(`f${i}.txt`, '');
+    const result = await parseContextLocally({
+      sourceType: 'zip',
+      fileName: 'bom.zip',
+      mimeType: 'application/zip',
+      bytes: await zip.generateAsync({ type: 'uint8array' }),
+    });
+    assert.equal(result.aiStatus, 'failed');
+  });
+
+  it('refuses to register a storage_path outside the user folder', async () => {
+    const { repo } = createMockRepository();
+    await assert.rejects(
+      registerContextFile(
+        {
+          workspace_id: null,
+          file_name: 'nota.pdf',
+          source_type: 'pdf',
+          storage_path: 'someone-else/default/nota.pdf',
+          mime_type: 'application/pdf',
+          file_size: 10,
+          content_hash: 'b'.repeat(64),
+          raw_text: null,
+        },
+        USER_ID,
+        repo,
+      ),
+    );
+  });
+
+  it('removes the stored file when the DB insert fails', async () => {
+    const { repo, uploadedPaths, removedPaths } = createMockRepository();
+    repo.create = async () => {
+      throw new Error('db down');
+    };
+    const bytes = new TextEncoder().encode('sku,qty\nKOP-01,5');
+    await assert.rejects(
+      uploadContextFile(
+        {
+          workspace_id: null,
+          file_name: 'stok.csv',
+          mime_type: 'text/csv',
+          file_size: bytes.byteLength,
+          source_type: 'xlsx',
+          bytes,
+        },
+        USER_ID,
+        repo,
+      ),
+    );
+    assert.equal(uploadedPaths.length, 1);
+    assert.deepEqual(removedPaths, uploadedPaths);
   });
 });

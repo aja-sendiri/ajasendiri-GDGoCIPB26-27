@@ -83,16 +83,15 @@ export interface ContextAuditLogInputDto {
 }
 
 export interface ContextsRepository {
-  list(query: ListContextsQueryDto, userId: string | null): Promise<ContextFileRowDto[]>;
-  findById(id: string, userId: string | null): Promise<ContextFileRowDto | null>;
+  list(query: ListContextsQueryDto, userId: string): Promise<ContextFileRowDto[]>;
+  findById(id: string, userId: string): Promise<ContextFileRowDto | null>;
   findDuplicateByHash(
     contentHash: string,
     userId: string,
     workspaceId: string | null,
   ): Promise<ContextFileRowDto | null>;
-  findDefaultUserId(): Promise<string | null>;
   create(input: CreateContextRecordInput): Promise<ContextFileRowDto>;
-  deleteById(id: string, userId: string | null): Promise<boolean>;
+  deleteById(id: string, userId: string): Promise<boolean>;
   uploadToStorage(path: string, bytes: Uint8Array, mimeType: string): Promise<void>;
   removeFromStorage(path: string): Promise<void>;
   recordAuditLog(entry: ContextAuditLogInputDto): Promise<void>;

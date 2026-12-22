@@ -101,7 +101,6 @@ export function inferSourceType(fileName: string, mimeType: string): ContextSour
 
   if (
     lowerName.endsWith('.xlsx') ||
-    lowerName.endsWith('.xls') ||
     lowerName.endsWith('.csv') ||
     lowerMime.includes('spreadsheet') ||
     lowerMime.includes('excel') ||

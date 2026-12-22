@@ -10,7 +10,7 @@ import type {
   RegisterContextDto,
   UploadContextDto,
 } from './contexts.dto.js';
-import { parseContextLocally } from './contexts.parser.js';
+import { assertFileSignature, parseContextLocally } from './contexts.parser.js';
 import { contextAiStatusSchema, contextSourceTypeSchema } from './contexts.request.js';
 
 const CONTEXT_FILES_BUCKET = 'context-files';
@@ -37,10 +37,6 @@ const contextFileRowSchema = z.object({
 });
 
 const contextFileRowsSchema = z.array(contextFileRowSchema);
-
-const profileIdRowSchema = z.object({
-  id: z.string(),
-});
 
 function parseRow(raw: unknown): ContextFileRowDto {
   const parsed = contextFileRowSchema.safeParse(raw);
@@ -78,16 +74,13 @@ export function buildContextStoragePath(
 }
 
 export const supabaseContextsRepository: ContextsRepository = {
-  async list(query: ListContextsQueryDto, userId: string | null): Promise<ContextFileRowDto[]> {
+  async list(query: ListContextsQueryDto, userId: string): Promise<ContextFileRowDto[]> {
     const supabase = getSupabaseAdmin();
     let builder = supabase
       .from('context_files')
       .select(CONTEXT_FILE_COLUMNS)
+      .eq('user_id', userId)
       .order('created_at', { ascending: false });
-
-    if (userId !== null) {
-      builder = builder.eq('user_id', userId);
-    }
 
     if (query.workspace_id !== undefined) {
       builder = builder.eq('workspace_id', query.workspace_id);
@@ -109,16 +102,13 @@ export const supabaseContextsRepository: ContextsRepository = {
     return parseRows(data ?? []);
   },
 
-  async findById(id: string, userId: string | null): Promise<ContextFileRowDto | null> {
+  async findById(id: string, userId: string): Promise<ContextFileRowDto | null> {
     const supabase = getSupabaseAdmin();
-    let builder = supabase
+    const builder = supabase
       .from('context_files')
       .select(CONTEXT_FILE_COLUMNS)
-      .eq('id', id);
-
-    if (userId !== null) {
-      builder = builder.eq('user_id', userId);
-    }
+      .eq('id', id)
+      .eq('user_id', userId);
 
     const { data, error } = await builder.maybeSingle();
     if (error !== null) {
@@ -162,31 +152,6 @@ export const supabaseContextsRepository: ContextsRepository = {
     return parseRow(data);
   },
 
-  async findDefaultUserId(): Promise<string | null> {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id')
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-
-    if (error !== null) {
-      throw new AppException(500, error.message);
-    }
-
-    if (data === null) {
-      return null;
-    }
-
-    const parsed = profileIdRowSchema.safeParse(data);
-    if (!parsed.success) {
-      throw new AppException(500, 'Database row for profiles failed validation');
-    }
-
-    return parsed.data.id;
-  },
-
   async create(input: CreateContextRecordInput): Promise<ContextFileRowDto> {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
@@ -202,13 +167,13 @@ export const supabaseContextsRepository: ContextsRepository = {
     return parseRow(data);
   },
 
-  async deleteById(id: string, userId: string | null): Promise<boolean> {
+  async deleteById(id: string, userId: string): Promise<boolean> {
     const supabase = getSupabaseAdmin();
-    let builder = supabase.from('context_files').delete().eq('id', id);
-
-    if (userId !== null) {
-      builder = builder.eq('user_id', userId);
-    }
+    const builder = supabase
+      .from('context_files')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId);
 
     const { data, error } = await builder.select('id');
     if (error !== null) {
@@ -256,7 +221,7 @@ export interface CreateContextOutcome {
 
 export async function listContexts(
   query: ListContextsQueryDto,
-  userId: string | null,
+  userId: string,
   repo: ContextsRepository = supabaseContextsRepository,
 ): Promise<ContextFileRowDto[]> {
   return repo.list(query, userId);
@@ -264,7 +229,7 @@ export async function listContexts(
 
 export async function findContextById(
   id: string,
-  userId: string | null,
+  userId: string,
   repo: ContextsRepository = supabaseContextsRepository,
 ): Promise<ContextFileRowDto> {
   const row = await repo.findById(id, userId);
@@ -276,12 +241,13 @@ export async function findContextById(
 
 export async function registerContextFile(
   input: RegisterContextDto,
-  userId: string | null,
+  userId: string,
   repo: ContextsRepository = supabaseContextsRepository,
 ): Promise<CreateContextOutcome> {
-  const ownerId = userId ?? (await repo.findDefaultUserId());
-  if (ownerId === null) {
-    throw new AppException(400, 'No user profile found to own this context file');
+  const ownerId = userId;
+  // Service-role melewati RLS: tanpa cek ini user bisa mendaftarkan (lalu menghapus) berkas milik user lain.
+  if (input.storage_path !== null && !input.storage_path.startsWith(`${ownerId}/`)) {
+    throw new AppException(403, 'storage_path harus berada di folder milik Anda sendiri');
   }
 
   const duplicateMatch = await repo.findDuplicateByHash(
@@ -330,13 +296,11 @@ export async function registerContextFile(
 
 export async function uploadContextFile(
   input: UploadContextDto,
-  userId: string | null,
+  userId: string,
   repo: ContextsRepository = supabaseContextsRepository,
 ): Promise<CreateContextOutcome> {
-  const ownerId = userId ?? (await repo.findDefaultUserId());
-  if (ownerId === null) {
-    throw new AppException(400, 'No user profile found to own this context file');
-  }
+  const ownerId = userId;
+  assertFileSignature(input.source_type, input.file_name, input.bytes);
 
   const contentHash = await computeSha256Hex(input.bytes);
   const duplicateMatch = await repo.findDuplicateByHash(
@@ -360,7 +324,7 @@ export async function uploadContextFile(
     bytes: input.bytes,
   });
 
-  const row = await repo.create({
+  const record = {
     user_id: ownerId,
     workspace_id: input.workspace_id,
     file_name: input.file_name,
@@ -373,7 +337,15 @@ export async function uploadContextFile(
     ai_extracted_json: parsed.extractedJson,
     ai_confidence: parsed.confidence,
     error_message: parsed.errorMessage,
-  });
+  };
+
+  let row: ContextFileRowDto;
+  try {
+    row = await repo.create(record);
+  } catch (error: unknown) {
+    await repo.removeFromStorage(storagePath); // jangan tinggalkan berkas yatim di Storage
+    throw error;
+  }
 
   await repo.recordAuditLog({
     user_id: ownerId,
@@ -394,7 +366,7 @@ export async function uploadContextFile(
 
 export async function deleteContextFile(
   id: string,
-  userId: string | null,
+  userId: string,
   repo: ContextsRepository = supabaseContextsRepository,
 ): Promise<void> {
   const existing = await repo.findById(id, userId);

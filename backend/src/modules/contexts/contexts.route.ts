@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { requireAuth, type AuthVariables } from '../../middleware/auth.js';
 import {
   handleDeleteContext,
   handleListContexts,
@@ -7,7 +8,10 @@ import {
   handleUploadContext,
 } from './contexts.controller.js';
 
-export const contextsRoute = new Hono();
+export const contextsRoute = new Hono<{ Variables: AuthVariables }>();
+
+// Semua endpoint Gudang Konteks wajib login (tanpa fallback ke user default).
+contextsRoute.use('*', requireAuth);
 
 contextsRoute.get('/', handleListContexts);
 contextsRoute.get('/:id', handleShowContext);
