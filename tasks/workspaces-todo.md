@@ -8,7 +8,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 
 ## Phase 0: Prerequisite Gate (PR #25)
 
-### [ ] T-W0: Rebase and merge PR #25 (`feat/files`) into `main`
+### [x] T-W0: Rebase and merge PR #25 (`feat/files`) into `main`
 - **Description:** Coordinate completion of PR #25 (`origin/feat/files` @ `765346d`, author `Ozakae`) before writing the `workspaces` migration so `public.context_files` exists cleanly on `main` without competing edits to `backend/src/routes/index.ts`, `backend/src/middleware/auth.ts`, or `action_drafts`.
 - **Acceptance criteria:**
   1. PR #25 is rebased onto latest `main` with `backend/src/routes/index.ts` keeping `approvals`, `auth`, `chat`, `health`, and `contexts`, and `backend/src/middleware/auth.ts` preserving `requireAuth` / `requireAuthStrict`.
@@ -23,7 +23,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 
 ## Phase 1: Schema, Default Workspace & CRUD API
 
-### [ ] T-W1: Add `public.workspaces` migration, domain backfill, `handle_new_user()`, and `seed.ts`
+### [x] T-W1: Add `public.workspaces` migration, domain backfill, `handle_new_user()`, and `seed.ts`
 - **Description:** Create a timestamped SQL migration adding `public.workspaces` (`owner_id -> auth.users(id)`, `name`, `slug`, `is_default`, timestamps, partial unique index for 1 default per owner, RLS own `owner_id = auth.uid()`, `grant ... to service_role`), adding `workspace_id` across domain tables (`contacts`, `products`, `action_drafts`, `transactions`, `stock_movements`, `notifications`, `audit_logs`, `conversations`, `chat_messages`, `agent_runs`, `agent_run_events`, `tool_calls`) via nullable -> backfill 1 default workspace per existing user -> `NOT NULL`, replacing `uq_products_user_sku` with `uq_products_workspace_sku`, updating `handle_new_user()` (pinned `search_path = ''`, revoked execute), and updating `seed.ts` to ensure the demo user has a default workspace.
 - **Acceptance criteria:**
   1. Migration includes idempotent `-- @up` and complete reversible `-- @down` with matching `revoke` statements.
@@ -37,7 +37,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `backend/tests/cli/migration-cli.test.ts`
 - **Estimated scope:** `M`
 
-### [ ] T-W2a: Implement `workspaces` DTO, request validation, resource, service, and `assertWorkspaceAccess` seam
+### [x] T-W2a: Implement `workspaces` DTO, request validation, resource, service, and `assertWorkspaceAccess` seam
 - **Description:** Build the core data and business logic layer for multi-workspace CRUD (`list`, `create`, `rename`, `setDefault`, `delete` blocked if last workspace or active default without reassignment), auto-provisioning a default workspace if an authenticated account unexpectedly has none, and exposing the single `assertWorkspaceAccess(userId, workspaceId)` seam helper ready for future `workspace_members` support.
 - **Acceptance criteria:**
   1. Repository interface is injected into service functions for `bun test` without a live database.
@@ -53,7 +53,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `backend/tests/modules/workspaces.test.ts`
 - **Estimated scope:** `M`
 
-### [ ] T-W2b: Wire `/api/workspaces` HTTP routes and `requireWorkspace` middleware
+### [x] T-W2b: Wire `/api/workspaces` HTTP routes and `requireWorkspace` middleware
 - **Description:** Expose `GET /api/workspaces`, `POST /api/workspaces`, `PATCH /api/workspaces/:id`, `PATCH /api/workspaces/:id/default`, and `DELETE /api/workspaces/:id` behind `requireAuth` / `requireAuthStrict`, and implement `requireWorkspace` middleware that reads `X-Workspace-Id`, validates UUID format (`400`), calls `assertWorkspaceAccess(user.id, workspaceId)`, and sets `c.set('workspaceId', ...)` and `c.set('workspace', ...)`.
 - **Acceptance criteria:**
   1. Missing or malformed `X-Workspace-Id` header returns `400` JSON envelope on `requireWorkspace`-protected routes.
@@ -68,10 +68,10 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
   - `backend/src/routes/index.ts`
 - **Estimated scope:** `S`
 
-### [ ] Checkpoint 1: Schema, Default Workspace & CRUD API
-- [ ] `cd backend && bun run migrate:status && bun run test && bun run typecheck && bun run build` passes.
-- [ ] `workspaces` CRUD endpoints enforce auth, ownership, single-default invariant, and last-workspace delete guard.
-- [ ] `check:file-size` reports zero errors and no new warnings.
+### [x] Checkpoint 1: Schema, Default Workspace & CRUD API
+- [x] `cd backend && bun run routes:sync && bun run check:file-size && bun run test && bun run typecheck && bun run build` passes (remote DB migration intentionally not run on this branch).
+- [x] `workspaces` CRUD endpoints enforce auth, ownership, single-default invariant, and last-workspace delete guard.
+- [x] `check:file-size` reports zero errors and no new warnings.
 
 ---
 
