@@ -149,9 +149,16 @@ describe('approvals module', () => {
     const found = await findApprovalById(DRAFT_ID, OWNER_ID, repo);
     expect(found.title).toBe('PO Arabika');
 
-    await expect(
-      findApprovalById('99999999-9999-4999-8999-999999999999', OWNER_ID, repo),
-    ).rejects.toThrow(/not found/i);
+    let missingFindError: unknown;
+    try {
+      await findApprovalById('99999999-9999-4999-8999-999999999999', OWNER_ID, repo);
+    } catch (error: unknown) {
+      missingFindError = error;
+    }
+    expect(missingFindError).toBeInstanceOf(AppException);
+    if (missingFindError instanceof AppException) {
+      expect(missingFindError.statusCode).toBe(404);
+    }
 
     const approved = await decideApproval(DRAFT_ID, { decision: 'approve' }, OWNER_ID, repo);
     expect(approved.status).toBe('approved');
@@ -160,9 +167,17 @@ describe('approvals module', () => {
     expect(auditLogs[0]?.event).toBe('approval_approved');
     expect(auditLogs[0]?.user_id).toBe(OWNER_ID);
 
-    await expect(
-      decideApproval(DRAFT_ID, { decision: 'reject' }, OWNER_ID, repo),
-    ).rejects.toThrow(/cannot be decided/i);
+    let invalidTransitionError: unknown;
+    try {
+      await decideApproval(DRAFT_ID, { decision: 'reject' }, OWNER_ID, repo);
+    } catch (error: unknown) {
+      invalidTransitionError = error;
+    }
+    expect(invalidTransitionError).toBeInstanceOf(AppException);
+    if (invalidTransitionError instanceof AppException) {
+      expect(invalidTransitionError.statusCode).toBe(409);
+      expect(invalidTransitionError.message).toMatch(/cannot be decided/i);
+    }
 
     const created = await createApproval(
       {
@@ -182,7 +197,16 @@ describe('approvals module', () => {
     expect(created.user_id).toBe(OWNER_ID);
 
     await deleteApproval(created.id, OWNER_ID, repo);
-    await expect(deleteApproval(created.id, OWNER_ID, repo)).rejects.toThrow(/not found/i);
+    let missingDeleteError: unknown;
+    try {
+      await deleteApproval(created.id, OWNER_ID, repo);
+    } catch (error: unknown) {
+      missingDeleteError = error;
+    }
+    expect(missingDeleteError).toBeInstanceOf(AppException);
+    if (missingDeleteError instanceof AppException) {
+      expect(missingDeleteError.statusCode).toBe(404);
+    }
   });
 
   test('service enforces reject transition and cross-tenant ownership isolation', async () => {
