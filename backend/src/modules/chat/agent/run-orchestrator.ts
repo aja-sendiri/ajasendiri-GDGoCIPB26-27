@@ -49,6 +49,7 @@ export interface AgentOrchestrationInput {
   readonly conversationId: string;
   readonly userId: string;
   readonly triggerMessageId: string;
+  readonly attempt?: number | undefined;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -217,11 +218,13 @@ export async function runAgentOrchestration(
   );
   const maxHistory = Math.max(1, Math.trunc(deps.maxHistoryMessages ?? DEFAULT_MAX_HISTORY_MESSAGES));
 
+  const allowReclaimRunning = (input.attempt ?? 1) > 1;
   const claimed = await deps.agentRepo.claimRun(
     input.runId,
     input.userId,
     providerName,
     modelName,
+    allowReclaimRunning,
   );
   if (claimed === null) {
     const latest = await deps.agentRepo.findRunById(input.runId, input.userId);
@@ -377,6 +380,11 @@ export async function runAgentOrchestration(
     }
 
     if (input.signal?.aborted === true && !cancelledByDb && !timedOut) {
+      try {
+        await deps.agentRepo.resetRunToQueued(input.runId, input.userId);
+      } catch {
+        void 0;
+      }
       return { status: 'skipped', reason: 'aborted_externally' };
     }
 
@@ -449,6 +457,11 @@ export async function runAgentOrchestration(
     }
 
     if (input.signal?.aborted === true && !cancelledByDb && !timedOut) {
+      try {
+        await deps.agentRepo.resetRunToQueued(input.runId, input.userId);
+      } catch {
+        void 0;
+      }
       return { status: 'skipped', reason: 'aborted_externally' };
     }
 
@@ -504,6 +517,7 @@ export function createAgentRunJobHandler(
         conversationId: parsed.data.conversation_id,
         userId: parsed.data.user_id,
         triggerMessageId: parsed.data.trigger_message_id,
+        attempt: job.attempts,
         signal,
       },
       resolvedDeps,

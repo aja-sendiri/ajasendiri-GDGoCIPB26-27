@@ -95,12 +95,22 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
     async findRunById(runId, userId) {
       return run.id === runId && run.user_id === userId ? run : null;
     },
-    async claimRun(runId, userId, provider, model) {
-      if (run.id !== runId || run.user_id !== userId || run.status !== 'queued') {
+    async claimRun(runId, userId, provider, model, allowReclaimRunning = false) {
+      if (run.id !== runId || run.user_id !== userId) {
+        return null;
+      }
+      if (run.status !== 'queued' && !(allowReclaimRunning && run.status === 'running')) {
         return null;
       }
       run = { ...run, status: 'running', provider, model, started_at: new Date().toISOString() };
       return run;
+    },
+    async resetRunToQueued(runId, userId) {
+      if (run.id !== runId || run.user_id !== userId || run.status !== 'running') {
+        return false;
+      }
+      run = { ...run, status: 'queued' };
+      return true;
     },
     async isRunCancelled(runId, userId) {
       return run.id === runId && run.user_id === userId && (cancelFlag || run.status === 'cancelled');
@@ -511,6 +521,44 @@ describe('agent run orchestrator', () => {
     );
     expect(abortOut.status).toBe('skipped');
     expect(failCalled).toBe(false);
+    expect(extAbortEnv.getRun().status).toBe('queued');
     expect(extAbortEnv.events.some((ev) => ev.event_type === 'run_failed')).toBe(false);
+
+    const reclaimEnv = createFakeEnvironment();
+    await reclaimEnv.agentRepo.claimRun(RUN_ID, OWNER_ID, 'p', 'm');
+    expect(reclaimEnv.getRun().status).toBe('running');
+
+    const attempt1Out = await runAgentOrchestration(
+      {
+        runId: RUN_ID,
+        conversationId: CONV_ID,
+        userId: OWNER_ID,
+        triggerMessageId: MSG_ID,
+        attempt: 1,
+      },
+      { agentRepo: reclaimEnv.agentRepo, readRepos: reclaimEnv.readRepos, getModel: () => model },
+    );
+    expect(attempt1Out.status).toBe('skipped');
+    expect(reclaimEnv.getRun().status).toBe('running');
+
+    const reclaimModel = new MockLanguageModelV4({
+      doGenerate: [makeTextStep('Selesai setelah retry')],
+    });
+    const attempt2Out = await runAgentOrchestration(
+      {
+        runId: RUN_ID,
+        conversationId: CONV_ID,
+        userId: OWNER_ID,
+        triggerMessageId: MSG_ID,
+        attempt: 2,
+      },
+      {
+        agentRepo: reclaimEnv.agentRepo,
+        readRepos: reclaimEnv.readRepos,
+        getModel: () => reclaimModel,
+      },
+    );
+    expect(attempt2Out.status).toBe('completed');
+    expect(reclaimEnv.getRun().status).toBe('completed');
   });
 });

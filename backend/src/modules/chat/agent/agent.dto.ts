@@ -99,7 +99,9 @@ export interface AgentRunRepository {
     userId: string,
     provider: string,
     model: string,
+    allowReclaimRunning?: boolean,
   ): Promise<AgentRunRecord | null>;
+  resetRunToQueued(runId: string, userId: string): Promise<boolean>;
   isRunCancelled(runId: string, userId: string): Promise<boolean>;
   appendEvent(
     runId: string,
@@ -293,8 +295,9 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
       return parsed.data;
     },
 
-    async claimRun(runId, userId, provider, model) {
+    async claimRun(runId, userId, provider, model, allowReclaimRunning = false) {
       const supabase = getSupabaseAdmin();
+      const allowedStatuses = allowReclaimRunning ? ['queued', 'running'] : ['queued'];
       const { data, error } = await supabase
         .from('agent_runs')
         .update({
@@ -305,7 +308,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
         })
         .eq('id', runId)
         .eq('user_id', userId)
-        .eq('status', 'queued')
+        .in('status', allowedStatuses)
         .select(AGENT_RUN_COLUMNS)
         .maybeSingle();
 
@@ -321,6 +324,22 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
         throw new AppException(500, 'Database row for agent_runs failed validation.');
       }
       return parsed.data;
+    },
+
+    async resetRunToQueued(runId, userId) {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
+        .from('agent_runs')
+        .update({ status: 'queued' })
+        .eq('id', runId)
+        .eq('user_id', userId)
+        .eq('status', 'running')
+        .select('id');
+
+      if (error !== null) {
+        throw new AppException(500, 'Failed to reset agent run to queued.');
+      }
+      return Array.isArray(data) && data.length > 0;
     },
 
     async isRunCancelled(runId, userId) {

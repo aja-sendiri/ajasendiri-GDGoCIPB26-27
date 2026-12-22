@@ -145,6 +145,9 @@ function createSyntheticSmbWorld() {
       run = { ...run, status: 'running', provider, model, started_at: new Date().toISOString() };
       return run;
     },
+    async resetRunToQueued() {
+      return false;
+    },
     async isRunCancelled() {
       return false;
     },
