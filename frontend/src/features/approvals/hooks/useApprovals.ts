@@ -4,8 +4,14 @@ import { ApiError } from '@/lib/api-client';
 import { decideApproval } from '../api/decideApproval';
 import { getApprovals } from '../api/getApprovals';
 import type { ActionDraft, ApprovalTab } from '../types/schema';
+import {
+  resolveApprovalsForWorkspace,
+  shouldApplyApprovalsResponse,
+  type ApprovalsViewStatus,
+  type ScopedApprovalsSnapshot,
+} from './approvals-state';
 
-export type ApprovalsViewStatus = 'loading' | 'empty' | 'error' | 'success';
+export type { ApprovalsViewStatus };
 export type ApprovalDecision = 'approve' | 'reject';
 
 export interface PendingDecision {
@@ -18,6 +24,11 @@ export interface ApprovalTabCounts {
   readonly approved: number;
   readonly rejected: number;
   readonly executed: number;
+}
+
+export interface UseApprovalsOptions {
+  readonly workspaceError?: string | null | undefined;
+  readonly onRetryWorkspace?: (() => void) | undefined;
 }
 
 export interface UseApprovalsResult {
@@ -36,14 +47,13 @@ export interface UseApprovalsResult {
   readonly refresh: () => void;
 }
 
-interface ApprovalsState {
-  readonly status: ApprovalsViewStatus;
-  readonly items: readonly ActionDraft[];
-  readonly errorMessage: string | null;
-  readonly isRefreshing: boolean;
+interface ScopedPendingDecision {
+  readonly workspaceId: string | null;
+  readonly pending: PendingDecision | null;
 }
 
-const INITIAL_STATE: ApprovalsState = {
+const INITIAL_STATE: ScopedApprovalsSnapshot = {
+  workspaceId: null,
   status: 'loading',
   items: [],
   errorMessage: null,
@@ -62,35 +72,79 @@ function resolveErrorMessage(error: unknown): string {
   return 'Gagal memuat antrean persetujuan. Silakan coba lagi.';
 }
 
-export function useApprovals(): UseApprovalsResult {
-  const [state, setState] = useState<ApprovalsState>(INITIAL_STATE);
+export function useApprovals(
+  activeWorkspaceId: string | null = null,
+  options?: UseApprovalsOptions,
+): UseApprovalsResult {
+  const workspaceError = options?.workspaceError ?? null;
+  const onRetryWorkspace = options?.onRetryWorkspace;
+  const [state, setState] = useState<ScopedApprovalsSnapshot>(INITIAL_STATE);
   const [activeTab, setActiveTab] = useState<ApprovalTab>('pending_review');
-  const [pendingDecision, setPendingDecision] = useState<PendingDecision | null>(null);
+  const [pendingDecisionState, setPendingDecisionState] = useState<ScopedPendingDecision>({
+    workspaceId: null,
+    pending: null,
+  });
   const [requestCount, setRequestCount] = useState(0);
   const isSubmittingDecisionRef = useRef(false);
-
-  const refresh = useCallback(() => {
-    setState((previous) => ({
-      status: previous.status === 'success' ? 'success' : 'loading',
-      items: previous.status === 'success' ? previous.items : [],
-      errorMessage: null,
-      isRefreshing: true,
-    }));
-    setRequestCount((count) => count + 1);
-  }, []);
+  const activeWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
+    activeWorkspaceIdRef.current = activeWorkspaceId;
+  }, [activeWorkspaceId]);
+
+  const resolved = resolveApprovalsForWorkspace(state, activeWorkspaceId, workspaceError);
+  const pendingDecision =
+    pendingDecisionState.workspaceId === activeWorkspaceId
+      ? pendingDecisionState.pending
+      : null;
+
+  const refresh = useCallback(() => {
+    if (activeWorkspaceId === null) {
+      onRetryWorkspace?.();
+      return;
+    }
+    setState((previous) => {
+      const sameWorkspace = previous.workspaceId === activeWorkspaceId;
+      return {
+        workspaceId: activeWorkspaceId,
+        status: sameWorkspace && previous.status === 'success' ? 'success' : 'loading',
+        items: sameWorkspace && previous.status === 'success' ? previous.items : [],
+        errorMessage: null,
+        isRefreshing: true,
+      };
+    });
+    setRequestCount((count) => count + 1);
+  }, [activeWorkspaceId, onRetryWorkspace]);
+
+  useEffect(() => {
+    if (activeWorkspaceId === null) {
+      return;
+    }
+
     const controller = new AbortController();
+    const targetWorkspaceId = activeWorkspaceId;
+    requestSeqRef.current += 1;
+    const seq = requestSeqRef.current;
 
     async function loadApprovals(): Promise<void> {
       try {
-        const response = await getApprovals(controller.signal);
-        if (controller.signal.aborted) {
+        const response = await getApprovals(controller.signal, targetWorkspaceId);
+        if (
+          !shouldApplyApprovalsResponse(
+            seq,
+            requestSeqRef.current,
+            targetWorkspaceId,
+            activeWorkspaceIdRef.current,
+            controller.signal.aborted,
+          )
+        ) {
           return;
         }
 
         if (response.items.length === 0) {
           setState({
+            workspaceId: targetWorkspaceId,
             status: 'empty',
             items: [],
             errorMessage: null,
@@ -100,17 +154,28 @@ export function useApprovals(): UseApprovalsResult {
         }
 
         setState({
+          workspaceId: targetWorkspaceId,
           status: 'success',
           items: response.items,
           errorMessage: null,
           isRefreshing: false,
         });
       } catch (error: unknown) {
-        if (controller.signal.aborted || isAbortError(error)) {
+        if (
+          isAbortError(error) ||
+          !shouldApplyApprovalsResponse(
+            seq,
+            requestSeqRef.current,
+            targetWorkspaceId,
+            activeWorkspaceIdRef.current,
+            controller.signal.aborted,
+          )
+        ) {
           return;
         }
 
         setState({
+          workspaceId: targetWorkspaceId,
           status: 'error',
           items: [],
           errorMessage: resolveErrorMessage(error),
@@ -124,7 +189,7 @@ export function useApprovals(): UseApprovalsResult {
     return () => {
       controller.abort();
     };
-  }, [requestCount]);
+  }, [activeWorkspaceId, requestCount]);
 
   const counts = useMemo<ApprovalTabCounts>(() => {
     let pendingCount = 0;
@@ -132,7 +197,7 @@ export function useApprovals(): UseApprovalsResult {
     let rejectedCount = 0;
     let executedCount = 0;
 
-    for (const item of state.items) {
+    for (const item of resolved.items) {
       if (item.status === 'pending_review') {
         pendingCount += 1;
       } else if (item.status === 'approved') {
@@ -150,43 +215,68 @@ export function useApprovals(): UseApprovalsResult {
       rejected: rejectedCount,
       executed: executedCount,
     };
-  }, [state.items]);
+  }, [resolved.items]);
 
   const filteredItems = useMemo(() => {
-    return state.items.filter((item) => {
+    return resolved.items.filter((item) => {
       if (activeTab === 'rejected') {
         return item.status === 'rejected' || item.status === 'failed';
       }
       return item.status === activeTab;
     });
-  }, [activeTab, state.items]);
+  }, [activeTab, resolved.items]);
 
-  const requestDecision = useCallback((draft: ActionDraft, decision: ApprovalDecision) => {
-    setPendingDecision({ draft, decision });
-  }, []);
+  const requestDecision = useCallback(
+    (draft: ActionDraft, decision: ApprovalDecision) => {
+      setPendingDecisionState({
+        workspaceId: activeWorkspaceId,
+        pending: { draft, decision },
+      });
+    },
+    [activeWorkspaceId],
+  );
 
   const cancelDecision = useCallback(() => {
-    setPendingDecision(null);
-  }, []);
+    setPendingDecisionState({ workspaceId: activeWorkspaceId, pending: null });
+  }, [activeWorkspaceId]);
 
   const confirmDecision = useCallback(() => {
-    if (pendingDecision === null || isSubmittingDecisionRef.current) {
+    if (
+      pendingDecision === null ||
+      activeWorkspaceId === null ||
+      isSubmittingDecisionRef.current
+    ) {
       return;
     }
 
     const { draft, decision } = pendingDecision;
+    const targetWorkspaceId = activeWorkspaceId;
     isSubmittingDecisionRef.current = true;
-    setPendingDecision(null);
+    setPendingDecisionState({ workspaceId: targetWorkspaceId, pending: null });
 
     void (async () => {
       try {
-        const updatedDraft = await decideApproval(draft.id, decision);
-        setState((previous) => ({
-          ...previous,
-          items: previous.items.map((item) =>
-            item.id === updatedDraft.id ? updatedDraft : item,
-          ),
-        }));
+        const updatedDraft = await decideApproval(
+          draft.id,
+          decision,
+          undefined,
+          targetWorkspaceId,
+        );
+        if (activeWorkspaceIdRef.current !== targetWorkspaceId) {
+          return;
+        }
+
+        setState((previous) => {
+          if (previous.workspaceId !== targetWorkspaceId) {
+            return previous;
+          }
+          return {
+            ...previous,
+            items: previous.items.map((item) =>
+              item.id === updatedDraft.id ? updatedDraft : item,
+            ),
+          };
+        });
 
         if (decision === 'approve') {
           toast.success('Usulan disetujui dan masuk antrean eksekusi', {
@@ -199,6 +289,9 @@ export function useApprovals(): UseApprovalsResult {
           description: updatedDraft.title,
         });
       } catch (error: unknown) {
+        if (activeWorkspaceIdRef.current !== targetWorkspaceId) {
+          return;
+        }
         const message =
           error instanceof ApiError && error.message.trim() !== ''
             ? error.message
@@ -210,17 +303,17 @@ export function useApprovals(): UseApprovalsResult {
         isSubmittingDecisionRef.current = false;
       }
     })();
-  }, [pendingDecision]);
+  }, [pendingDecision, activeWorkspaceId]);
 
   return {
-    status: state.status,
+    status: resolved.status,
     activeTab,
     setActiveTab,
     counts,
     pendingCount: counts.pending_review,
     filteredItems,
-    errorMessage: state.errorMessage,
-    isRefreshing: state.isRefreshing,
+    errorMessage: resolved.errorMessage,
+    isRefreshing: resolved.isRefreshing,
     pendingDecision,
     requestDecision,
     cancelDecision,

@@ -1,20 +1,19 @@
-import { SettingsIcon } from 'lucide-react';
-import { FeaturePlaceholder } from '@/components/custom/feature-placeholder';
-
-const PLANNED_ITEMS = [
-  'Preferensi profil usaha dan ambang batas pengingat operasional.',
-  'Pengaturan kanal notifikasi serta preferensi tampilan.',
-  'Kontrol keamanan akun dan riwayat aktivitas dasar.',
-] as const;
+import { PageHeader } from '@/components/custom/page-header';
+import { WorkspaceSettingsSection } from '@/features/workspaces';
 
 export function SettingsPage() {
   return (
-    <FeaturePlaceholder
-      title="Pengaturan"
-      description="Atur preferensi ruang kerja, profil usaha, dan kanal pemberitahuan Artha."
-      icon={SettingsIcon}
-      moduleSummary="Halaman pengaturan lengkap akan segera tersedia."
-      plannedItems={PLANNED_ITEMS}
-    />
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Pengaturan"
+        description={
+          <>
+            Kelola daftar <em>workspace</em>, nama cabang, dan ruang kerja utama untuk akun Artha
+            Anda.
+          </>
+        }
+      />
+      <WorkspaceSettingsSection />
+    </div>
   );
 }

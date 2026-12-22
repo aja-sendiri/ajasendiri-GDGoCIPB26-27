@@ -23,34 +23,37 @@ const TERMINAL_RUN_STATUSES = new Set<AgentRunStatus>(['completed', 'failed', 'c
 
 export async function createConversation(
   userId: string,
+  workspaceId: string,
   title: string | null,
   repo: ChatRepository = defaultChatRepository,
 ): Promise<ConversationRecord> {
-  return repo.createConversation(userId, title);
+  return repo.createConversation(userId, workspaceId, title);
 }
 
 export async function listConversations(
   userId: string,
+  workspaceId: string,
   limit: number,
   repo: ChatRepository = defaultChatRepository,
 ): Promise<ConversationRecord[]> {
-  return repo.listConversations(userId, limit);
+  return repo.listConversations(userId, workspaceId, limit);
 }
 
 export async function getConversationDetail(
   conversationId: string,
   userId: string,
+  workspaceId: string,
   messageLimit: number,
   repo: ChatRepository = defaultChatRepository,
 ): Promise<ConversationDetailRecord> {
-  const conversation = await repo.findConversationById(conversationId, userId);
+  const conversation = await repo.findConversationById(conversationId, userId, workspaceId);
   if (conversation === null) {
     throw new AppException(404, 'Percakapan tidak ditemukan.');
   }
 
   const [messages, latestRun] = await Promise.all([
-    repo.listMessages(conversationId, userId, messageLimit),
-    repo.findLatestRunForConversation(conversationId, userId),
+    repo.listMessages(conversationId, userId, workspaceId, messageLimit),
+    repo.findLatestRunForConversation(conversationId, userId, workspaceId),
   ]);
 
   return {
@@ -67,6 +70,7 @@ export interface ChatRateLimitOptions {
 
 export async function enqueueMessageRun(
   userId: string,
+  workspaceId: string,
   input: EnqueueMessageDto,
   repo: ChatRepository = defaultChatRepository,
   jobQueue?: JobQueue,
@@ -78,13 +82,18 @@ export async function enqueueMessageRun(
   };
 
   if (repo !== defaultChatRepository) {
-    const conversation = await repo.findConversationById(input.conversation_id, userId);
+    const conversation = await repo.findConversationById(
+      input.conversation_id,
+      userId,
+      workspaceId,
+    );
     if (conversation === null) {
       throw new AppException(404, 'Percakapan tidak ditemukan.');
     }
 
     const existing = await repo.findExistingRunByIdempotencyKey(
       userId,
+      workspaceId,
       input.idempotency_key,
     );
     if (existing !== null) {
@@ -119,34 +128,36 @@ export async function enqueueMessageRun(
   }
 
   const queue = jobQueue ?? getJobQueue();
-  return repo.enqueueMessageRunAtomic(userId, input, queue, resolvedLimits);
+  return repo.enqueueMessageRunAtomic(userId, workspaceId, input, queue, resolvedLimits);
 }
 
 export async function getRunDetail(
   runId: string,
   userId: string,
+  workspaceId: string,
   repo: ChatRepository = defaultChatRepository,
 ): Promise<RunDetailRecord> {
-  const run = await repo.findRunById(runId, userId);
+  const run = await repo.findRunById(runId, userId, workspaceId);
   if (run === null) {
     throw new AppException(404, 'Eksekusi agen tidak ditemukan.');
   }
 
-  const toolCalls = await repo.listToolCallsForRun(runId, userId);
+  const toolCalls = await repo.listToolCallsForRun(runId, userId, workspaceId);
   return { run, toolCalls };
 }
 
 export async function cancelAgentRun(
   runId: string,
   userId: string,
+  workspaceId: string,
   repo: ChatRepository = defaultChatRepository,
 ): Promise<AgentRunRecord> {
-  const cancelled = await repo.cancelRun(runId, userId);
+  const cancelled = await repo.cancelRun(runId, userId, workspaceId);
   if (cancelled !== null) {
     return cancelled;
   }
 
-  const existing = await repo.findRunById(runId, userId);
+  const existing = await repo.findRunById(runId, userId, workspaceId);
   if (existing === null) {
     throw new AppException(404, 'Eksekusi agen tidak ditemukan.');
   }
@@ -164,9 +175,10 @@ export async function cancelAgentRun(
 export async function requireRunForEvents(
   runId: string,
   userId: string,
+  workspaceId: string,
   repo: ChatRepository = defaultChatRepository,
 ): Promise<AgentRunRecord> {
-  const run = await repo.findRunById(runId, userId);
+  const run = await repo.findRunById(runId, userId, workspaceId);
   if (run === null) {
     throw new AppException(404, 'Eksekusi agen tidak ditemukan.');
   }

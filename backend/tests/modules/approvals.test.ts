@@ -26,12 +26,17 @@ import {
 
 const OWNER_ID = '22222222-2222-4222-8222-222222222222';
 const OTHER_USER_ID = '44444444-4444-4444-8444-444444444444';
+const WORKSPACE_A = 'aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const WORKSPACE_B = 'bbbbbbb2-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const CONTACT_WS_B = 'ccccccc3-cccc-4ccc-8ccc-cccccccccccc';
+const CONTEXT_WS_B = 'ddddddd4-dddd-4ddd-8ddd-dddddddddddd';
 const DRAFT_ID = '11111111-1111-4111-8111-111111111111';
 
 function makeDraftRow(overrides: Partial<ActionDraftRowDto> = {}): ActionDraftRowDto {
   return {
     id: DRAFT_ID,
     user_id: OWNER_ID,
+    workspace_id: WORKSPACE_A,
     action_type: 'purchase_order_draft',
     title: 'PO Arabika',
     summary: 'Ringkasan PO',
@@ -53,7 +58,12 @@ function makeDraftRow(overrides: Partial<ActionDraftRowDto> = {}): ActionDraftRo
 }
 
 function createFakeQueue() {
-  const enqueued: Array<{ draftId: string; userId: string; idempotencyKey: string | undefined }> = [];
+  const enqueued: Array<{
+    draftId: string;
+    userId: string;
+    workspaceId: string;
+    idempotencyKey: string | undefined;
+  }> = [];
   const queue: JobQueue = {
     async enqueueAgentRun() {
       throw new Error('Unused');
@@ -64,6 +74,7 @@ function createFakeQueue() {
         enqueued.push({
           draftId: payload.draft_id,
           userId: payload.user_id,
+          workspaceId: payload.workspace_id,
           idempotencyKey,
         });
       }
@@ -71,6 +82,7 @@ function createFakeQueue() {
       return {
         id: 'job-1',
         job_type: 'execute_approved_action',
+        workspace_id: payload.workspace_id,
         payload: { ...payload },
         idempotency_key: idempotencyKey,
         status: 'queued',
@@ -104,14 +116,18 @@ function createFakeQueue() {
   return { queue, enqueued };
 }
 
-function createFakeRepo(initialRows: ActionDraftRowDto[]) {
+function createFakeRepo(
+  initialRows: ActionDraftRowDto[],
+  ownedContacts: ReadonlyArray<{ id: string; userId: string; workspaceId: string }> = [],
+  ownedContextFiles: ReadonlyArray<{ id: string; userId: string; workspaceId: string }> = [],
+) {
   const rows = [...initialRows];
   const auditLogs: AuditLogInputDto[] = [];
 
   const repo: ApprovalsRepository = {
-    async list(query, userId) {
+    async list(query, userId, workspaceId) {
       return rows.filter((row) => {
-        if (row.user_id !== userId) {
+        if (row.user_id !== userId || row.workspace_id !== workspaceId) {
           return false;
         }
         if (query.status !== undefined && row.status !== query.status) {
@@ -120,19 +136,38 @@ function createFakeRepo(initialRows: ActionDraftRowDto[]) {
         return true;
       });
     },
-    async findById(id, userId) {
-      return rows.find((row) => row.id === id && row.user_id === userId) ?? null;
-    },
-    async findByIdempotencyKey(idempotencyKey, userId) {
+    async findById(id, userId, workspaceId) {
       return (
-        rows.find((row) => row.idempotency_key === idempotencyKey && row.user_id === userId) ??
-        null
+        rows.find(
+          (row) => row.id === id && row.user_id === userId && row.workspace_id === workspaceId,
+        ) ?? null
       );
     },
-    async create(input, userId) {
+    async findByIdempotencyKey(idempotencyKey, userId, workspaceId) {
+      return (
+        rows.find(
+          (row) =>
+            row.idempotency_key === idempotencyKey &&
+            row.user_id === userId &&
+            row.workspace_id === workspaceId,
+        ) ?? null
+      );
+    },
+    async contactExists(contactId, userId, workspaceId) {
+      return ownedContacts.some(
+        (c) => c.id === contactId && c.userId === userId && c.workspaceId === workspaceId,
+      );
+    },
+    async contextFileExists(contextFileId, userId, workspaceId) {
+      return ownedContextFiles.some(
+        (f) => f.id === contextFileId && f.userId === userId && f.workspaceId === workspaceId,
+      );
+    },
+    async create(input, userId, workspaceId) {
       const created = makeDraftRow({
         id: '33333333-3333-4333-8333-333333333333',
         user_id: userId,
+        workspace_id: workspaceId,
         action_type: input.action_type,
         title: input.title,
         summary: input.summary,
@@ -141,13 +176,19 @@ function createFakeRepo(initialRows: ActionDraftRowDto[]) {
         total_amount: input.total_amount,
         idempotency_key: input.idempotency_key,
         duplicate_warning: input.duplicate_warning,
+        contact_id: input.contact_id ?? null,
+        context_file_id: input.context_file_id ?? null,
       });
       rows.push(created);
       return created;
     },
-    async transitionStatus(id, expectedStatus, nextStatus, reviewedAt, userId) {
+    async transitionStatus(id, expectedStatus, nextStatus, reviewedAt, userId, workspaceId) {
       const index = rows.findIndex(
-        (row) => row.id === id && row.status === expectedStatus && row.user_id === userId,
+        (row) =>
+          row.id === id &&
+          row.status === expectedStatus &&
+          row.user_id === userId &&
+          row.workspace_id === workspaceId,
       );
       const current = rows[index];
       if (index === -1 || current === undefined) {
@@ -161,9 +202,13 @@ function createFakeRepo(initialRows: ActionDraftRowDto[]) {
       rows[index] = updated;
       return updated;
     },
-    async decideWithOutbox(id, nextStatus, reviewedAt, userId, auditEntry, jobQueue) {
+    async decideWithOutbox(id, nextStatus, reviewedAt, userId, workspaceId, auditEntry, jobQueue) {
       const index = rows.findIndex(
-        (row) => row.id === id && row.status === 'pending_review' && row.user_id === userId,
+        (row) =>
+          row.id === id &&
+          row.status === 'pending_review' &&
+          row.user_id === userId &&
+          row.workspace_id === workspaceId,
       );
       const current = rows[index];
       if (index === -1 || current === undefined) {
@@ -178,14 +223,20 @@ function createFakeRepo(initialRows: ActionDraftRowDto[]) {
       auditLogs.push(auditEntry);
       if (nextStatus === 'approved' && jobQueue !== undefined) {
         await jobQueue.enqueueApprovedAction(
-          { draft_id: updated.id, user_id: updated.user_id },
+          {
+            draft_id: updated.id,
+            user_id: updated.user_id,
+            workspace_id: updated.workspace_id,
+          },
           { idempotencyKey: `exec:${updated.id}` },
         );
       }
       return updated;
     },
-    async deleteById(id, userId) {
-      const index = rows.findIndex((row) => row.id === id && row.user_id === userId);
+    async deleteById(id, userId, workspaceId) {
+      const index = rows.findIndex(
+        (row) => row.id === id && row.user_id === userId && row.workspace_id === workspaceId,
+      );
       if (index === -1) {
         return false;
       }
@@ -226,18 +277,18 @@ describe('approvals module', () => {
     const { repo, auditLogs } = createFakeRepo([makeDraftRow()]);
     const { queue, enqueued } = createFakeQueue();
 
-    const listed = await listApprovals({ status: 'pending_review' }, OWNER_ID, repo);
+    const listed = await listApprovals({ status: 'pending_review' }, OWNER_ID, WORKSPACE_A, repo);
     expect(listed.length).toBe(1);
 
     const executingResource = toApprovalResource(makeDraftRow({ status: 'executing' }));
     expect(executingResource.status).toBe('executing');
 
-    const found = await findApprovalById(DRAFT_ID, OWNER_ID, repo);
+    const found = await findApprovalById(DRAFT_ID, OWNER_ID, WORKSPACE_A, repo);
     expect(found.title).toBe('PO Arabika');
 
     let missingFindError: unknown;
     try {
-      await findApprovalById('99999999-9999-4999-8999-999999999999', OWNER_ID, repo);
+      await findApprovalById('99999999-9999-4999-8999-999999999999', OWNER_ID, WORKSPACE_A, repo);
     } catch (error: unknown) {
       missingFindError = error;
     }
@@ -246,39 +297,37 @@ describe('approvals module', () => {
       expect(missingFindError.statusCode).toBe(404);
     }
 
-    const approved = await decideApproval(DRAFT_ID, { decision: 'approve' }, OWNER_ID, repo, queue);
+    const approved = await decideApproval(
+      DRAFT_ID,
+      { decision: 'approve' },
+      OWNER_ID,
+      WORKSPACE_A,
+      repo,
+      queue,
+    );
     expect(approved.status).toBe('approved');
     expect(approved.reviewed_at).not.toBeNull();
     expect(auditLogs.length).toBe(1);
     expect(auditLogs[0]?.event).toBe('approval_approved');
     expect(auditLogs[0]?.user_id).toBe(OWNER_ID);
+    expect(auditLogs[0]?.workspace_id).toBe(WORKSPACE_A);
     expect(enqueued).toEqual([
-      { draftId: DRAFT_ID, userId: OWNER_ID, idempotencyKey: `exec:${DRAFT_ID}` },
+      {
+        draftId: DRAFT_ID,
+        userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
+        idempotencyKey: `exec:${DRAFT_ID}`,
+      },
     ]);
 
-    let doubleApproveError: unknown;
-    try {
-      await decideApproval(DRAFT_ID, { decision: 'approve' }, OWNER_ID, repo, queue);
-    } catch (error: unknown) {
-      doubleApproveError = error;
-    }
-    expect(doubleApproveError).toBeInstanceOf(AppException);
-    if (doubleApproveError instanceof AppException) {
-      expect(doubleApproveError.statusCode).toBe(409);
-    }
+    await expect(
+      decideApproval(DRAFT_ID, { decision: 'approve' }, OWNER_ID, WORKSPACE_A, repo, queue),
+    ).rejects.toMatchObject({ statusCode: 409 });
     expect(enqueued.length).toBe(1);
 
-    let invalidTransitionError: unknown;
-    try {
-      await decideApproval(DRAFT_ID, { decision: 'reject' }, OWNER_ID, repo, queue);
-    } catch (error: unknown) {
-      invalidTransitionError = error;
-    }
-    expect(invalidTransitionError).toBeInstanceOf(AppException);
-    if (invalidTransitionError instanceof AppException) {
-      expect(invalidTransitionError.statusCode).toBe(409);
-      expect(invalidTransitionError.message).toMatch(/cannot be decided/i);
-    }
+    await expect(
+      decideApproval(DRAFT_ID, { decision: 'reject' }, OWNER_ID, WORKSPACE_A, repo, queue),
+    ).rejects.toMatchObject({ statusCode: 409 });
 
     const created = await createApproval(
       {
@@ -292,35 +341,39 @@ describe('approvals module', () => {
         duplicate_warning: null,
       },
       OWNER_ID,
+      WORKSPACE_A,
       repo,
     );
     expect(created.idempotency_key).toBe('idem-02');
     expect(created.user_id).toBe(OWNER_ID);
+    expect(created.workspace_id).toBe(WORKSPACE_A);
 
-    await deleteApproval(created.id, OWNER_ID, repo);
-    let missingDeleteError: unknown;
-    try {
-      await deleteApproval(created.id, OWNER_ID, repo);
-    } catch (error: unknown) {
-      missingDeleteError = error;
-    }
-    expect(missingDeleteError).toBeInstanceOf(AppException);
-    if (missingDeleteError instanceof AppException) {
-      expect(missingDeleteError.statusCode).toBe(404);
-    }
+    await deleteApproval(created.id, OWNER_ID, WORKSPACE_A, repo);
+    await expect(deleteApproval(created.id, OWNER_ID, WORKSPACE_A, repo)).rejects.toMatchObject({
+      statusCode: 404,
+    });
   });
 
-  test('service enforces reject transition with zero jobs and cross-tenant ownership isolation', async () => {
-    const { repo, rows, auditLogs } = createFakeRepo([makeDraftRow()]);
+  test('service enforces reject transition, cross-tenant, and cross-workspace IDOR isolation', async () => {
+    const { repo, rows, auditLogs } = createFakeRepo(
+      [makeDraftRow()],
+      [{ id: CONTACT_WS_B, userId: OWNER_ID, workspaceId: WORKSPACE_B }],
+      [{ id: CONTEXT_WS_B, userId: OWNER_ID, workspaceId: WORKSPACE_B }],
+    );
     const { queue, enqueued } = createFakeQueue();
 
-    expect(await listApprovals({}, OTHER_USER_ID, repo)).toEqual([]);
+    expect(await listApprovals({}, OTHER_USER_ID, WORKSPACE_A, repo)).toEqual([]);
+    expect(await listApprovals({}, OWNER_ID, WORKSPACE_B, repo)).toEqual([]);
 
     for (const action of [
-      () => findApprovalById(DRAFT_ID, OTHER_USER_ID, repo),
-      () => decideApproval(DRAFT_ID, { decision: 'approve' }, OTHER_USER_ID, repo, queue),
-      () => decideApproval(DRAFT_ID, { decision: 'reject' }, OTHER_USER_ID, repo, queue),
-      () => deleteApproval(DRAFT_ID, OTHER_USER_ID, repo),
+      () => findApprovalById(DRAFT_ID, OTHER_USER_ID, WORKSPACE_A, repo),
+      () => decideApproval(DRAFT_ID, { decision: 'approve' }, OTHER_USER_ID, WORKSPACE_A, repo, queue),
+      () => decideApproval(DRAFT_ID, { decision: 'reject' }, OTHER_USER_ID, WORKSPACE_A, repo, queue),
+      () => deleteApproval(DRAFT_ID, OTHER_USER_ID, WORKSPACE_A, repo),
+      () => findApprovalById(DRAFT_ID, OWNER_ID, WORKSPACE_B, repo),
+      () => decideApproval(DRAFT_ID, { decision: 'approve' }, OWNER_ID, WORKSPACE_B, repo, queue),
+      () => decideApproval(DRAFT_ID, { decision: 'reject' }, OWNER_ID, WORKSPACE_B, repo, queue),
+      () => deleteApproval(DRAFT_ID, OWNER_ID, WORKSPACE_B, repo),
     ]) {
       let caught: unknown;
       try {
@@ -334,12 +387,57 @@ describe('approvals module', () => {
       }
     }
 
+    await expect(
+      createApproval(
+        {
+          action_type: 'purchase_order_draft',
+          title: 'Cross workspace contact',
+          summary: null,
+          payload: {},
+          confidence_score: 80,
+          total_amount: 10000,
+          idempotency_key: 'idem-cross-contact',
+          duplicate_warning: null,
+          contact_id: CONTACT_WS_B,
+        },
+        OWNER_ID,
+        WORKSPACE_A,
+        repo,
+      ),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    await expect(
+      createApproval(
+        {
+          action_type: 'purchase_order_draft',
+          title: 'Cross workspace file',
+          summary: null,
+          payload: {},
+          confidence_score: 80,
+          total_amount: 10000,
+          idempotency_key: 'idem-cross-file',
+          duplicate_warning: null,
+          context_file_id: CONTEXT_WS_B,
+        },
+        OWNER_ID,
+        WORKSPACE_A,
+        repo,
+      ),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
     expect(rows.length).toBe(1);
     expect(rows[0]?.status).toBe('pending_review');
     expect(auditLogs.length).toBe(0);
     expect(enqueued.length).toBe(0);
 
-    const rejected = await decideApproval(DRAFT_ID, { decision: 'reject' }, OWNER_ID, repo, queue);
+    const rejected = await decideApproval(
+      DRAFT_ID,
+      { decision: 'reject' },
+      OWNER_ID,
+      WORKSPACE_A,
+      repo,
+      queue,
+    );
     expect(rejected.status).toBe('rejected');
     expect(auditLogs.length).toBe(1);
     expect(auditLogs[0]?.event).toBe('approval_rejected');

@@ -100,6 +100,80 @@ describe('migration-files', () => {
     expect(queueMigration?.upSql).toContain("'executing'");
     expect(queueMigration?.downSql).toContain('drop table if exists public.job_queue');
 
+    const workspaceMigration = realFiles.find((file) =>
+      file.name.endsWith('_create_workspaces_and_scope_tables.sql'),
+    );
+    expect(workspaceMigration).toBeDefined();
+    expect(workspaceMigration?.hasMarkers).toBe(true);
+    expect(workspaceMigration?.upSql).toContain('create table if not exists public.workspaces');
+    expect(workspaceMigration?.upSql).toContain('uq_workspaces_owner_default');
+    expect(workspaceMigration?.upSql).toContain('grant select, insert, update, delete on public.workspaces to service_role');
+    expect(workspaceMigration?.upSql).toContain('update public.context_files cf');
+    expect(workspaceMigration?.upSql).toContain('context_files_workspace_id_fkey');
+    expect(workspaceMigration?.upSql).toContain('uq_products_workspace_sku');
+    expect(workspaceMigration?.upSql).toContain('uq_action_drafts_workspace_idempotency');
+    expect(workspaceMigration?.upSql).toContain('uq_chat_messages_workspace_idempotency');
+    expect(workspaceMigration?.upSql).toContain('uq_agent_runs_workspace_idempotency');
+    expect(workspaceMigration?.upSql).toContain('insert into public.workspaces');
+    expect(workspaceMigration?.downSql).toContain('drop constraint if exists context_files_workspace_id_fkey');
+    expect(workspaceMigration?.downSql).toMatch(
+      /alter table public\.context_files\r?\n\s+alter column workspace_id drop not null/,
+    );
+    expect(workspaceMigration?.downSql).not.toContain('alter table public.context_files drop column');
+    expect(workspaceMigration?.downSql).toContain('revoke select, insert, update, delete on public.workspaces from service_role');
+    expect(workspaceMigration?.downSql).toContain('drop table if exists public.workspaces');
+    expect(workspaceMigration?.upSql).toContain("jsonb_typeof(jq.payload -> 'user_id') = 'string'");
+    expect(workspaceMigration?.upSql).toContain("w.owner_id::text = lower(jq.payload ->> 'user_id')");
+    expect(workspaceMigration?.upSql).not.toMatch(/payload\s*->>\s*'[^']+'\)\s*::uuid/i);
+    const rawWorkspaceSql = await readFile(
+      join(DEFAULT_MIGRATIONS_DIR, workspaceMigration?.name ?? ''),
+      'utf8',
+    );
+    const nonDirectiveCommentLines = rawWorkspaceSql
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('--') && line !== '-- @up' && line !== '-- @down');
+    expect(nonDirectiveCommentLines).toEqual([]);
+
+    const workspaceIconMigration = realFiles.find((file) =>
+      file.name.endsWith('_add_icon_to_workspaces_and_tighten_rls.sql'),
+    );
+    expect(workspaceIconMigration).toBeDefined();
+    expect(workspaceIconMigration?.hasMarkers).toBe(true);
+    expect(workspaceIconMigration?.upSql).toContain("add column if not exists icon text not null default 'store'");
+    expect(workspaceIconMigration?.upSql).toContain('chk_workspaces_icon');
+    for (const iconKey of [
+      'store',
+      'coffee',
+      'utensils',
+      'shopping-bag',
+      'warehouse',
+      'building-2',
+      'briefcase',
+      'factory',
+      'truck',
+      'package',
+      'sparkles',
+      'layers',
+    ]) {
+      expect(workspaceIconMigration?.upSql).toContain(`'${iconKey}'`);
+    }
+    expect(workspaceIconMigration?.upSql).toContain('drop policy if exists "workspaces_delete_own" on public.workspaces');
+    expect(workspaceIconMigration?.upSql).toContain('revoke delete on public.workspaces from authenticated');
+    expect(workspaceIconMigration?.downSql).toContain('grant delete on public.workspaces to authenticated');
+    expect(workspaceIconMigration?.downSql).toContain('create policy "workspaces_delete_own" on public.workspaces');
+    expect(workspaceIconMigration?.downSql).toContain('drop constraint if exists chk_workspaces_icon');
+    expect(workspaceIconMigration?.downSql).toContain('drop column if exists icon');
+    const rawIconSql = await readFile(
+      join(DEFAULT_MIGRATIONS_DIR, workspaceIconMigration?.name ?? ''),
+      'utf8',
+    );
+    const iconCommentLines = rawIconSql
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('--') && line !== '-- @up' && line !== '-- @down');
+    expect(iconCommentLines).toEqual([]);
+
     const tempDir = await mkdtemp(join(tmpdir(), 'artha-migrations-'));
     try {
       await writeFile(join(tempDir, '2026-12-21_092030_second.sql'), '-- @up\nselect 2;\n-- @down\nselect 2;\n');

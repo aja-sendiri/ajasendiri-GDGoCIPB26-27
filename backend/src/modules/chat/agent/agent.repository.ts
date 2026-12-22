@@ -13,85 +13,24 @@ import {
   messageRowSchema,
   toolCallRowSchema,
 } from '../chat.schemas.js';
-import type {
-  AgentRunRepository,
-  ChatMessageRecord,
-  SaveAssistantMessageInput,
-} from './agent.dto.js';
+import {
+  saveAssistantMessageWithClient,
+  type AssistantMessageClient,
+} from './agent-message.helper.js';
+import type { AgentRunRepository } from './agent.dto.js';
 
-export interface AssistantMessageClient {
-  from(table: string): {
-    insert(value: Record<string, unknown>): {
-      select(columns: string): {
-        single(): Promise<{ data: unknown; error: { readonly code?: string } | null }>;
-      };
-    };
-    select(columns: string): {
-      eq(column: string, value: string): {
-        eq(column: string, value: string): {
-          single(): Promise<{ data: unknown; error: { readonly code?: string } | null }>;
-        };
-      };
-    };
-  };
-}
-
-export async function saveAssistantMessageWithClient(
-  supabase: AssistantMessageClient,
-  input: SaveAssistantMessageInput,
-): Promise<ChatMessageRecord> {
-  const { data, error } = await supabase
-    .from('chat_messages')
-    .insert({
-      conversation_id: input.conversation_id,
-      user_id: input.user_id,
-      role: 'assistant',
-      content: input.content,
-      parts: input.parts,
-      metadata: input.metadata,
-      idempotency_key: input.idempotency_key,
-    })
-    .select(MESSAGE_COLUMNS)
-    .single();
-
-  if (error !== null) {
-    if (isUniqueViolation(error)) {
-      const existing = await supabase
-        .from('chat_messages')
-        .select(MESSAGE_COLUMNS)
-        .eq('user_id', input.user_id)
-        .eq('idempotency_key', input.idempotency_key)
-        .single();
-
-      if (existing.error !== null) {
-        throw new AppException(500, 'Failed to load existing assistant message.');
-      }
-
-      const existingParsed = messageRowSchema.safeParse(existing.data);
-      if (!existingParsed.success) {
-        throw new AppException(500, 'Database row for chat_messages failed validation.');
-      }
-      return existingParsed.data;
-    }
-    throw new AppException(500, 'Failed to save assistant message.');
-  }
-
-  const parsed = messageRowSchema.safeParse(data);
-  if (!parsed.success) {
-    throw new AppException(500, 'Database row for chat_messages failed validation.');
-  }
-  return parsed.data;
-}
+export { saveAssistantMessageWithClient, type AssistantMessageClient };
 
 export function createSupabaseAgentRunRepository(): AgentRunRepository {
   return {
-    async findRunById(runId, userId) {
+    async findRunById(runId, userId, workspaceId) {
       const supabase = getSupabaseAdmin();
       const { data, error } = await supabase
         .from('agent_runs')
         .select(AGENT_RUN_COLUMNS)
         .eq('id', runId)
         .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
         .maybeSingle();
 
       if (error !== null) {
@@ -108,7 +47,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
       return parsed.data;
     },
 
-    async claimRun(runId, userId, provider, model, allowReclaimRunning = false) {
+    async claimRun(runId, userId, workspaceId, provider, model, allowReclaimRunning = false) {
       const supabase = getSupabaseAdmin();
       const allowedStatuses = allowReclaimRunning ? ['queued', 'running'] : ['queued'];
       const { data, error } = await supabase
@@ -121,6 +60,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
         })
         .eq('id', runId)
         .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
         .in('status', allowedStatuses)
         .select(AGENT_RUN_COLUMNS)
         .maybeSingle();
@@ -139,13 +79,14 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
       return parsed.data;
     },
 
-    async resetRunToQueued(runId, userId) {
+    async resetRunToQueued(runId, userId, workspaceId) {
       const supabase = getSupabaseAdmin();
       const { data, error } = await supabase
         .from('agent_runs')
         .update({ status: 'queued' })
         .eq('id', runId)
         .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
         .eq('status', 'running')
         .select('id');
 
@@ -155,13 +96,14 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
       return Array.isArray(data) && data.length > 0;
     },
 
-    async isRunCancelled(runId, userId) {
+    async isRunCancelled(runId, userId, workspaceId) {
       const supabase = getSupabaseAdmin();
       const { data, error } = await supabase
         .from('agent_runs')
         .select('status')
         .eq('id', runId)
         .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
         .maybeSingle();
 
       if (error !== null || data === null) {
@@ -172,7 +114,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
       return statusParsed.success && statusParsed.data.status === 'cancelled';
     },
 
-    async appendEvent(runId, userId, eventType, payload) {
+    async appendEvent(runId, userId, workspaceId, eventType, payload) {
       const supabase = getSupabaseAdmin();
 
       for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -181,6 +123,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
           .select('seq')
           .eq('run_id', runId)
           .eq('user_id', userId)
+          .eq('workspace_id', workspaceId)
           .order('seq', { ascending: false })
           .limit(1)
           .maybeSingle();
@@ -203,6 +146,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
           .insert({
             run_id: runId,
             user_id: userId,
+            workspace_id: workspaceId,
             seq: nextSeq,
             event_type: eventType,
             payload,
@@ -246,7 +190,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
       return parsed.data;
     },
 
-    async listConversationMessages(conversationId, userId, limit) {
+    async listConversationMessages(conversationId, userId, workspaceId, limit) {
       const supabase = getSupabaseAdmin();
       const safeLimit = Math.min(Math.max(1, limit), 50);
       const { data, error } = await supabase
@@ -254,6 +198,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
         .select(MESSAGE_COLUMNS)
         .eq('conversation_id', conversationId)
         .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
         .order('created_at', { ascending: false })
         .limit(safeLimit);
 
@@ -276,7 +221,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
       );
     },
 
-    async completeRun(runId, userId, update) {
+    async completeRun(runId, userId, workspaceId, update) {
       const supabase = getSupabaseAdmin();
       const { data, error } = await supabase
         .from('agent_runs')
@@ -290,6 +235,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
         })
         .eq('id', runId)
         .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
         .eq('status', 'running')
         .select('id');
 
@@ -300,7 +246,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
       return Array.isArray(data) && data.length > 0;
     },
 
-    async failRun(runId, userId, sanitizedError, stepsUsed) {
+    async failRun(runId, userId, workspaceId, sanitizedError, stepsUsed) {
       const supabase = getSupabaseAdmin();
       const { data, error } = await supabase
         .from('agent_runs')
@@ -312,6 +258,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
         })
         .eq('id', runId)
         .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
         .in('status', ['queued', 'running'])
         .select('id');
 
@@ -322,7 +269,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
       return Array.isArray(data) && data.length > 0;
     },
 
-    async markCancelled(runId, userId, stepsUsed) {
+    async markCancelled(runId, userId, workspaceId, stepsUsed) {
       const supabase = getSupabaseAdmin();
       const { data, error } = await supabase
         .from('agent_runs')
@@ -333,6 +280,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
         })
         .eq('id', runId)
         .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
         .in('status', ['queued', 'running'])
         .select('id');
 

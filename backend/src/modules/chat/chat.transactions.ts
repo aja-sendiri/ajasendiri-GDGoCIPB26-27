@@ -19,18 +19,20 @@ export async function cancelRunInTransaction(
   txExecutor: SqlTxExecutor,
   runId: string,
   userId: string,
+  workspaceId: string,
 ): Promise<AgentRunRecord | null> {
   const cancelledAt = new Date().toISOString();
 
   const updatedRows = await txExecutor.query(
     `update public.agent_runs
      set status = 'cancelled',
-         cancelled_at = $3::timestamptz
+         cancelled_at = $4::timestamptz
      where id = $1
        and user_id = $2
+       and workspace_id = $3
        and status in ('queued', 'running')
      returning ${AGENT_RUN_COLUMNS}`,
-    [runId, userId, cancelledAt],
+    [runId, userId, workspaceId, cancelledAt],
   );
 
   if (updatedRows[0] === undefined) {
@@ -50,15 +52,16 @@ export async function cancelRunInTransaction(
     await txExecutor.query('savepoint sp_cancel_event');
     try {
       await txExecutor.query(
-        `insert into public.agent_run_events (run_id, user_id, seq, event_type, payload)
+        `insert into public.agent_run_events (run_id, user_id, workspace_id, seq, event_type, payload)
          values (
            $1,
            $2,
-           coalesce((select max(seq) from public.agent_run_events where run_id = $1 and user_id = $2), 0) + 1,
+           $3,
+           coalesce((select max(seq) from public.agent_run_events where run_id = $1 and user_id = $2 and workspace_id = $3), 0) + 1,
            'run_cancelled',
-           $3::jsonb
+           $4::jsonb
          )`,
-        [runId, userId, payloadJson],
+        [runId, userId, workspaceId, payloadJson],
       );
       await txExecutor.query('release savepoint sp_cancel_event');
       break;
@@ -86,6 +89,7 @@ export async function cancelRunInTransaction(
 export async function enqueueMessageRunInTransaction(
   txExecutor: SqlTxExecutor,
   userId: string,
+  workspaceId: string,
   input: EnqueueMessageDto,
   jobQueue: JobQueue,
   rateLimits: { readonly dailyLimit: number; readonly burstLimitPerMin: number },
@@ -99,16 +103,16 @@ export async function enqueueMessageRunInTransaction(
   );
 
   const convRows = await txExecutor.query(
-    'select id from public.conversations where id = $1 and user_id = $2 limit 1',
-    [input.conversation_id, userId],
+    'select id from public.conversations where id = $1 and user_id = $2 and workspace_id = $3 limit 1',
+    [input.conversation_id, userId, workspaceId],
   );
   if (convRows.length === 0) {
     throw new AppException(404, 'Percakapan tidak ditemukan.');
   }
 
   const existingRuns = await txExecutor.query(
-    'select id, conversation_id, trigger_message_id, status from public.agent_runs where user_id = $1 and idempotency_key = $2 limit 1',
-    [userId, runKey],
+    'select id, conversation_id, trigger_message_id, status from public.agent_runs where user_id = $1 and workspace_id = $2 and idempotency_key = $3 limit 1',
+    [userId, workspaceId, runKey],
   );
   if (existingRuns[0] !== undefined) {
     const parsed = existingRunRowSchema.safeParse(existingRuns[0]);
@@ -156,11 +160,11 @@ export async function enqueueMessageRunInTransaction(
 
   const partsJson = JSON.stringify([{ type: 'text', text: input.content }]);
   const insertedMessages = await txExecutor.query(
-    `insert into public.chat_messages (conversation_id, user_id, role, content, parts, idempotency_key)
-     values ($1, $2, 'user', $3, $4::jsonb, $5)
-     on conflict (user_id, idempotency_key) where idempotency_key is not null do nothing
+    `insert into public.chat_messages (conversation_id, user_id, workspace_id, role, content, parts, idempotency_key)
+     values ($1, $2, $3, 'user', $4, $5::jsonb, $6)
+     on conflict (workspace_id, idempotency_key) where idempotency_key is not null do nothing
      returning id`,
-    [input.conversation_id, userId, input.content, partsJson, messageKey],
+    [input.conversation_id, userId, workspaceId, input.content, partsJson, messageKey],
   );
 
   let messageId: string;
@@ -172,8 +176,8 @@ export async function enqueueMessageRunInTransaction(
     messageId = parsedMsg.data.id;
   } else {
     const existingMessages = await txExecutor.query(
-      'select id from public.chat_messages where user_id = $1 and idempotency_key = $2 limit 1',
-      [userId, messageKey],
+      'select id from public.chat_messages where user_id = $1 and workspace_id = $2 and idempotency_key = $3 limit 1',
+      [userId, workspaceId, messageKey],
     );
     const parsedMsg = insertedIdRowSchema.safeParse(existingMessages[0]);
     if (!parsedMsg.success) {
@@ -183,17 +187,17 @@ export async function enqueueMessageRunInTransaction(
   }
 
   const insertedRuns = await txExecutor.query(
-    `insert into public.agent_runs (conversation_id, user_id, trigger_message_id, status, idempotency_key)
-     values ($1, $2, $3, 'queued', $4)
-     on conflict (user_id, idempotency_key) do nothing
+    `insert into public.agent_runs (conversation_id, user_id, workspace_id, trigger_message_id, status, idempotency_key)
+     values ($1, $2, $3, $4, 'queued', $5)
+     on conflict (workspace_id, idempotency_key) do nothing
      returning id, conversation_id, trigger_message_id, status`,
-    [input.conversation_id, userId, messageId, runKey],
+    [input.conversation_id, userId, workspaceId, messageId, runKey],
   );
 
   if (insertedRuns[0] === undefined) {
     const racedRuns = await txExecutor.query(
-      'select id, conversation_id, trigger_message_id, status from public.agent_runs where user_id = $1 and idempotency_key = $2 limit 1',
-      [userId, runKey],
+      'select id, conversation_id, trigger_message_id, status from public.agent_runs where user_id = $1 and workspace_id = $2 and idempotency_key = $3 limit 1',
+      [userId, workspaceId, runKey],
     );
     const parsedRace = existingRunRowSchema.safeParse(racedRuns[0]);
     if (!parsedRace.success) {
@@ -218,14 +222,15 @@ export async function enqueueMessageRunInTransaction(
       run_id: parsedRun.data.id,
       conversation_id: input.conversation_id,
       user_id: userId,
+      workspace_id: workspaceId,
       trigger_message_id: messageId,
     },
     { tx: txExecutor },
   );
 
   await txExecutor.query(
-    'update public.conversations set updated_at = now() where id = $1 and user_id = $2',
-    [input.conversation_id, userId],
+    'update public.conversations set updated_at = now() where id = $1 and user_id = $2 and workspace_id = $3',
+    [input.conversation_id, userId, workspaceId],
   );
 
   return {

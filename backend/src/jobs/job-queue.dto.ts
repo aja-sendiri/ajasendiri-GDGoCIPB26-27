@@ -6,17 +6,20 @@ export interface AgentRunJobPayload {
   readonly run_id: string;
   readonly conversation_id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly trigger_message_id: string;
 }
 
 export interface ExecuteApprovedActionJobPayload {
   readonly draft_id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
 }
 
 export interface JobRecord {
   readonly id: string;
   readonly job_type: JobType;
+  readonly workspace_id: string | null;
   readonly payload: Record<string, unknown>;
   readonly idempotency_key: string;
   readonly status: JobStatus;

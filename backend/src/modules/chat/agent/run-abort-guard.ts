@@ -3,6 +3,7 @@ import type { AgentRunRepository } from './agent.dto.js';
 export interface RunAbortGuardOptions {
   readonly runId: string;
   readonly userId: string;
+  readonly workspaceId: string;
   readonly agentRepo: AgentRunRepository;
   readonly timeoutMs: number;
   readonly cancelPollMs: number;
@@ -48,7 +49,7 @@ export function createRunAbortGuard(options: RunAbortGuardOptions): RunAbortGuar
     }
     cancelPollBusy = true;
     void options.agentRepo
-      .isRunCancelled(options.runId, options.userId)
+      .isRunCancelled(options.runId, options.userId, options.workspaceId)
       .then((cancelled) => {
         if (cancelled && !combinedController.signal.aborted) {
           cancelledByDb = true;
@@ -72,14 +73,30 @@ export function createRunAbortGuard(options: RunAbortGuardOptions): RunAbortGuar
       combinedController.abort(new Error('Agent run cancelled by user.'));
     },
     async cancelIfRequested(stepsUsed: number) {
-      if (!cancelledByDb && !(await options.agentRepo.isRunCancelled(options.runId, options.userId))) {
+      if (
+        !cancelledByDb &&
+        !(await options.agentRepo.isRunCancelled(
+          options.runId,
+          options.userId,
+          options.workspaceId,
+        ))
+      ) {
         return null;
       }
-      const marked = await options.agentRepo.markCancelled(options.runId, options.userId, stepsUsed);
+      const marked = await options.agentRepo.markCancelled(
+        options.runId,
+        options.userId,
+        options.workspaceId,
+        stepsUsed,
+      );
       if (marked) {
-        await options.agentRepo.appendEvent(options.runId, options.userId, 'run_cancelled', {
-          steps_used: stepsUsed,
-        });
+        await options.agentRepo.appendEvent(
+          options.runId,
+          options.userId,
+          options.workspaceId,
+          'run_cancelled',
+          { steps_used: stepsUsed },
+        );
       }
       return { status: 'cancelled', stepsUsed };
     },
@@ -88,7 +105,11 @@ export function createRunAbortGuard(options: RunAbortGuardOptions): RunAbortGuar
         return null;
       }
       try {
-        await options.agentRepo.resetRunToQueued(options.runId, options.userId);
+        await options.agentRepo.resetRunToQueued(
+          options.runId,
+          options.userId,
+          options.workspaceId,
+        );
       } catch {
         void 0;
       }

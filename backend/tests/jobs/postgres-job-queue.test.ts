@@ -23,10 +23,11 @@ function createFakeJobStore() {
 
       if (normalized.startsWith('insert into public.job_queue')) {
         const jobType = values[0] as JobRecord['job_type'];
-        const payload = JSON.parse(String(values[1] ?? '{}')) as Record<string, unknown>;
-        const idempotencyKey = String(values[2]);
-        const maxAttempts = Number(values[3]);
-        const runAfter = String(values[4]);
+        const workspaceId = typeof values[1] === 'string' ? values[1] : null;
+        const payload = JSON.parse(String(values[2] ?? '{}')) as Record<string, unknown>;
+        const idempotencyKey = String(values[3]);
+        const maxAttempts = Number(values[4]);
+        const runAfter = String(values[5]);
 
         if (jobs.some((job) => job.idempotency_key === idempotencyKey)) {
           return [];
@@ -37,6 +38,7 @@ function createFakeJobStore() {
         const created: JobRecord = {
           id: `00000000-0000-4000-8000-${String(seq).padStart(12, '0')}`,
           job_type: jobType,
+          workspace_id: workspaceId,
           payload,
           idempotency_key: idempotencyKey,
           status: 'queued',
@@ -237,6 +239,7 @@ describe('postgres job queue adapter', () => {
       run_id: '11111111-1111-4111-8111-111111111111',
       conversation_id: '22222222-2222-4222-8222-222222222222',
       user_id: '33333333-3333-4333-8333-333333333333',
+      workspace_id: '66666666-6666-4666-8666-666666666666',
       trigger_message_id: '44444444-4444-4444-8444-444444444444',
     };
 
@@ -246,13 +249,16 @@ describe('postgres job queue adapter', () => {
     expect(primary.queries.length).toBe(0);
     expect(txStore.jobs.length).toBe(1);
     expect(duplicate.id).toBe(first.id);
+    expect(first.workspace_id).toBe(payload.workspace_id);
     expect(first.idempotency_key).toBe(`agent_run:${payload.run_id}`);
 
     const action = await queue.enqueueApprovedAction({
       draft_id: '55555555-5555-4555-8555-555555555555',
       user_id: '33333333-3333-4333-8333-333333333333',
+      workspace_id: '66666666-6666-4666-8666-666666666666',
     });
     expect(action.job_type).toBe('execute_approved_action');
+    expect(action.workspace_id).toBe('66666666-6666-4666-8666-666666666666');
     expect(action.idempotency_key).toBe('exec:55555555-5555-4555-8555-555555555555');
   });
 
@@ -264,6 +270,7 @@ describe('postgres job queue adapter', () => {
       {
         draft_id: '55555555-5555-4555-8555-555555555555',
         user_id: '33333333-3333-4333-8333-333333333333',
+        workspace_id: '66666666-6666-4666-8666-666666666666',
       },
       { maxAttempts: 2 },
     );
@@ -315,6 +322,7 @@ describe('postgres job queue adapter', () => {
       {
         draft_id: '55555555-5555-4555-8555-555555555555',
         user_id: '33333333-3333-4333-8333-333333333333',
+        workspace_id: '66666666-6666-4666-8666-666666666666',
       },
       { maxAttempts: 2 },
     );

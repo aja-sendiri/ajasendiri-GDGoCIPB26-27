@@ -35,6 +35,7 @@ export async function executePurchaseOrderDraft(
 
   const transaction = await tx.upsertTransaction({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     action_draft_id: draft.id,
     contact_id: draft.contact_id,
     type: 'purchase',
@@ -44,12 +45,18 @@ export async function executePurchaseOrderDraft(
     items: extractDraftItems(draft.payload),
   });
 
-  const updated = await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  const updated = await tx.markDraftExecuted(
+    draft.id,
+    draft.user_id,
+    draft.workspace_id,
+    executedAt,
+  );
   if (!updated) {
     throw new DraftStateConflictError();
   }
   await tx.insertAuditLog({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     entity_type: 'action_draft',
     entity_id: draft.id,
     event: 'approval_executed',
@@ -62,6 +69,7 @@ export async function executePurchaseOrderDraft(
   });
   await tx.insertNotification({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     action_draft_id: draft.id,
     channel: 'in_app',
     title: 'Draf PO siap ditindaklanjuti',
@@ -82,6 +90,7 @@ export async function executeInvoiceDraft(
 
   const transaction = await tx.upsertTransaction({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     action_draft_id: draft.id,
     contact_id: draft.contact_id,
     type: 'sale',
@@ -91,12 +100,18 @@ export async function executeInvoiceDraft(
     items: extractDraftItems(draft.payload),
   });
 
-  const updated = await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  const updated = await tx.markDraftExecuted(
+    draft.id,
+    draft.user_id,
+    draft.workspace_id,
+    executedAt,
+  );
   if (!updated) {
     throw new DraftStateConflictError();
   }
   await tx.insertAuditLog({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     entity_type: 'action_draft',
     entity_id: draft.id,
     event: 'approval_executed',
@@ -109,6 +124,7 @@ export async function executeInvoiceDraft(
   });
   await tx.insertNotification({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     action_draft_id: draft.id,
     channel: 'in_app',
     title: 'Draf invoice siap dikirim',
@@ -126,12 +142,18 @@ export async function executeFollowupMessage(
       ? draft.payload.message.trim().slice(0, 500)
       : (draft.summary ?? `Tindak lanjut "${draft.title}" siap dikirim secara manual.`);
 
-  const updated = await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  const updated = await tx.markDraftExecuted(
+    draft.id,
+    draft.user_id,
+    draft.workspace_id,
+    executedAt,
+  );
   if (!updated) {
     throw new DraftStateConflictError();
   }
   await tx.insertAuditLog({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     entity_type: 'action_draft',
     entity_id: draft.id,
     event: 'approval_executed',
@@ -143,6 +165,7 @@ export async function executeFollowupMessage(
   });
   await tx.insertNotification({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     action_draft_id: draft.id,
     channel: 'in_app',
     title: 'Draf tindak lanjut siap dikirim',

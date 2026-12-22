@@ -1,7 +1,7 @@
 import type { Context } from 'hono';
 import { successResponse } from '../../helpers/response.js';
 import type { JobQueue } from '../../jobs/job-queue.dto.js';
-import type { AuthVariables } from '../../middleware/auth.js';
+import type { WorkspaceVariables } from '../../middleware/workspace.js';
 import type { ChatRepository } from './chat.dto.js';
 import {
   parseAfterSeq,
@@ -45,11 +45,12 @@ export function createChatHandlers(deps: ChatControllerDeps = {}) {
 
   return {
     async handleCreateConversation(
-      c: Context<{ Variables: AuthVariables }>,
+      c: Context<{ Variables: WorkspaceVariables }>,
     ): Promise<Response> {
       const user = c.get('user');
+      const workspaceId = c.get('workspaceId');
       const input = await parseCreateConversationRequest(c);
-      const created = await createConversation(user.id, input.title, repo);
+      const created = await createConversation(user.id, workspaceId, input.title, repo);
       return successResponse(
         c,
         toConversationResource(created),
@@ -59,30 +60,45 @@ export function createChatHandlers(deps: ChatControllerDeps = {}) {
     },
 
     async handleListConversations(
-      c: Context<{ Variables: AuthVariables }>,
+      c: Context<{ Variables: WorkspaceVariables }>,
     ): Promise<Response> {
       const user = c.get('user');
+      const workspaceId = c.get('workspaceId');
       const limit = parseListConversationsLimit(c);
-      const rows = await listConversations(user.id, limit, repo);
+      const rows = await listConversations(user.id, workspaceId, limit, repo);
       return successResponse(c, toConversationsListResource(rows));
     },
 
     async handleGetConversation(
-      c: Context<{ Variables: AuthVariables }>,
+      c: Context<{ Variables: WorkspaceVariables }>,
     ): Promise<Response> {
       const user = c.get('user');
+      const workspaceId = c.get('workspaceId');
       const conversationId = parseConversationIdParam(c);
       const limit = parseConversationMessagesLimit(c);
-      const detail = await getConversationDetail(conversationId, user.id, limit, repo);
+      const detail = await getConversationDetail(
+        conversationId,
+        user.id,
+        workspaceId,
+        limit,
+        repo,
+      );
       return successResponse(c, toConversationDetailResource(detail));
     },
 
     async handleEnqueueMessage(
-      c: Context<{ Variables: AuthVariables }>,
+      c: Context<{ Variables: WorkspaceVariables }>,
     ): Promise<Response> {
       const user = c.get('user');
+      const workspaceId = c.get('workspaceId');
       const input = await parseEnqueueMessageRequest(c);
-      const result = await enqueueMessageRun(user.id, input, repo, deps.jobQueue);
+      const result = await enqueueMessageRun(
+        user.id,
+        workspaceId,
+        input,
+        repo,
+        deps.jobQueue,
+      );
       const message = result.idempotent_replay
         ? 'Permintaan sudah masuk antrean sebelumnya'
         : 'Pesan diterima dan sedang diproses';
@@ -90,20 +106,22 @@ export function createChatHandlers(deps: ChatControllerDeps = {}) {
     },
 
     async handleGetRun(
-      c: Context<{ Variables: AuthVariables }>,
+      c: Context<{ Variables: WorkspaceVariables }>,
     ): Promise<Response> {
       const user = c.get('user');
+      const workspaceId = c.get('workspaceId');
       const runId = parseRunIdParam(c);
-      const detail = await getRunDetail(runId, user.id, repo);
+      const detail = await getRunDetail(runId, user.id, workspaceId, repo);
       return successResponse(c, toRunDetailResource(detail));
     },
 
     async handleCancelRun(
-      c: Context<{ Variables: AuthVariables }>,
+      c: Context<{ Variables: WorkspaceVariables }>,
     ): Promise<Response> {
       const user = c.get('user');
+      const workspaceId = c.get('workspaceId');
       const runId = parseRunIdParam(c);
-      const cancelled = await cancelAgentRun(runId, user.id, repo);
+      const cancelled = await cancelAgentRun(runId, user.id, workspaceId, repo);
       return successResponse(
         c,
         toAgentRunResource(cancelled),
@@ -112,15 +130,17 @@ export function createChatHandlers(deps: ChatControllerDeps = {}) {
     },
 
     async handleStreamRunEvents(
-      c: Context<{ Variables: AuthVariables }>,
+      c: Context<{ Variables: WorkspaceVariables }>,
     ): Promise<Response> {
       const user = c.get('user');
+      const workspaceId = c.get('workspaceId');
       const runId = parseRunIdParam(c);
       const afterSeq = parseAfterSeq(c);
-      const run = await requireRunForEvents(runId, user.id, repo);
+      const run = await requireRunForEvents(runId, user.id, workspaceId, repo);
       return createRunEventsSseResponse(c, {
         runId: run.id,
         userId: user.id,
+        workspaceId,
         afterSeq,
         initialStatus: run.status,
         repo,

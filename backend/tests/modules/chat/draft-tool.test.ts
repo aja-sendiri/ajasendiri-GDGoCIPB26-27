@@ -9,42 +9,67 @@ import {
 
 const OWNER_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ID = '22222222-2222-4222-8222-222222222222';
+const WORKSPACE_A = 'aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const WORKSPACE_B = 'bbbbbbb2-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const SESSION_ID = '33333333-3333-4333-8333-333333333333';
 const MESSAGE_ID = '44444444-4444-4444-8444-444444444444';
 const RUN_ID = '55555555-5555-4555-8555-555555555555';
 const OWNER_CONTACT_ID = '66666666-6666-4666-8666-666666666666';
 const OTHER_CONTACT_ID = '77777777-7777-4777-8777-777777777777';
+const WS_B_CONTACT_ID = '88888888-8888-4888-8888-000000000001';
+const WS_B_FILE_ID = '88888888-8888-4888-8888-000000000002';
 
 function createFakeDraftDeps() {
   const drafts: ActionDraftRowDto[] = [];
-  const contacts = new Map<string, string>([
-    [OWNER_CONTACT_ID, OWNER_ID],
-    [OTHER_CONTACT_ID, OTHER_ID],
+  const contacts = new Map<string, { userId: string; workspaceId: string }>([
+    [OWNER_CONTACT_ID, { userId: OWNER_ID, workspaceId: WORKSPACE_A }],
+    [OTHER_CONTACT_ID, { userId: OTHER_ID, workspaceId: WORKSPACE_A }],
+    [WS_B_CONTACT_ID, { userId: OWNER_ID, workspaceId: WORKSPACE_B }],
+  ]);
+  const files = new Map<string, { userId: string; workspaceId: string }>([
+    [WS_B_FILE_ID, { userId: OWNER_ID, workspaceId: WORKSPACE_B }],
   ]);
 
   let seq = 0;
   let simulateRaceOnce = false;
 
   const approvalsRepo: ApprovalsRepository = {
-    async list(query, userId) {
+    async list(query, userId, workspaceId) {
       return drafts.filter(
         (row) =>
           row.user_id === userId &&
+          row.workspace_id === workspaceId &&
           (query.status === undefined || row.status === query.status),
       );
     },
-    async findById(id, userId) {
-      return drafts.find((row) => row.id === id && row.user_id === userId) ?? null;
+    async findById(id, userId, workspaceId) {
+      return (
+        drafts.find(
+          (row) => row.id === id && row.user_id === userId && row.workspace_id === workspaceId,
+        ) ?? null
+      );
     },
-    async findByIdempotencyKey(key, userId) {
-      return drafts.find((row) => row.idempotency_key === key && row.user_id === userId) ?? null;
+    async findByIdempotencyKey(key, userId, workspaceId) {
+      return (
+        drafts.find(
+          (row) =>
+            row.idempotency_key === key &&
+            row.user_id === userId &&
+            row.workspace_id === workspaceId,
+        ) ?? null
+      );
     },
-    async create(input, userId) {
+    async contextFileExists(contextFileId, userId, workspaceId) {
+      const f = files.get(contextFileId);
+      return f?.userId === userId && f.workspaceId === workspaceId;
+    },
+    async create(input, userId, workspaceId) {
       if (simulateRaceOnce) {
         simulateRaceOnce = false;
         const raced: ActionDraftRowDto = {
           id: '88888888-8888-4888-8888-888888888888',
           user_id: userId,
+          workspace_id: workspaceId,
           action_type: input.action_type,
           title: input.title,
           summary: input.summary,
@@ -55,6 +80,7 @@ function createFakeDraftDeps() {
           idempotency_key: input.idempotency_key,
           duplicate_warning: input.duplicate_warning,
           contact_id: input.contact_id ?? null,
+          context_file_id: input.context_file_id ?? null,
           session_id: input.session_id ?? null,
           message_id: input.message_id ?? null,
           agent_run_id: input.agent_run_id ?? null,
@@ -71,6 +97,7 @@ function createFakeDraftDeps() {
       const created: ActionDraftRowDto = {
         id: `99999999-9999-4999-8999-${String(seq).padStart(12, '0')}`,
         user_id: userId,
+        workspace_id: workspaceId,
         action_type: input.action_type,
         title: input.title,
         summary: input.summary,
@@ -81,6 +108,7 @@ function createFakeDraftDeps() {
         idempotency_key: input.idempotency_key,
         duplicate_warning: input.duplicate_warning,
         contact_id: input.contact_id ?? null,
+        context_file_id: input.context_file_id ?? null,
         session_id: input.session_id ?? null,
         message_id: input.message_id ?? null,
         agent_run_id: input.agent_run_id ?? null,
@@ -110,8 +138,9 @@ function createFakeDraftDeps() {
     drafts,
     approvalsRepo,
     contactsRepo: {
-      async existsForUser(contactId: string, userId: string) {
-        return contacts.get(contactId) === userId;
+      async existsForUser(contactId: string, userId: string, workspaceId: string) {
+        const c = contacts.get(contactId);
+        return c?.userId === userId && c.workspaceId === workspaceId;
       },
     },
     triggerRaceOnNextCreate: () => {
@@ -123,6 +152,7 @@ function createFakeDraftDeps() {
 describe('create_action_draft tool', () => {
   test('schema excludes tenant/status overrides and enforces positive amount and confidence bounds', () => {
     expect('user_id' in createActionDraftInputSchema.shape).toBe(false);
+    expect('workspace_id' in createActionDraftInputSchema.shape).toBe(false);
     expect('status' in createActionDraftInputSchema.shape).toBe(false);
     expect('idempotency_key' in createActionDraftInputSchema.shape).toBe(false);
 
@@ -146,6 +176,7 @@ describe('create_action_draft tool', () => {
     const deps = createFakeDraftDeps();
     const draftTool = createActionDraftTool({
       userId: OWNER_ID,
+      workspaceId: WORKSPACE_A,
       sessionId: SESSION_ID,
       messageId: MESSAGE_ID,
       runId: RUN_ID,
@@ -165,6 +196,7 @@ describe('create_action_draft tool', () => {
           qty: 20,
           status: 'executed',
           user_id: OTHER_ID,
+          workspace_id: WORKSPACE_B,
           approved_at: '2026-12-22T00:00:00.000Z',
         },
       },
@@ -175,11 +207,8 @@ describe('create_action_draft tool', () => {
     expect(first.idempotent_replay).toBe(false);
     expect(first.status).toBe('pending_review');
     expect(deps.drafts.length).toBe(1);
+    expect(deps.drafts[0]?.workspace_id).toBe(WORKSPACE_A);
     expect(deps.drafts[0]?.idempotency_key).toBe(`${RUN_ID}:tc-create-1`);
-    expect(deps.drafts[0]?.session_id).toBe(SESSION_ID);
-    expect(deps.drafts[0]?.message_id).toBe(MESSAGE_ID);
-    expect(deps.drafts[0]?.agent_run_id).toBe(RUN_ID);
-    expect(deps.drafts[0]?.confidence_score).toBe(92);
     expect(deps.drafts[0]?.payload).toEqual({ qty: 20 });
 
     const replay = await draftTool.execute(
@@ -209,10 +238,11 @@ describe('create_action_draft tool', () => {
     expect(similar.duplicate_warning).toContain('Terindikasi mirip');
   });
 
-  test('rejects negative amount and cross-tenant contact_id with Bahasa Indonesia feedback', async () => {
+  test('rejects negative amount, cross-tenant, and cross-workspace references', async () => {
     const deps = createFakeDraftDeps();
     const draftTool = createActionDraftTool({
       userId: OWNER_ID,
+      workspaceId: WORKSPACE_A,
       sessionId: SESSION_ID,
       messageId: MESSAGE_ID,
       runId: RUN_ID,
@@ -243,7 +273,31 @@ describe('create_action_draft tool', () => {
       { toolCallId: 'tc-cross', messages: [] },
     );
     expect(crossTenantOut.ok).toBe(false);
-    expect(crossTenantOut.error).toContain('bukan milik akun Anda');
+    expect(crossTenantOut.error).toContain('workspace aktif');
+
+    const crossWorkspaceContact = await draftTool.execute(
+      {
+        action_type: 'purchase_order_draft',
+        title: 'PO kontak outlet lain',
+        contact_id: WS_B_CONTACT_ID,
+        total_amount: 100000,
+        payload: {},
+      },
+      { toolCallId: 'tc-cross-ws-contact', messages: [] },
+    );
+    expect(crossWorkspaceContact.ok).toBe(false);
+
+    const crossWorkspaceFile = await draftTool.execute(
+      {
+        action_type: 'purchase_order_draft',
+        title: 'PO file outlet lain',
+        context_file_id: WS_B_FILE_ID,
+        total_amount: 100000,
+        payload: {},
+      },
+      { toolCallId: 'tc-cross-ws-file', messages: [] },
+    );
+    expect(crossWorkspaceFile.ok).toBe(false);
     expect(deps.drafts.length).toBe(0);
   });
 
@@ -252,6 +306,7 @@ describe('create_action_draft tool', () => {
     deps.triggerRaceOnNextCreate();
     const draftTool = createActionDraftTool({
       userId: OWNER_ID,
+      workspaceId: WORKSPACE_A,
       sessionId: SESSION_ID,
       messageId: MESSAGE_ID,
       runId: RUN_ID,

@@ -14,6 +14,7 @@ function makeJob(overrides: Partial<JobRecord> = {}): JobRecord {
   return {
     id: '11111111-1111-4111-8111-111111111111',
     job_type: 'agent_run',
+    workspace_id: null,
     payload: { run_id: '22222222-2222-4222-8222-222222222222', secret_prompt: 'do-not-log' },
     idempotency_key: 'agent_run:22222222-2222-4222-8222-222222222222',
     status: 'running',

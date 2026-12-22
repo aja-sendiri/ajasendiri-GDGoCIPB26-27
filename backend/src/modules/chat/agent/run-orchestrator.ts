@@ -1,12 +1,9 @@
-import { generateText, isStepCount, type LanguageModel, type ToolSet } from 'ai';
-import { z } from 'zod';
+import { generateText, isStepCount, type LanguageModel } from 'ai';
 import { env } from '../../../config/env.js';
 import type { JobHandler } from '../../../jobs/worker-runner.js';
 import { getLanguageModel, toSanitizedAiException } from '../../../lib/ai.js';
 import { supabaseApprovalsRepository } from '../../approvals/approvals.service.js';
-import { createActionDraftTool } from '../tools/draft-tool.js';
 import {
-  createReadTools,
   createSupabaseReadToolsRepositories,
   type ReadToolsRepositories,
 } from '../tools/read-tools.js';
@@ -14,21 +11,15 @@ import type { AgentRunRepository } from './agent.dto.js';
 import { createSupabaseAgentRunRepository } from './agent.repository.js';
 import { AGENT_SYSTEM_INSTRUCTIONS, buildAgentMessages } from './prompts.js';
 import { createRunAbortGuard } from './run-abort-guard.js';
-import { wrapToolForObservability } from './run-tool-observer.js';
+import {
+  agentRunJobPayloadSchema,
+  buildOrchestratorTools,
+  clampMaxSteps,
+} from './run-orchestrator.helpers.js';
 
-const DEFAULT_MAX_STEPS = 6;
-const MIN_MAX_STEPS = 1;
-const MAX_MAX_STEPS = 12;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_CANCEL_POLL_INTERVAL_MS = 1_000;
 const DEFAULT_MAX_HISTORY_MESSAGES = 20;
-
-const agentRunJobPayloadSchema = z.object({
-  run_id: z.uuid(),
-  conversation_id: z.uuid(),
-  user_id: z.uuid(),
-  trigger_message_id: z.uuid(),
-});
 
 export interface AgentOrchestratorDependencies {
   readonly agentRepo: AgentRunRepository;
@@ -46,6 +37,7 @@ export interface AgentOrchestrationInput {
   readonly runId: string;
   readonly conversationId: string;
   readonly userId: string;
+  readonly workspaceId: string;
   readonly triggerMessageId: string;
   readonly attempt?: number | undefined;
   readonly signal?: AbortSignal | undefined;
@@ -57,21 +49,20 @@ export type AgentOrchestrationOutcome =
   | { readonly status: 'cancelled'; readonly stepsUsed: number }
   | { readonly status: 'skipped'; readonly reason: string };
 
-function clampMaxSteps(value: number | undefined): number {
-  const candidate = value ?? DEFAULT_MAX_STEPS;
-  if (!Number.isFinite(candidate)) {
-    return DEFAULT_MAX_STEPS;
-  }
-  return Math.min(Math.max(MIN_MAX_STEPS, Math.trunc(candidate)), MAX_MAX_STEPS);
-}
-
 export async function runAgentOrchestration(
   input: AgentOrchestrationInput,
   deps: AgentOrchestratorDependencies,
 ): Promise<AgentOrchestrationOutcome> {
-  const existingRun = await deps.agentRepo.findRunById(input.runId, input.userId);
+  const existingRun = await deps.agentRepo.findRunById(
+    input.runId,
+    input.userId,
+    input.workspaceId,
+  );
   if (existingRun === null) {
     return { status: 'skipped', reason: 'run_not_found' };
+  }
+  if (existingRun.workspace_id !== input.workspaceId) {
+    return { status: 'skipped', reason: 'workspace_mismatch' };
   }
   if (existingRun.status === 'cancelled') {
     return { status: 'cancelled', stepsUsed: existingRun.steps_used };
@@ -94,28 +85,36 @@ export async function runAgentOrchestration(
   const claimed = await deps.agentRepo.claimRun(
     input.runId,
     input.userId,
+    input.workspaceId,
     providerName,
     modelName,
     allowReclaimRunning,
   );
-  if (claimed === null) {
-    const latest = await deps.agentRepo.findRunById(input.runId, input.userId);
+  if (claimed === null || claimed.workspace_id !== input.workspaceId) {
+    const latest = await deps.agentRepo.findRunById(
+      input.runId,
+      input.userId,
+      input.workspaceId,
+    );
     if (latest?.status === 'cancelled') {
       return { status: 'cancelled', stepsUsed: latest.steps_used };
     }
     return { status: 'skipped', reason: 'run_not_claimable' };
   }
 
-  await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_started', {
-    provider: providerName,
-    model: modelName,
-    max_steps: maxSteps,
-  });
+  await deps.agentRepo.appendEvent(
+    input.runId,
+    input.userId,
+    input.workspaceId,
+    'run_started',
+    { provider: providerName, model: modelName, max_steps: maxSteps },
+  );
 
   let stepsUsed = 0;
   const abortGuard = createRunAbortGuard({
     runId: input.runId,
     userId: input.userId,
+    workspaceId: input.workspaceId,
     agentRepo: deps.agentRepo,
     timeoutMs,
     cancelPollMs,
@@ -123,73 +122,51 @@ export async function runAgentOrchestration(
   });
 
   try {
-    const preRunCancelled = await deps.agentRepo.isRunCancelled(input.runId, input.userId);
-    if (preRunCancelled) {
+    if (await deps.agentRepo.isRunCancelled(input.runId, input.userId, input.workspaceId)) {
       abortGuard.markCancelledByDb();
     }
 
     const history = await deps.agentRepo.listConversationMessages(
       input.conversationId,
       input.userId,
+      input.workspaceId,
       maxHistory,
     );
     const messages = buildAgentMessages(history, maxHistory);
     if (messages.length === 0) {
       const errorMessage = 'Tidak ada pesan pengguna untuk diproses.';
-      const failed = await deps.agentRepo.failRun(input.runId, input.userId, errorMessage, 0);
+      const failed = await deps.agentRepo.failRun(
+        input.runId,
+        input.userId,
+        input.workspaceId,
+        errorMessage,
+        0,
+      );
       if (failed) {
-        await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_failed', {
-          error: errorMessage,
-          steps_used: 0,
-        });
+        await deps.agentRepo.appendEvent(
+          input.runId,
+          input.userId,
+          input.workspaceId,
+          'run_failed',
+          { error: errorMessage, steps_used: 0 },
+        );
       }
       return { status: 'failed', stepsUsed: 0, errorMessage };
     }
 
-    const readTools = createReadTools(input.userId, deps.readRepos);
-    const draftTool = createActionDraftTool({
+    const tools = buildOrchestratorTools({
       userId: input.userId,
-      sessionId: input.conversationId,
-      messageId: input.triggerMessageId,
+      workspaceId: input.workspaceId,
+      conversationId: input.conversationId,
+      triggerMessageId: input.triggerMessageId,
       runId: input.runId,
-      approvalsRepo: deps.readRepos.approvals,
-      contactsRepo: deps.readRepos.contacts,
+      agentRepo: deps.agentRepo,
+      readRepos: deps.readRepos,
+      getCurrentStep: () => stepsUsed + 1,
     });
 
-    const observableContext = {
-      runId: input.runId,
-      userId: input.userId,
-      agentRepo: deps.agentRepo,
-      getCurrentStep: () => stepsUsed + 1,
-    };
-
-    const tools: ToolSet = {
-      read_products: wrapToolForObservability(
-        'read_products',
-        readTools.read_products,
-        observableContext,
-      ),
-      read_contacts: wrapToolForObservability(
-        'read_contacts',
-        readTools.read_contacts,
-        observableContext,
-      ),
-      read_approvals_history: wrapToolForObservability(
-        'read_approvals_history',
-        readTools.read_approvals_history,
-        observableContext,
-      ),
-      create_action_draft: wrapToolForObservability(
-        'create_action_draft',
-        draftTool,
-        observableContext,
-      ),
-    };
-
-    const model = deps.getModel();
-
     const result = await generateText({
-      model,
+      model: deps.getModel(),
       instructions: AGENT_SYSTEM_INSTRUCTIONS,
       messages,
       tools,
@@ -197,11 +174,17 @@ export async function runAgentOrchestration(
       abortSignal: abortGuard.signal,
       onStepEnd: async (event) => {
         stepsUsed += 1;
-        await deps.agentRepo.appendEvent(input.runId, input.userId, 'step_completed', {
-          step_number: stepsUsed,
-          finish_reason: event.finishReason,
-          tool_call_count: event.toolCalls.length,
-        });
+        await deps.agentRepo.appendEvent(
+          input.runId,
+          input.userId,
+          input.workspaceId,
+          'step_completed',
+          {
+            step_number: stepsUsed,
+            finish_reason: event.finishReason,
+            tool_call_count: event.toolCalls.length,
+          },
+        );
       },
     });
 
@@ -230,49 +213,51 @@ export async function runAgentOrchestration(
     const assistantMessage = await deps.agentRepo.saveAssistantMessage({
       conversation_id: input.conversationId,
       user_id: input.userId,
+      workspace_id: input.workspaceId,
       content: finalText,
       parts: [{ type: 'text', text: finalText }],
-      metadata: {
-        run_id: input.runId,
-        steps_used: stepsUsed,
-        provider: providerName,
-        model: modelName,
-      },
+      metadata: { run_id: input.runId, steps_used: stepsUsed, provider: providerName, model: modelName },
       idempotency_key: `assistant:${input.runId}`,
     });
 
-    const completed = await deps.agentRepo.completeRun(input.runId, input.userId, {
-      assistant_message_id: assistantMessage.id,
-      steps_used: stepsUsed,
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
-    });
+    const completed = await deps.agentRepo.completeRun(
+      input.runId,
+      input.userId,
+      input.workspaceId,
+      {
+        assistant_message_id: assistantMessage.id,
+        steps_used: stepsUsed,
+        input_tokens: inputTokens,
+        output_tokens: outputTokens,
+      },
+    );
 
     if (!completed) {
-      if (await deps.agentRepo.isRunCancelled(input.runId, input.userId)) {
+      if (await deps.agentRepo.isRunCancelled(input.runId, input.userId, input.workspaceId)) {
         return { status: 'cancelled', stepsUsed };
       }
       return { status: 'skipped', reason: 'run_state_changed' };
     }
 
-    await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_completed', {
-      assistant_message_id: assistantMessage.id,
-      steps_used: stepsUsed,
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
-    });
+    await deps.agentRepo.appendEvent(
+      input.runId,
+      input.userId,
+      input.workspaceId,
+      'run_completed',
+      {
+        assistant_message_id: assistantMessage.id,
+        steps_used: stepsUsed,
+        input_tokens: inputTokens,
+        output_tokens: outputTokens,
+      },
+    );
 
-    return {
-      status: 'completed',
-      stepsUsed,
-      assistantMessageId: assistantMessage.id,
-    };
+    return { status: 'completed', stepsUsed, assistantMessageId: assistantMessage.id };
   } catch (error: unknown) {
     const catchCancel = await abortGuard.cancelIfRequested(stepsUsed);
     if (catchCancel !== null) {
       return catchCancel;
     }
-
     const catchExternalAbort = await abortGuard.skipIfExternalAbort();
     if (catchExternalAbort !== null) {
       return catchExternalAbort;
@@ -282,14 +267,22 @@ export async function runAgentOrchestration(
       ? 'Waktu eksekusi agen melebihi batas yang ditentukan.'
       : toSanitizedAiException(error, providerName).message;
 
-    const failed = await deps.agentRepo.failRun(input.runId, input.userId, errorMessage, stepsUsed);
+    const failed = await deps.agentRepo.failRun(
+      input.runId,
+      input.userId,
+      input.workspaceId,
+      errorMessage,
+      stepsUsed,
+    );
     if (failed) {
-      await deps.agentRepo.appendEvent(input.runId, input.userId, 'run_failed', {
-        error: errorMessage,
-        steps_used: stepsUsed,
-      });
+      await deps.agentRepo.appendEvent(
+        input.runId,
+        input.userId,
+        input.workspaceId,
+        'run_failed',
+        { error: errorMessage, steps_used: stepsUsed },
+      );
     }
-
     return { status: 'failed', stepsUsed, errorMessage };
   } finally {
     abortGuard.cleanup();
@@ -325,6 +318,7 @@ export function createAgentRunJobHandler(
         runId: parsed.data.run_id,
         conversationId: parsed.data.conversation_id,
         userId: parsed.data.user_id,
+        workspaceId: parsed.data.workspace_id,
         triggerMessageId: parsed.data.trigger_message_id,
         attempt: job.attempts,
         signal,

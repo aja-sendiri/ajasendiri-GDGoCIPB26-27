@@ -21,14 +21,15 @@ const BACKOFF_BASE_MS = 5_000;
 const BACKOFF_MAX_MS = 300_000;
 
 const JOB_COLUMNS =
-  'id, job_type, payload, idempotency_key, status, attempts, max_attempts, run_after, locked_at, locked_until, worker_id, last_error, created_at, updated_at';
+  'id, job_type, workspace_id, payload, idempotency_key, status, attempts, max_attempts, run_after, locked_at, locked_until, worker_id, last_error, created_at, updated_at';
 
 const RETURNING_JOB_COLUMNS =
-  'jq.id, jq.job_type, jq.payload, jq.idempotency_key, jq.status, jq.attempts, jq.max_attempts, jq.run_after, jq.locked_at, jq.locked_until, jq.worker_id, jq.last_error, jq.created_at, jq.updated_at';
+  'jq.id, jq.job_type, jq.workspace_id, jq.payload, jq.idempotency_key, jq.status, jq.attempts, jq.max_attempts, jq.run_after, jq.locked_at, jq.locked_until, jq.worker_id, jq.last_error, jq.created_at, jq.updated_at';
 
 const jobRowSchema = z.object({
   id: z.string(),
   job_type: z.enum(['agent_run', 'execute_approved_action']),
+  workspace_id: z.string().nullable().default(null),
   payload: z.record(z.string(), z.unknown()).default({}),
   idempotency_key: z.string(),
   status: z.enum(['queued', 'running', 'retrying', 'completed', 'dead']),
@@ -124,6 +125,7 @@ export function createBunSqlExecutor(sql: SQL): SqlQueryExecutor {
 export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
   async function enqueueJob(
     jobType: JobType,
+    workspaceId: string,
     payload: Record<string, unknown>,
     idempotencyKey: string,
     options?: EnqueueJobOptions,
@@ -134,11 +136,11 @@ export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
     const serializedPayload = JSON.stringify(payload);
 
     const inserted = await target.query(
-      `insert into public.job_queue (job_type, payload, idempotency_key, status, attempts, max_attempts, run_after)
-       values ($1, $2::jsonb, $3, 'queued', 0, $4, $5::timestamptz)
+      `insert into public.job_queue (job_type, workspace_id, payload, idempotency_key, status, attempts, max_attempts, run_after)
+       values ($1, $2, $3::jsonb, $4, 'queued', 0, $5, $6::timestamptz)
        on conflict (idempotency_key) do nothing
        returning ${JOB_COLUMNS}`,
-      [jobType, serializedPayload, idempotencyKey, maxAttempts, runAfterIso],
+      [jobType, workspaceId, serializedPayload, idempotencyKey, maxAttempts, runAfterIso],
     );
 
     if (inserted[0] !== undefined) {
@@ -165,10 +167,12 @@ export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
       const idempotencyKey = options?.idempotencyKey ?? `agent_run:${payload.run_id}`;
       return enqueueJob(
         'agent_run',
+        payload.workspace_id,
         {
           run_id: payload.run_id,
           conversation_id: payload.conversation_id,
           user_id: payload.user_id,
+          workspace_id: payload.workspace_id,
           trigger_message_id: payload.trigger_message_id,
         },
         idempotencyKey,
@@ -183,9 +187,11 @@ export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
       const idempotencyKey = options?.idempotencyKey ?? `exec:${payload.draft_id}`;
       return enqueueJob(
         'execute_approved_action',
+        payload.workspace_id,
         {
           draft_id: payload.draft_id,
           user_id: payload.user_id,
+          workspace_id: payload.workspace_id,
         },
         idempotencyKey,
         options,

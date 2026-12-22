@@ -1,9 +1,6 @@
 import { Hono } from 'hono';
-import {
-  requireAuth,
-  requireAuthStrict,
-  type AuthVariables,
-} from '../../middleware/auth.js';
+import { requireAuth, requireAuthStrict } from '../../middleware/auth.js';
+import { requireWorkspace, type WorkspaceVariables } from '../../middleware/workspace.js';
 import {
   handleCreateApproval,
   handleDecideApproval,
@@ -12,10 +9,10 @@ import {
   handleShowApproval,
 } from './approvals.controller.js';
 
-export const approvalsRoute = new Hono<{ Variables: AuthVariables }>();
+export const approvalsRoute = new Hono<{ Variables: WorkspaceVariables }>();
 
-approvalsRoute.get('/', requireAuth, handleListApprovals);
-approvalsRoute.get('/:id', requireAuth, handleShowApproval);
-approvalsRoute.post('/', requireAuth, handleCreateApproval);
-approvalsRoute.patch('/:id/decision', requireAuthStrict, handleDecideApproval);
-approvalsRoute.delete('/:id', requireAuth, handleDeleteApproval);
+approvalsRoute.get('/', requireAuth, requireWorkspace, handleListApprovals);
+approvalsRoute.get('/:id', requireAuth, requireWorkspace, handleShowApproval);
+approvalsRoute.post('/', requireAuth, requireWorkspace, handleCreateApproval);
+approvalsRoute.patch('/:id/decision', requireAuthStrict, requireWorkspace, handleDecideApproval);
+approvalsRoute.delete('/:id', requireAuth, requireWorkspace, handleDeleteApproval);

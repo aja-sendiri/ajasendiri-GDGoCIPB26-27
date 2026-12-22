@@ -18,7 +18,7 @@ const CONTEXT_FILE_COLUMNS =
 const contextFileRowSchema = z.object({
   id: z.string(),
   user_id: z.string(),
-  workspace_id: z.string().nullable(),
+  workspace_id: z.string(),
   file_name: z.string(),
   source_type: contextSourceTypeSchema,
   storage_path: z.string().nullable(),
@@ -52,17 +52,18 @@ function parseRows(raw: unknown): ContextFileRowDto[] {
 }
 
 export const supabaseContextsRepository: ContextsRepository = {
-  async list(query: ListContextsQueryDto, userId: string): Promise<ContextFileRowDto[]> {
+  async list(
+    query: ListContextsQueryDto,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ContextFileRowDto[]> {
     const supabase = getSupabaseAdmin();
     let builder = supabase
       .from('context_files')
       .select(CONTEXT_FILE_COLUMNS)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .order('created_at', { ascending: false });
-
-    if (query.workspace_id !== undefined) {
-      builder = builder.eq('workspace_id', query.workspace_id);
-    }
 
     if (query.source_type !== undefined) {
       builder = builder.eq('source_type', query.source_type);
@@ -80,54 +81,48 @@ export const supabaseContextsRepository: ContextsRepository = {
     return parseRows(data ?? []);
   },
 
-  async findById(id: string, userId: string): Promise<ContextFileRowDto | null> {
+  async findById(
+    id: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ContextFileRowDto | null> {
     const supabase = getSupabaseAdmin();
-    const builder = supabase
+    const { data, error } = await supabase
       .from('context_files')
       .select(CONTEXT_FILE_COLUMNS)
       .eq('id', id)
-      .eq('user_id', userId);
+      .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
+      .maybeSingle();
 
-    const { data, error } = await builder.maybeSingle();
     if (error !== null) {
       throw new AppException(500, error.message);
     }
 
-    if (data === null) {
-      return null;
-    }
-
-    return parseRow(data);
+    return data === null ? null : parseRow(data);
   },
 
   async findDuplicateByHash(
     contentHash: string,
     userId: string,
-    workspaceId: string | null,
+    workspaceId: string,
   ): Promise<ContextFileRowDto | null> {
     const supabase = getSupabaseAdmin();
-    let builder = supabase
+    const { data, error } = await supabase
       .from('context_files')
       .select(CONTEXT_FILE_COLUMNS)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .eq('content_hash', contentHash)
       .order('created_at', { ascending: false })
-      .limit(1);
+      .limit(1)
+      .maybeSingle();
 
-    if (workspaceId !== null) {
-      builder = builder.eq('workspace_id', workspaceId);
-    }
-
-    const { data, error } = await builder.maybeSingle();
     if (error !== null) {
       throw new AppException(500, error.message);
     }
 
-    if (data === null) {
-      return null;
-    }
-
-    return parseRow(data);
+    return data === null ? null : parseRow(data);
   },
 
   async create(input: CreateContextRecordInput): Promise<ContextFileRowDto> {
@@ -145,15 +140,16 @@ export const supabaseContextsRepository: ContextsRepository = {
     return parseRow(data);
   },
 
-  async deleteById(id: string, userId: string): Promise<boolean> {
+  async deleteById(id: string, userId: string, workspaceId: string): Promise<boolean> {
     const supabase = getSupabaseAdmin();
-    const builder = supabase
+    const { data, error } = await supabase
       .from('context_files')
       .delete()
       .eq('id', id)
-      .eq('user_id', userId);
+      .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
+      .select('id');
 
-    const { data, error } = await builder.select('id');
     if (error !== null) {
       throw new AppException(500, error.message);
     }

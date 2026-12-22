@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { AppException } from '../../exceptions/app-exception.js';
 import { createSupabaseUserClient, getSupabaseAdmin } from '../../lib/supabase.js';
+import { ensureDefaultWorkspace } from '../workspaces/workspaces.service.js';
 import type {
   AuthAuditLogInputDto,
   AuthRepository,
@@ -89,8 +90,12 @@ export const supabaseAuthRepository: AuthRepository = {
 
   async recordAuditLog(entry: AuthAuditLogInputDto): Promise<void> {
     try {
+      const defaultWorkspace = await ensureDefaultWorkspace(entry.user_id);
       const supabase = getSupabaseAdmin();
-      const { error } = await supabase.from('audit_logs').insert(entry);
+      const { error } = await supabase.from('audit_logs').insert({
+        ...entry,
+        workspace_id: defaultWorkspace.id,
+      });
       if (error !== null) {
         console.error('Failed to write audit log:', error.message);
       }

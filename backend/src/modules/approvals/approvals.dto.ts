@@ -43,6 +43,7 @@ export interface CreateApprovalDto {
   readonly idempotency_key: string;
   readonly duplicate_warning: string | null;
   readonly contact_id?: string | null | undefined;
+  readonly context_file_id?: string | null | undefined;
   readonly session_id?: string | null | undefined;
   readonly message_id?: string | null | undefined;
   readonly agent_run_id?: string | null | undefined;
@@ -55,6 +56,7 @@ export interface ApprovalDecisionDto {
 export interface ActionDraftRowDto {
   readonly id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly action_type: ApprovalActionType;
   readonly title: string;
   readonly summary: string | null;
@@ -69,6 +71,7 @@ export interface ActionDraftRowDto {
   readonly created_at: string;
   readonly updated_at: string;
   readonly contact_id?: string | null | undefined;
+  readonly context_file_id?: string | null | undefined;
   readonly session_id?: string | null | undefined;
   readonly message_id?: string | null | undefined;
   readonly agent_run_id?: string | null | undefined;
@@ -76,6 +79,7 @@ export interface ActionDraftRowDto {
 
 export interface AuditLogInputDto {
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly entity_type: string;
   readonly entity_id: string;
   readonly event: string;
@@ -83,25 +87,53 @@ export interface AuditLogInputDto {
 }
 
 export interface ApprovalsRepository {
-  list(query: ListApprovalsQueryDto, userId: string): Promise<ActionDraftRowDto[]>;
-  findById(id: string, userId: string): Promise<ActionDraftRowDto | null>;
-  findByIdempotencyKey(idempotencyKey: string, userId: string): Promise<ActionDraftRowDto | null>;
-  create(input: CreateApprovalDto, userId: string): Promise<ActionDraftRowDto>;
+  list(
+    query: ListApprovalsQueryDto,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ActionDraftRowDto[]>;
+  findById(
+    id: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ActionDraftRowDto | null>;
+  findByIdempotencyKey(
+    idempotencyKey: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ActionDraftRowDto | null>;
+  contactExists?(
+    contactId: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<boolean>;
+  contextFileExists?(
+    contextFileId: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<boolean>;
+  create(
+    input: CreateApprovalDto,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ActionDraftRowDto>;
   transitionStatus(
     id: string,
     expectedStatus: ApprovalStatus,
     nextStatus: ApprovalStatus,
     reviewedAt: string,
     userId: string,
+    workspaceId: string,
   ): Promise<ActionDraftRowDto | null>;
   decideWithOutbox(
     id: string,
     nextStatus: 'approved' | 'rejected',
     reviewedAt: string,
     userId: string,
+    workspaceId: string,
     auditEntry: AuditLogInputDto,
     jobQueue?: JobQueue,
   ): Promise<ActionDraftRowDto | null>;
-  deleteById(id: string, userId: string): Promise<boolean>;
+  deleteById(id: string, userId: string, workspaceId: string): Promise<boolean>;
   recordAuditLog(entry: AuditLogInputDto): Promise<void>;
 }
