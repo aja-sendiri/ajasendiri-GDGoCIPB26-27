@@ -47,6 +47,14 @@ describe('approvals workspace scoping', () => {
       errorMessage: null,
       isRefreshing: false,
     });
+    expect(
+      resolveApprovalsForWorkspace(wsAState, null, 'Gagal memuat daftar workspace.'),
+    ).toEqual({
+      status: 'error',
+      items: [],
+      errorMessage: 'Gagal memuat daftar workspace.',
+      isRefreshing: false,
+    });
     expect(resolveApprovalsForWorkspace(wsAState, WS_B)).toEqual({
       status: 'loading',
       items: [],

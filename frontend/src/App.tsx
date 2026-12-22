@@ -21,8 +21,22 @@ interface AuthenticatedShellProps {
 function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
   const { pathname } = useLocation();
   const { user, signOut } = useAuth();
-  const { activeWorkspaceId } = useWorkspace();
-  const approvals = useApprovals(activeWorkspaceId);
+  const {
+    activeWorkspaceId,
+    error: workspaceError,
+    loading: workspaceLoading,
+    refreshWorkspaces,
+  } = useWorkspace();
+  const approvals = useApprovals(activeWorkspaceId, {
+    workspaceError:
+      workspaceError ??
+      (!workspaceLoading && activeWorkspaceId === null
+        ? 'Workspace aktif belum tersedia. Muat ulang untuk mencoba lagi.'
+        : null),
+    onRetryWorkspace: () => {
+      void refreshWorkspaces();
+    },
+  });
   const pageTitle = findNavItemByPath(pathname)?.label ?? 'Artha';
 
   const handleSignOut = useCallback(() => {

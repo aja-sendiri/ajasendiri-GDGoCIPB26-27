@@ -15,13 +15,32 @@ const EMPTY_ITEMS: readonly ActionDraft[] = [];
 export function resolveApprovalsForWorkspace(
   state: ScopedApprovalsSnapshot,
   activeWorkspaceId: string | null,
+  workspaceError: string | null = null,
 ): {
   readonly status: ApprovalsViewStatus;
   readonly items: readonly ActionDraft[];
   readonly errorMessage: string | null;
   readonly isRefreshing: boolean;
 } {
-  if (activeWorkspaceId === null || state.workspaceId !== activeWorkspaceId) {
+  if (activeWorkspaceId === null) {
+    if (workspaceError !== null) {
+      return {
+        status: 'error',
+        items: EMPTY_ITEMS,
+        errorMessage: workspaceError,
+        isRefreshing: false,
+      };
+    }
+
+    return {
+      status: 'loading',
+      items: EMPTY_ITEMS,
+      errorMessage: null,
+      isRefreshing: false,
+    };
+  }
+
+  if (state.workspaceId !== activeWorkspaceId) {
     return {
       status: 'loading',
       items: EMPTY_ITEMS,

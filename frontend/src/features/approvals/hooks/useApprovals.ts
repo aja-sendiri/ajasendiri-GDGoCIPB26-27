@@ -26,6 +26,11 @@ export interface ApprovalTabCounts {
   readonly executed: number;
 }
 
+export interface UseApprovalsOptions {
+  readonly workspaceError?: string | null | undefined;
+  readonly onRetryWorkspace?: (() => void) | undefined;
+}
+
 export interface UseApprovalsResult {
   readonly status: ApprovalsViewStatus;
   readonly activeTab: ApprovalTab;
@@ -67,7 +72,12 @@ function resolveErrorMessage(error: unknown): string {
   return 'Gagal memuat antrean persetujuan. Silakan coba lagi.';
 }
 
-export function useApprovals(activeWorkspaceId: string | null = null): UseApprovalsResult {
+export function useApprovals(
+  activeWorkspaceId: string | null = null,
+  options?: UseApprovalsOptions,
+): UseApprovalsResult {
+  const workspaceError = options?.workspaceError ?? null;
+  const onRetryWorkspace = options?.onRetryWorkspace;
   const [state, setState] = useState<ScopedApprovalsSnapshot>(INITIAL_STATE);
   const [activeTab, setActiveTab] = useState<ApprovalTab>('pending_review');
   const [pendingDecisionState, setPendingDecisionState] = useState<ScopedPendingDecision>({
@@ -83,7 +93,7 @@ export function useApprovals(activeWorkspaceId: string | null = null): UseApprov
     activeWorkspaceIdRef.current = activeWorkspaceId;
   }, [activeWorkspaceId]);
 
-  const resolved = resolveApprovalsForWorkspace(state, activeWorkspaceId);
+  const resolved = resolveApprovalsForWorkspace(state, activeWorkspaceId, workspaceError);
   const pendingDecision =
     pendingDecisionState.workspaceId === activeWorkspaceId
       ? pendingDecisionState.pending
@@ -91,6 +101,7 @@ export function useApprovals(activeWorkspaceId: string | null = null): UseApprov
 
   const refresh = useCallback(() => {
     if (activeWorkspaceId === null) {
+      onRetryWorkspace?.();
       return;
     }
     setState((previous) => {
@@ -104,7 +115,7 @@ export function useApprovals(activeWorkspaceId: string | null = null): UseApprov
       };
     });
     setRequestCount((count) => count + 1);
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, onRetryWorkspace]);
 
   useEffect(() => {
     if (activeWorkspaceId === null) {

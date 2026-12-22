@@ -6,6 +6,11 @@ import {
   shouldSkipWorkspaceHeader,
 } from '../src/lib/api-client';
 import {
+  computeAfterDeleteWorkspaces,
+  shouldApplyWorkspaceLoadResult,
+  shouldApplyWorkspaceMutation,
+} from '../src/features/workspaces/workspace-guards';
+import {
   canDeleteWorkspace,
   clearStoredWorkspaceId,
   getWorkspaceStorageKey,
@@ -149,5 +154,57 @@ describe('api-client X-Workspace-Id header injection', () => {
     expect(capturedHeaders[0]?.header).toBe(WS_1);
     expect(capturedHeaders[1]?.header).toBeNull();
     expect(capturedHeaders[2]?.header).toBe(WS_2);
+  });
+});
+
+describe('workspace async guards and mutation races', () => {
+  test('stale fetchWorkspaces resolving after mutation or user switch is rejected', async () => {
+    let latestSeq = 1;
+    let currentUserId: string | null = USER_A;
+
+    let resolveStaleFetch!: (value: Workspace[]) => void;
+    const staleFetch = new Promise<Workspace[]>((resolve) => {
+      resolveStaleFetch = resolve;
+    });
+
+    const staleSeq = latestSeq;
+    const staleUser = currentUserId;
+
+    latestSeq += 1;
+    const appliedAfterCreate = shouldApplyWorkspaceMutation(USER_A, currentUserId);
+    expect(appliedAfterCreate).toBe(true);
+
+    let appliedStale = false;
+    const consumer = staleFetch.then(() => {
+      if (shouldApplyWorkspaceLoadResult(staleSeq, latestSeq, staleUser, currentUserId, false)) {
+        appliedStale = true;
+      }
+    });
+    resolveStaleFetch([makeWorkspace({ id: WS_1 })]);
+    await consumer;
+    expect(appliedStale).toBe(false);
+
+    currentUserId = USER_B;
+    expect(shouldApplyWorkspaceMutation(USER_A, currentUserId)).toBe(false);
+    expect(shouldApplyWorkspaceLoadResult(latestSeq, latestSeq, USER_A, currentUserId, false)).toBe(
+      false,
+    );
+    expect(shouldApplyWorkspaceLoadResult(latestSeq, latestSeq, USER_B, currentUserId, true)).toBe(
+      false,
+    );
+  });
+
+  test('computeAfterDeleteWorkspaces preserves active workspace or falls back to default', () => {
+    const wsDefault = makeWorkspace({ id: WS_1, is_default: true });
+    const wsBranch = makeWorkspace({ id: WS_2, name: 'Cabang', is_default: false });
+
+    expect(computeAfterDeleteWorkspaces([wsDefault, wsBranch], WS_2, WS_2)).toEqual({
+      remaining: [wsDefault],
+      nextActiveId: WS_1,
+    });
+    expect(computeAfterDeleteWorkspaces([wsDefault, wsBranch], WS_1, WS_2)).toEqual({
+      remaining: [wsDefault],
+      nextActiveId: WS_1,
+    });
   });
 });

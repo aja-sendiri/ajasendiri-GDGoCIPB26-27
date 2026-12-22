@@ -10,6 +10,12 @@ import { useAuth } from '@/context/auth-context';
 import { ApiError, setActiveWorkspaceIdProvider } from '@/lib/api-client';
 import { WorkspaceContext, type WorkspaceContextValue } from './workspace-context-value';
 import {
+  computeAfterDeleteWorkspaces,
+  shouldApplyWorkspaceLoadResult,
+  shouldApplyWorkspaceMutation,
+  sortWorkspaces,
+} from './workspace-guards';
+import {
   createWorkspaceRequest,
   deleteWorkspaceRequest,
   fetchWorkspaces,
@@ -49,27 +55,20 @@ function resolveWorkspaceError(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function sortWorkspaces(items: readonly Workspace[]): Workspace[] {
-  return [...items].sort((left, right) => {
-    if (left.is_default !== right.is_default) {
-      return left.is_default ? -1 : 1;
-    }
-    return left.created_at.localeCompare(right.created_at);
-  });
-}
-
 export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
   const { user } = useAuth();
   const userId = user?.id ?? null;
 
   const [state, setState] = useState<WorkspaceState>({
     ownerUserId: null,
-    workspaces: [],
+    workspaces: EMPTY_WORKSPACES,
     activeWorkspaceId: null,
     loading: userId !== null,
     error: null,
   });
 
+  const userIdRef = useRef<string | null>(userId);
+  const workspacesRef = useRef<readonly Workspace[]>(EMPTY_WORKSPACES);
   const activeWorkspaceIdRef = useRef<string | null>(null);
   const requestSeqRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
@@ -79,6 +78,14 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
   const activeWorkspaceId = isCurrentUserState ? state.activeWorkspaceId : null;
   const loading = userId !== null && (!isCurrentUserState || state.loading);
   const error = isCurrentUserState ? state.error : null;
+
+  useEffect(() => {
+    userIdRef.current = userId;
+  }, [userId]);
+
+  useEffect(() => {
+    workspacesRef.current = workspaces;
+  }, [workspaces]);
 
   useEffect(() => {
     activeWorkspaceIdRef.current = activeWorkspaceId;
@@ -91,81 +98,121 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     };
   }, []);
 
-  const loadWorkspaces = useCallback(async (targetUserId: string): Promise<void> => {
-    loadAbortRef.current?.abort();
-
-    const controller = new AbortController();
-    loadAbortRef.current = controller;
+  const invalidatePendingLoads = useCallback(() => {
     requestSeqRef.current += 1;
-    const seq = requestSeqRef.current;
-
-    try {
-      const response = await fetchWorkspaces(controller.signal);
-      if (controller.signal.aborted || seq !== requestSeqRef.current) {
-        return;
-      }
-
-      const sorted = sortWorkspaces(response.items);
-      const storedId = readStoredWorkspaceId(targetUserId);
-      const resolvedId = resolveActiveWorkspaceId(sorted, storedId);
-
-      activeWorkspaceIdRef.current = resolvedId;
-      if (resolvedId !== null) {
-        writeStoredWorkspaceId(targetUserId, resolvedId);
-      } else {
-        clearStoredWorkspaceId(targetUserId);
-      }
-      setState({
-        ownerUserId: targetUserId,
-        workspaces: sorted,
-        activeWorkspaceId: resolvedId,
-        loading: false,
-        error: null,
-      });
-    } catch (err: unknown) {
-      if (controller.signal.aborted || isAbortError(err) || seq !== requestSeqRef.current) {
-        return;
-      }
-
-      activeWorkspaceIdRef.current = null;
-      setState({
-        ownerUserId: targetUserId,
-        workspaces: [],
-        activeWorkspaceId: null,
-        loading: false,
-        error: resolveWorkspaceError(err, 'Gagal memuat daftar workspace.'),
-      });
-    }
+    loadAbortRef.current?.abort();
+    loadAbortRef.current = null;
   }, []);
 
+  const persistActiveWorkspace = useCallback(
+    (targetUserId: string, nextId: string | null) => {
+      activeWorkspaceIdRef.current = nextId;
+      if (nextId === null) {
+        clearStoredWorkspaceId(targetUserId);
+      } else {
+        writeStoredWorkspaceId(targetUserId, nextId);
+      }
+    },
+    [],
+  );
+
+  const loadWorkspaces = useCallback(
+    async (targetUserId: string): Promise<void> => {
+      invalidatePendingLoads();
+
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
+      const seq = requestSeqRef.current;
+
+      try {
+        const response = await fetchWorkspaces(controller.signal);
+        if (
+          !shouldApplyWorkspaceLoadResult(
+            seq,
+            requestSeqRef.current,
+            targetUserId,
+            userIdRef.current,
+            controller.signal.aborted,
+          )
+        ) {
+          return;
+        }
+
+        const sorted = sortWorkspaces(response.items);
+        const resolvedId = resolveActiveWorkspaceId(
+          sorted,
+          readStoredWorkspaceId(targetUserId),
+        );
+
+        workspacesRef.current = sorted;
+        persistActiveWorkspace(targetUserId, resolvedId);
+        setState({
+          ownerUserId: targetUserId,
+          workspaces: sorted,
+          activeWorkspaceId: resolvedId,
+          loading: false,
+          error: null,
+        });
+      } catch (err: unknown) {
+        if (
+          isAbortError(err) ||
+          !shouldApplyWorkspaceLoadResult(
+            seq,
+            requestSeqRef.current,
+            targetUserId,
+            userIdRef.current,
+            controller.signal.aborted,
+          )
+        ) {
+          return;
+        }
+
+        workspacesRef.current = EMPTY_WORKSPACES;
+        activeWorkspaceIdRef.current = null;
+        setState({
+          ownerUserId: targetUserId,
+          workspaces: EMPTY_WORKSPACES,
+          activeWorkspaceId: null,
+          loading: false,
+          error: resolveWorkspaceError(err, 'Gagal memuat daftar workspace.'),
+        });
+      }
+    },
+    [invalidatePendingLoads, persistActiveWorkspace],
+  );
+
   useEffect(() => {
+    userIdRef.current = userId;
     if (userId === null) {
+      invalidatePendingLoads();
+      workspacesRef.current = EMPTY_WORKSPACES;
       activeWorkspaceIdRef.current = null;
-      loadAbortRef.current?.abort();
       return;
     }
 
+    invalidatePendingLoads();
     const controller = new AbortController();
-    loadAbortRef.current?.abort();
     loadAbortRef.current = controller;
-    requestSeqRef.current += 1;
     const seq = requestSeqRef.current;
 
     fetchWorkspaces(controller.signal)
       .then((response) => {
-        if (controller.signal.aborted || seq !== requestSeqRef.current) {
+        if (
+          !shouldApplyWorkspaceLoadResult(
+            seq,
+            requestSeqRef.current,
+            userId,
+            userIdRef.current,
+            controller.signal.aborted,
+          )
+        ) {
           return;
         }
         const sorted = sortWorkspaces(response.items);
-        const storedId = readStoredWorkspaceId(userId);
-        const resolvedId = resolveActiveWorkspaceId(sorted, storedId);
+        const resolvedId = resolveActiveWorkspaceId(sorted, readStoredWorkspaceId(userId));
 
-        activeWorkspaceIdRef.current = resolvedId;
-        if (resolvedId !== null) {
-          writeStoredWorkspaceId(userId, resolvedId);
-        } else {
-          clearStoredWorkspaceId(userId);
-        }
+        workspacesRef.current = sorted;
+        persistActiveWorkspace(userId, resolvedId);
         setState({
           ownerUserId: userId,
           workspaces: sorted,
@@ -175,13 +222,23 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
         });
       })
       .catch((err: unknown) => {
-        if (controller.signal.aborted || isAbortError(err) || seq !== requestSeqRef.current) {
+        if (
+          isAbortError(err) ||
+          !shouldApplyWorkspaceLoadResult(
+            seq,
+            requestSeqRef.current,
+            userId,
+            userIdRef.current,
+            controller.signal.aborted,
+          )
+        ) {
           return;
         }
+        workspacesRef.current = EMPTY_WORKSPACES;
         activeWorkspaceIdRef.current = null;
         setState({
           ownerUserId: userId,
-          workspaces: [],
+          workspaces: EMPTY_WORKSPACES,
           activeWorkspaceId: null,
           loading: false,
           error: resolveWorkspaceError(err, 'Gagal memuat daftar workspace.'),
@@ -191,35 +248,21 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     return () => {
       controller.abort();
     };
-  }, [userId]);
-
-  const applyActiveWorkspaceId = useCallback(
-    (nextId: string | null) => {
-      activeWorkspaceIdRef.current = nextId;
-      if (userId !== null) {
-        if (nextId === null) {
-          clearStoredWorkspaceId(userId);
-        } else {
-          writeStoredWorkspaceId(userId, nextId);
-        }
-      }
-      setState((previous) =>
-        previous.ownerUserId === userId
-          ? { ...previous, activeWorkspaceId: nextId }
-          : previous,
-      );
-    },
-    [userId],
-  );
+  }, [userId, invalidatePendingLoads, persistActiveWorkspace]);
 
   const setActiveWorkspaceId = useCallback(
     (workspaceId: string) => {
-      if (!workspaces.some((item) => item.id === workspaceId)) {
+      if (userId === null || !workspaces.some((item) => item.id === workspaceId)) {
         return;
       }
-      applyActiveWorkspaceId(workspaceId);
+      persistActiveWorkspace(userId, workspaceId);
+      setState((previous) =>
+        previous.ownerUserId === userId
+          ? { ...previous, activeWorkspaceId: workspaceId }
+          : previous,
+      );
     },
-    [workspaces, applyActiveWorkspaceId],
+    [userId, workspaces, persistActiveWorkspace],
   );
 
   const refreshWorkspaces = useCallback(async (): Promise<void> => {
@@ -237,81 +280,84 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
 
   const createWorkspace = useCallback(
     async (name: string): Promise<Workspace> => {
+      const requestUserId = userId;
       const created = await createWorkspaceRequest(name);
-      activeWorkspaceIdRef.current = created.id;
-      if (userId !== null) {
-        writeStoredWorkspaceId(userId, created.id);
+      if (requestUserId === null || !shouldApplyWorkspaceMutation(requestUserId, userIdRef.current)) {
+        return created;
       }
-      setState((previous) => ({
-        ownerUserId: userId,
-        workspaces: sortWorkspaces([
-          ...(previous.ownerUserId === userId ? previous.workspaces : []),
-          created,
-        ]),
+      invalidatePendingLoads();
+      const currentList =
+        workspacesRef.current === EMPTY_WORKSPACES ? [] : workspacesRef.current;
+      const nextList = sortWorkspaces([
+        ...currentList.filter((item) => item.id !== created.id),
+        created,
+      ]);
+      workspacesRef.current = nextList;
+      persistActiveWorkspace(requestUserId, created.id);
+      setState({
+        ownerUserId: requestUserId,
+        workspaces: nextList,
         activeWorkspaceId: created.id,
         loading: false,
         error: null,
-      }));
+      });
       return created;
     },
-    [userId],
+    [userId, invalidatePendingLoads, persistActiveWorkspace],
   );
 
   const updateWorkspace = useCallback(
     async (id: string, payload: UpdateWorkspacePayload): Promise<Workspace> => {
+      const requestUserId = userId;
       const updated = await updateWorkspaceRequest(id, payload);
-      setState((previous) => {
-        if (previous.ownerUserId !== userId) {
-          return previous;
-        }
-        return {
-          ...previous,
-          workspaces: sortWorkspaces(
-            previous.workspaces.map((item) => {
-              if (item.id === updated.id) {
-                return updated;
-              }
-              if (updated.is_default && item.is_default) {
-                return { ...item, is_default: false };
-              }
-              return item;
-            }),
-          ),
-        };
-      });
+      if (requestUserId === null || !shouldApplyWorkspaceMutation(requestUserId, userIdRef.current)) {
+        return updated;
+      }
+      invalidatePendingLoads();
+      const nextList = sortWorkspaces(
+        workspacesRef.current.map((item) => {
+          if (item.id === updated.id) {
+            return updated;
+          }
+          if (updated.is_default && item.is_default) {
+            return { ...item, is_default: false };
+          }
+          return item;
+        }),
+      );
+      workspacesRef.current = nextList;
+      setState((previous) =>
+        previous.ownerUserId === requestUserId
+          ? { ...previous, workspaces: nextList }
+          : previous,
+      );
       return updated;
     },
-    [userId],
+    [userId, invalidatePendingLoads],
   );
 
   const deleteWorkspace = useCallback(
     async (id: string): Promise<void> => {
+      const requestUserId = userId;
       await deleteWorkspaceRequest(id);
-      setState((previous) => {
-        if (previous.ownerUserId !== userId) {
-          return previous;
-        }
-        const remaining = sortWorkspaces(previous.workspaces.filter((item) => item.id !== id));
-        const nextActiveId =
-          previous.activeWorkspaceId === id
-            ? resolveActiveWorkspaceId(remaining, null)
-            : previous.activeWorkspaceId;
-        activeWorkspaceIdRef.current = nextActiveId;
-        if (userId !== null) {
-          if (nextActiveId === null) {
-            clearStoredWorkspaceId(userId);
-          } else {
-            writeStoredWorkspaceId(userId, nextActiveId);
-          }
-        }
-        return {
-          ...previous,
-          workspaces: remaining,
-          activeWorkspaceId: nextActiveId,
-        };
-      });
+      if (requestUserId === null || !shouldApplyWorkspaceMutation(requestUserId, userIdRef.current)) {
+        return;
+      }
+      invalidatePendingLoads();
+      const { remaining, nextActiveId } = computeAfterDeleteWorkspaces(
+        workspacesRef.current,
+        activeWorkspaceIdRef.current,
+        id,
+      );
+      workspacesRef.current = remaining;
+      persistActiveWorkspace(requestUserId, nextActiveId);
+      setState((previous) =>
+        previous.ownerUserId === requestUserId
+          ? { ...previous, workspaces: remaining, activeWorkspaceId: nextActiveId }
+          : previous,
+      );
     },
-    [userId],
+    [userId, invalidatePendingLoads, persistActiveWorkspace],
   );
 
   const activeWorkspace = useMemo(
