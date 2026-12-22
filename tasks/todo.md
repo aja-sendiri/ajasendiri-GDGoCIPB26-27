@@ -8,7 +8,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 
 ## Phase 1: Security Prerequisites, Health & AI Provider Adapter
 
-### T1: Enforce `requireAuth` and explicit `user_id` scoping on `/api/approvals`
+### [x] T1: Enforce `requireAuth` and explicit `user_id` scoping on `/api/approvals`
 - **Description:** Replace `resolveOptionalUserId(c)` with `requireAuth` on `/api/approvals`, remove the `findDefaultUserId()` fallback from `createApproval`, and require non-null `userId: string` across `ApprovalsRepository` queries so `getSupabaseAdmin()` cannot read or mutate rows across tenants.
 - **Acceptance criteria:**
   1. All 5 `/api/approvals` routes reject missing/malformed Bearer tokens with `401` JSON envelope.
@@ -19,7 +19,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/modules/approvals/approvals.route.ts`, `backend/src/modules/approvals/approvals.controller.ts`, `backend/src/modules/approvals/approvals.dto.ts`, `backend/src/modules/approvals/approvals.service.ts`, `backend/tests/modules/approvals.test.ts`
 - **Estimated scope:** `S`
 
-### T2: Add `GET /api/health` readiness endpoint
+### [x] T2: Add `GET /api/health` readiness endpoint
 - **Description:** Add a minimal `health` module exposing `GET /api/health` returning server liveness, uptime, and boolean readiness flags (`supabaseConfigured`, `aiConfigured`) without exposing secret values or internal URLs, enabling VPS/Docker healthchecks.
 - **Acceptance criteria:**
   1. `GET /api/health` returns `200` with `{ success: true, message, data }` envelope via `helpers/response.ts`.
@@ -30,7 +30,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/modules/health/health.route.ts`, `backend/src/modules/health/health.controller.ts`, `backend/src/routes/index.ts`, `backend/tests/modules/health.test.ts`
 - **Estimated scope:** `XS`
 
-### T3: Add AI/worker env config and provider-agnostic `backend/src/lib/ai.ts`
+### [x] T3: Add AI/worker env config and provider-agnostic `backend/src/lib/ai.ts`
 - **Description:** Extend `env.ts` and `.env.example` with `AI_PROVIDER`, `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, `AI_MAX_STEPS`, and worker poll/lease settings. Install `@ai-sdk/openai-compatible` (and `@ai-sdk/google` for optional Gemini native PDF / strict schema), build `backend/src/lib/ai.ts` factory plus Zod validation with bounded retry/repair helper, and log new dependencies in `docs/competition.md`.
 - **Acceptance criteria:**
   1. `getLanguageModel()` supports `'openai-compatible'`, `'google'`, and `'groq'` from env without hardcoding provider keys.
@@ -41,9 +41,9 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/package.json`, `backend/.env.example`, `backend/src/config/env.ts`, `backend/src/lib/ai.ts`, `backend/tests/lib/ai.test.ts` (plus attribution update in `docs/competition.md`)
 - **Estimated scope:** `M`
 
-### Checkpoint 1: Foundation
-- Confirm `T1`, `T2`, `T3` pass `bun run test && bun run typecheck && bun run build`.
-- Confirm `/api/approvals` refuses unauthenticated requests (`401`) and `docs/competition.md` reflects any added AI SDK packages.
+### [x] Checkpoint 1: Foundation
+- [x] Confirm `T1`, `T2`, `T3` pass `bun run test && bun run typecheck && bun run build`.
+- [x] Confirm `/api/approvals` refuses unauthenticated requests (`401`) and `docs/competition.md` reflects any added AI SDK packages.
 
 ---
 
@@ -61,11 +61,11 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Estimated scope:** `M`
 
 ### T5: Add migration for `job_queue` outbox and `action_drafts` traceability FKs
-- **Description:** Create a timestamped migration adding `public.job_queue` (`id`, `job_type`, `payload`, `idempotency_key` unique, `status`, `attempts`, `max_attempts`, `run_after`, `locked_at`, `locked_until`, `worker_id`, `last_error`, timestamps), partial index for `FOR UPDATE SKIP LOCKED` polling, `service_role`-only access (no `authenticated` table grant), plus nullable traceability FKs on `public.action_drafts` (`session_id` or `conversation_id` referencing `public.conversations(id)`, `message_id`, `agent_run_id`) with `on delete set null`. Keep `document_id` -> `context_file_id`, `risk_level`, `workspace_id`, and `'executing'` alignment in `T19a` after `feat/files` merges; never edit `0001_initial_schema.sql`.
+- **Description:** Create a timestamped migration adding `public.job_queue` (`id`, `job_type`, `payload`, `idempotency_key` unique, `status`, `attempts`, `max_attempts`, `run_after`, `locked_at`, `locked_until`, `worker_id`, `last_error`, timestamps), partial index for `FOR UPDATE SKIP LOCKED` polling, `service_role`-only access (no `authenticated` table grant), plus nullable traceability FKs on `public.action_drafts` (`session_id` referencing `public.conversations(id)`, `message_id`, `agent_run_id`) with `on delete set null`. Keep `document_id` -> `context_file_id`, `risk_level`, `workspace_id`, and `'executing'` alignment in `T19a` after `feat/files` merges; never edit `0001_initial_schema.sql`.
 - **Acceptance criteria:**
   1. `job_queue` enforces `UNIQUE (idempotency_key)` and has partial index on `(run_after, created_at) WHERE status IN ('queued', 'retrying')`.
   2. `job_queue` enables RLS with `service_role` grants and revokes direct `authenticated` write access.
-  3. `action_drafts` keeps full backward compatibility (new FK columns are nullable, avoiding duplicate session ID columns once `session_id` <-> `conversations.id` is confirmed) and reversible `-- @down`.
+  3. `action_drafts` keeps full backward compatibility (new FK columns are nullable, using `session_id` directly referencing `public.conversations(id)` with no duplicate `conversation_id` column) and reversible `-- @down`.
 - **Verification:** `cd backend && bun run test && bun run migrate:status` (plus SQL inspection)
 - **Dependencies:** `T4`
 - **Files likely touched:** `backend/src/db/migrations/<timestamp>_create_job_queue_and_draft_links.sql`, `backend/tests/cli/migration-cli.test.ts`
@@ -254,35 +254,35 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 Agreement with Ozakae/Dico (2026-12-22): canonical file table and private bucket are **`public.context_files` + `context-files`** (`origin/feat/files` @ `ff8f973`, awaiting PR merge into `main`, no force push). Ozakae will delete the unused `receipts` bucket in the Supabase dashboard. Never edit `0001_initial_schema.sql`; apply all schema changes through new timestamped migrations after the `feat/files` PR merges.
 
 ### T19a: `[WAITING ON PR feat/files]` Add migration aligning `action_drafts` and `chat_message_files` to `public.context_files`
-- **Description:** After `feat/files` merges to `main`, create a new timestamped migration (`-- @up` / `-- @down`) that replaces `action_drafts.document_id` with `context_file_id` (`uuid references public.context_files(id) on delete set null`), adds nullable/safe-default `risk_level`, `workspace_id`, and `session_id` (mapped/reused directly as FK to `public.conversations(id)` so there are no duplicate session columns), extends status check to include `'executing'` (`pending_review | approved | executing | rejected | executed | failed`), adds `chat_message_files` join table referencing `public.context_files(id)` with RLS + `service_role` grants, and applies the atomic `confidence_score` vs. `ai_confidence` decision once confirmed.
+- **Description:** After `feat/files` merges to `main`, create a new timestamped migration (`-- @up` / `-- @down`) that replaces `action_drafts.document_id` with `context_file_id` (`uuid references public.context_files(id) on delete set null`), adds nullable/safe-default `risk_level`, `workspace_id`, and `session_id` (referencing `public.conversations(id)` directly, no duplicate `conversation_id` column), extends status check to include `'executing'` (`pending_review | approved | executing | rejected | executed | failed`), adds `chat_message_files` join table referencing `public.context_files(id)` with RLS + `service_role` grants, and keeps `confidence_score` unchanged (owner decision 2026-12-22).
 - **Acceptance criteria:**
-  1. `action_drafts` references `public.context_files(id)` via `context_file_id`, allows `'executing'` status, and keeps existing `POST /api/approvals` payloads valid via nullable/safe defaults.
+  1. `action_drafts` references `public.context_files(id)` via `context_file_id`, allows `'executing'` status, keeps `confidence_score`, and keeps existing `POST /api/approvals` payloads valid via nullable/safe defaults.
   2. `session_id` maps directly to `public.conversations(id)` without creating a duplicate session concept.
   3. Reversible `-- @down` block, RLS, and `service_role` grants pass `migrate:status` and migration CLI tests.
 - **Verification:** `cd backend && bun run test && bun run migrate:status`
-- **Dependencies:** PR `feat/files` merged to `main`, `T4`, owner confirmation on `confidence_score` vs. `ai_confidence` and `session_id` <-> `conversations.id`
+- **Dependencies:** PR `feat/files` merged to `main`, `T4`
 - **Files likely touched:** `backend/src/db/migrations/<timestamp>_align_action_drafts_and_context_files.sql`, `backend/tests/cli/migration-cli.test.ts`, `docs/database.md`
 - **Estimated scope:** `M`
 
-### T19b: `[WAITING ON PR feat/files]` Update backend `approvals` enum for `'executing'` (and optional `ai_confidence` rename)
-- **Description:** Update backend `approvals` DTO, Zod request/row schemas, resource mapper, and unit tests to support `'executing'` status (`pending_review | approved | executing | rejected | executed | failed`), plus atomic rename of `confidence_score` -> `ai_confidence` ONLY if confirmed in Open Question #2.
+### T19b: `[WAITING ON PR feat/files]` Update backend `approvals` enum for `'executing'`
+- **Description:** Update backend `approvals` DTO, Zod request/row schemas, resource mapper, and unit tests to support `'executing'` status (`pending_review | approved | executing | rejected | executed | failed`) while keeping `confidence_score` unchanged (owner decision 2026-12-22).
 - **Acceptance criteria:**
   1. `GET /api/approvals?status=executing` and row validation accept `'executing'` cleanly without `500` errors.
   2. `approvals.test.ts` covers `'executing'` transition serialization and preserves `409` guards on non-pending decisions.
-  3. If `confidence_score` is renamed, zero leftover `confidence_score` references remain in backend `approvals`.
+  3. `confidence_score` contract remains unchanged across backend `approvals`.
 - **Verification:** `cd backend && bun run test && bun run typecheck && bun run build`
 - **Dependencies:** `T19a`
 - **Files likely touched:** `backend/src/modules/approvals/approvals.dto.ts`, `backend/src/modules/approvals/approvals.request.ts`, `backend/src/modules/approvals/approvals.resource.ts`, `backend/tests/modules/approvals.test.ts`
 - **Estimated scope:** `S`
 
-### T19c: `[WAITING ON PR feat/files]` Update frontend `approvals` enum, badge, and counts for `'executing'` (and optional `ai_confidence` rename)
-- **Description:** Update frontend `approvals` Zod schema, card status badge map, list tab labels/badges (Bahasa Indonesia copy, e.g. *Sedang dijalankan*), and `useApprovals` status counters/filter logic to handle `'executing'` explicitly (and rename `confidence_score` -> `ai_confidence` atomically with `T19b` ONLY if confirmed).
+### T19c: `[WAITING ON PR feat/files]` Update frontend `approvals` enum, badge, and counts for `'executing'`
+- **Description:** Update frontend `approvals` Zod schema, card status badge map, list tab labels/badges (Bahasa Indonesia copy, e.g. *Sedang dijalankan*), and `useApprovals` status counters/filter logic to handle `'executing'` explicitly while keeping `confidence_score` unchanged (owner decision 2026-12-22).
 - **Acceptance criteria:**
   1. `approvalStatusSchema` accepts `'executing'` and `approval-card.tsx` renders an accessible Bahasa Indonesia status badge.
   2. `useApprovals.ts` and `approval-list.tsx` count/filter `'executing'` drafts cleanly without dropping items from tabs.
   3. `cd frontend && bun run lint && bun run build` passes with zero TypeScript or ESLint errors.
 - **Verification:** `cd frontend && bun run lint && bun run build`
-- **Dependencies:** `T19a` (coordinate atomic merge with `T19b` if renaming `confidence_score`)
+- **Dependencies:** `T19a`
 - **Files likely touched:** `frontend/src/features/approvals/types/schema.ts`, `frontend/src/features/approvals/components/approval-card.tsx`, `frontend/src/features/approvals/components/approval-list.tsx`, `frontend/src/features/approvals/hooks/useApprovals.ts`
 - **Estimated scope:** `S`
 

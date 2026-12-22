@@ -31,7 +31,7 @@ Build the backend-first **Chat AI** module for **Artha** (`aja-sendiri/artha#13`
    - Real-time progress uses **Supabase Realtime** plus a replayable SSE endpoint (`GET /api/chat/runs/:runId/events`) honoring `Last-Event-ID`.
 
 3. **Persistent HITL & Full Audit Traceability**
-   - Every mutating AI action creates a `pending_review` row in `public.action_drafts` with deterministic `idempotency_key` (`<runId>:<toolCallId>`) and links back to the originating `conversation_id`, `message_id`, and `agent_run_id`.
+   - Every mutating AI action creates a `pending_review` row in `public.action_drafts` with deterministic `idempotency_key` (`<runId>:<toolCallId>`) and links back to the originating `session_id` (referencing `public.conversations(id)`), `message_id`, and `agent_run_id`.
    - Target `action_drafts` lifecycle (aligned with `#15` agreement, activated via new migration in `T19a`): `pending_review` -> `approved` -> `executing` -> `executed` / `failed` (or `pending_review` -> `rejected`).
    - Full persistence of `agent_runs`, `agent_run_events`, and `tool_calls` in Postgres provides replayability, cost/latency visibility, and transparent jury demo traceability.
    - Post-approval execution (`approved` -> `executing` -> `executed` / `failed`) runs through the same transactional outbox + Postgres worker with DB-level idempotency checks.
@@ -40,9 +40,9 @@ Build the backend-first **Chat AI** module for **Artha** (`aja-sendiri/artha#13`
    - **Canonical table & bucket:** `public.context_files` + private Storage bucket `context-files` (`origin/feat/files` @ `ff8f973`). Ozakae will merge `origin/feat/files` via PR (no force push) and delete the unused `receipts` bucket in the Supabase dashboard.
    - **Post-merge `action_drafts` alignment (new timestamped migration, never edit `0001_initial_schema.sql`):**
      - Replace `document_id` with `context_file_id` (`uuid references public.context_files(id) on delete set null`; safe because BE/FE `approvals` do not read `document_id`).
-     - Add nullable / safe-default columns `risk_level`, `workspace_id`, and `session_id` so existing `POST /api/approvals` payloads remain compatible. Design note: ensure `session_id` maps directly to `public.conversations(id)` so Artha does not maintain two duplicate session concepts.
+     - Add nullable / safe-default columns `risk_level`, `workspace_id`, and `session_id` so existing `POST /api/approvals` payloads remain compatible. **Owner decision (2026-12-22):** `session_id` is a single concept referencing `public.conversations(id)` directly (no duplicate `conversation_id` column).
      - Extend status check constraint to include `'executing'` (`pending_review | approved | executing | rejected | executed | failed`) and update BE/FE `approvals` enums, badges, and tab counts atomically (`T19b` and `T19c`).
-     - Pending confirmation: keep `confidence_score` (currently live on `action_drafts` and BE/FE `approvals`) or atomically rename to `ai_confidence` across DB + BE + FE `approvals`.
+     - **Owner decision (2026-12-22):** Keep `confidence_score` on `public.action_drafts` and BE/FE `approvals` (do not rename to `ai_confidence`).
    - Agent tools stay decoupled behind `FileContextRepository` until the `feat/files` PR merges and `T19a` to `T21` land.
 
 5. **Mandatory Security Prerequisite**
@@ -193,8 +193,8 @@ Detailed acceptance criteria, verification commands, dependencies, file lists (`
 | Groq `tools` + `response_format` `400` conflict & tight free-tier TPM (~8K TPM) | P1 | Agent loop fails or hits rate limits during live demo | Never mix `tools` and `Output.object` in one Groq call (use 2-pass split); avoid Groq free tier as sole live-demo backend |
 | Orphaned worker lease, timeouts, or duplicate execution | P1 | Stuck `queued`/`running` runs or double ledger entries | Use short claim transactions with `locked_until` leases, stale-lease sweeper, `attempts`/backoff, deterministic `idempotency_key` (`UNIQUE`), and DB transaction checks on execution |
 | Migration ordering before `feat/files` PR merges (`origin/feat/files` @ `ff8f973`) | P1 | Foreign key `context_file_id` fails if applied before `public.context_files` exists; deleting `receipts` early breaks references | Wait for `feat/files` PR merge to `main`, then add new timestamped migration (`T19a`); never edit `0001_initial_schema.sql`; delete `receipts` bucket in Supabase dashboard only after merge & code cleanup |
-| `confidence_score` vs. `ai_confidence` schema drift on `action_drafts` | P1 | Renaming `confidence_score` without updating BE/FE `approvals` breaks live API parsing and UI rendering | Keep `confidence_score` until owner confirms; if renaming to `ai_confidence`, ship DB migration (`T19a`), BE (`T19b`), and FE (`T19c`) together atomically |
-| Duplicate session concept (`session_id` vs. `conversations.id`) | P2 | Two unlinked session IDs fragment traceability between chat runs and approval drafts | Map/reuse `session_id` directly as FK to `public.conversations(id)` (or standardize on a single canonical column name) before applying `T19a` |
+| `confidence_score` vs. `ai_confidence` schema drift on `action_drafts` | P1 | Renaming `confidence_score` without updating BE/FE `approvals` breaks live API parsing and UI rendering | Resolved (2026-12-22): keep `confidence_score` across DB, BE, and FE `approvals` |
+| Duplicate session concept (`session_id` vs. `conversations.id`) | P2 | Two unlinked session IDs fragment traceability between chat runs and approval drafts | Resolved (2026-12-22): standardize on `session_id` referencing `public.conversations(id)` directly (no duplicate `conversation_id` column) |
 | Unhardened `contexts.parser.ts` on `origin/feat/files` (ZIP-bomb, PDF hang, naive CSV split) | P1 | Server OOM, event-loop freeze, malformed extracted rows | Pre-scan ZIP entries + count actual inflated bytes; cap PDF `pages` & `maxImageSize` in isolated worker with hard timeout; replace naive CSV split before wiring `#15` |
 | 9Router upstream stability or ToS compliance during live demo | P1 | Demo outage or unexpected model switching | Require a stable hosted gateway endpoint (never fragile localhost tunnel), verify upstream ToS, and keep an env-switchable backup provider (`@ai-sdk/google` paid or Ollama Cloud) |
 | Unlocalized English copy/email templates from `feat/auth` (`#23`) | P2 | Violates Tech League 2026 Bahasa Indonesia UI policy | Keep all new Chat AI user-facing error messages and notification copy in Bahasa Indonesia with foreign technical terms in *italic*; track `#23` cleanup separately |
@@ -205,8 +205,6 @@ Detailed acceptance criteria, verification commands, dependencies, file lists (`
 ## Open Questions
 
 1. **PR `feat/files` merge & `receipts` cleanup timing:** `origin/feat/files` is at `ff8f973` with no PR opened yet. When will Ozakae open/merge the PR and remove the unused `receipts` bucket in Supabase dashboard so `T19a` to `T21` can start?
-2. **`confidence_score` vs. `ai_confidence` on `action_drafts`:** Keep the live `confidence_score` column (used across BE/FE `approvals`) or atomically rename it to `ai_confidence` in DB + BE (`T19b`) + FE (`T19c`)?
-3. **`session_id` <-> `conversations.id` mapping:** Standardize on `session_id` referencing `public.conversations(id)` (avoiding a separate `conversation_id` column on `action_drafts`), or keep `conversation_id` and drop the extra `session_id` alias?
-4. **Hosting topology for API + persistent worker:** Which target platform (VPS, Railway, Fly.io, or Docker Compose host) will run the Hono API server and the persistent `bun run worker` process continuously through `2027-01-19 23:59 WIB`?
-5. **Production/demo LLM provider tier & env keys:** Which primary and fallback credentials will be provisioned for the live demo (Paid Gemini Tier vs. hosted 9Router endpoint vs. Ollama Cloud Pro/Pay-as-you-go)?
-6. **Loop & budget thresholds:** What exact default caps should apply to `stopWhen: isStepCount(n)` (proposed `6` to `8`), per-run token budget, max tool output characters, and daily agent-run rate limit per user?
+2. **Hosting topology for API + persistent worker:** Which target platform (VPS, Railway, Fly.io, or Docker Compose host) will run the Hono API server and the persistent `bun run worker` process continuously through `2027-01-19 23:59 WIB`?
+3. **Production/demo LLM provider tier & env keys:** Which primary and fallback credentials will be provisioned for the live demo (Paid Gemini Tier vs. hosted 9Router endpoint vs. Ollama Cloud Pro/Pay-as-you-go)?
+4. **Loop & budget thresholds:** What exact default caps should apply to `stopWhen: isStepCount(n)` (proposed `6` to `8`), per-run token budget, max tool output characters, and daily agent-run rate limit per user?
