@@ -8,6 +8,7 @@ import { findNavItemByPath } from '@/config/navigation';
 import { useAuth } from '@/context/auth-context';
 import { useApprovals } from '@/features/approvals';
 import { AuthCallbackPage, AuthPage } from '@/features/auth';
+import { WorkspaceProvider } from '@/features/workspaces/workspace-context';
 import { useTheme, type ThemeMode } from '@/hooks/useTheme';
 import { MainLayout } from '@/layouts/main.layout';
 import { AppRoutes } from '@/routes';
@@ -56,7 +57,11 @@ function App() {
         <Route element={<ProtectedRoute />}>
           <Route
             path="/*"
-            element={<AuthenticatedShell theme={theme} onToggleTheme={toggleTheme} />}
+            element={
+              <WorkspaceProvider>
+                <AuthenticatedShell theme={theme} onToggleTheme={toggleTheme} />
+              </WorkspaceProvider>
+            }
           />
         </Route>
       </Routes>

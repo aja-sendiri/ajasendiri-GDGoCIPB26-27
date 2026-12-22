@@ -36,6 +36,8 @@ interface WorkspaceState {
   readonly error: string | null;
 }
 
+const EMPTY_WORKSPACES: readonly Workspace[] = [];
+
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
@@ -73,7 +75,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
   const loadAbortRef = useRef<AbortController | null>(null);
 
   const isCurrentUserState = state.ownerUserId === userId;
-  const workspaces = isCurrentUserState ? state.workspaces : [];
+  const workspaces = isCurrentUserState ? state.workspaces : EMPTY_WORKSPACES;
   const activeWorkspaceId = isCurrentUserState ? state.activeWorkspaceId : null;
   const loading = userId !== null && (!isCurrentUserState || state.loading);
   const error = isCurrentUserState ? state.error : null;
