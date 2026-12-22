@@ -10,10 +10,12 @@ Generate new modules with `cd backend && bun run make:modules <name...> [--minim
 | :--- | :--- |
 | `<name>.route.ts` | Create Hono sub-router (`<name>Route`) and bind handlers; auto-mounted in `src/routes/index.ts` via `bun run routes:sync` |
 | `<name>.controller.ts` | Resolve auth, validate inputs via request helpers, call service, return `successResponse()` |
-| `<name>.service.ts` | Domain rules, state transitions, audit logging, repository adapter with explicit column lists and Zod row parsing |
+| `<name>.service.ts` | Domain rules, state transitions, audit logging, and repository adapter (or delegates to `<name>.repository.ts` when extracted) |
 | `<name>.request.ts` | Zod schemas and parsers for params, query, and JSON body |
-| `<name>.dto.ts` | Internal input/output types and repository interface |
+| `<name>.dto.ts` | Internal input/output types and repository interface only (no runtime DB adapters) |
 | `<name>.resource.ts` | Map DB rows to public response shape and omit internal fields |
+
+Optional role-named sub-files when a module grows beyond the 6-file layout (see [AGENTS.md](../AGENTS.md) for the file-size rule): `<name>.repository.ts` (Supabase/SQL adapter), `<name>.schemas.ts` (shared DB column lists and Zod row schemas), and `<name>.transactions.ts` (transactional SQL workflows). Shared Postgres URL, `timestampSchema`, and unique-violation helpers live in [backend/src/lib/db-helpers.ts](../backend/src/lib/db-helpers.ts).
 
 ### Layering & Modularity
 
@@ -99,4 +101,4 @@ Tests live in `backend/tests/` and run with `cd backend && bun run test` (`bun t
 
 ## CLI Commands
 
-Defined in [backend/package.json](../backend/package.json) and [backend/src/cli/index.ts](../backend/src/cli/index.ts): `dev`, `routes:sync`, `make:modules`, `make:migration`, `migrate`, `migrate:status`, `migrate:rollback`, `migrate:fresh`, `seed`, `test`, `typecheck`, `build`, `start`, `worker`.
+Defined in [backend/package.json](../backend/package.json) and [backend/src/cli/index.ts](../backend/src/cli/index.ts): `dev`, `routes:sync`, `make:modules`, `make:migration`, `migrate`, `migrate:status`, `migrate:rollback`, `migrate:fresh`, `seed`, `check:file-size`, `test`, `typecheck`, `build`, `start`, `worker`.

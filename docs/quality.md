@@ -28,8 +28,8 @@ There is currently **no `.github/workflows/` CI pipeline** on `main`; all checks
 
 | Scope | Required Checks |
 | :--- | :--- |
-| Backend code or CLI | `cd backend && bun run test && bun run typecheck && bun run build` |
-| Frontend code | `cd frontend && bun run lint && bun run build` |
+| Backend code or CLI | `cd backend && bun run test && bun run typecheck && bun run build` (`typecheck` and `build` include `check:file-size`) |
+| Frontend code | `cd frontend && bun run lint && bun run build` (plus `cd backend && bun run check:file-size` for source-size limits) |
 | Database migrations | Check SQL `-- @up` / `-- @down`, `grant ... to service_role`, RLS, and `bun run migrate:status` when DB is reachable |
 | Docs-only changes | Verify all relative links resolve, claims match live files, and no secrets or fabricated facts appear |
 

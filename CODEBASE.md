@@ -35,7 +35,7 @@ Compact architecture index for **Artha** (`main` branch). Read the linked doc un
 | Artifact | Convention | Example |
 | :--- | :--- | :--- |
 | Directories | `kebab-case` | `src/features/approvals/` |
-| Backend module files / export | `<module>.<role>.ts` / `<module>Route` | `approvals.service.ts`, `approvalsRoute` |
+| Backend module files / export | `<module>.<role>.ts` / `<module>Route` | `approvals.service.ts`, `chat.repository.ts`, `approvalsRoute` |
 | Frontend feature files | `kebab-case.<role>.tsx` | `approvals.page.tsx`, `approval-card.tsx` |
 | Frontend hooks & API helpers | `camelCase.ts` | `useApprovals.ts`, `getApprovals.ts` |
 | SQL tables & columns | `snake_case` (plural tables) | `action_drafts`, `idempotency_key` |
