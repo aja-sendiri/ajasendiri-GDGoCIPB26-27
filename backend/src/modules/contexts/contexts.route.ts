@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { AppException } from '../../exceptions/app-exception.js';
-import { requireAuth, type AuthVariables } from '../../middleware/auth.js';
+import { requireAuth } from '../../middleware/auth.js';
+import { requireWorkspace, type WorkspaceVariables } from '../../middleware/workspace.js';
 import {
   handleDeleteContext,
   handleListContexts,
@@ -11,9 +12,9 @@ import {
 } from './contexts.controller.js';
 import { MAX_UPLOAD_BYTES } from './contexts.request.js';
 
-export const contextsRoute = new Hono<{ Variables: AuthVariables }>();
+export const contextsRoute = new Hono<{ Variables: WorkspaceVariables }>();
 
-contextsRoute.use('*', requireAuth);
+contextsRoute.use('*', requireAuth, requireWorkspace);
 
 contextsRoute.get('/', handleListContexts);
 contextsRoute.get('/:id', handleShowContext);

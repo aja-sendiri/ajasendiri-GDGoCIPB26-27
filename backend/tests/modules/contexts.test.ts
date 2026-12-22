@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'bun:test';
-import { app } from '../../src/app.js';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
+import { app } from '../../src/app.js';
+import { AppException } from '../../src/exceptions/app-exception.js';
 import type {
   ContextAuditLogInputDto,
   ContextFileRowDto,
@@ -22,12 +23,16 @@ import { toContextCreateResource } from '../../src/modules/contexts/contexts.res
 import {
   computeSha256Hex,
   deleteContextFile,
+  findContextById,
   isOwnedStoragePath,
+  listContexts,
   registerContextFile,
   uploadContextFile,
 } from '../../src/modules/contexts/contexts.service.js';
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
+const WORKSPACE_A = 'aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const WORKSPACE_B = 'bbbbbbb2-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 function createMockRepository(initialRows: ContextFileRowDto[] = []): {
   repo: ContextsRepository;
@@ -42,12 +47,9 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
   const auditEvents: ContextAuditLogInputDto[] = [];
 
   const repo: ContextsRepository = {
-    async list(query: ListContextsQueryDto, userId: string) {
+    async list(query: ListContextsQueryDto, userId: string, workspaceId: string) {
       return rows.filter((row) => {
-        if (row.user_id !== userId) return false;
-        if (query.workspace_id !== undefined && row.workspace_id !== query.workspace_id) {
-          return false;
-        }
+        if (row.user_id !== userId || row.workspace_id !== workspaceId) return false;
         if (query.source_type !== undefined && row.source_type !== query.source_type) {
           return false;
         }
@@ -57,19 +59,20 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
         return true;
       });
     },
-    async findById(id: string, userId: string) {
+    async findById(id: string, userId: string, workspaceId: string) {
       return (
-        rows.find((row) => row.id === id && row.user_id === userId) ??
-        null
+        rows.find(
+          (row) => row.id === id && row.user_id === userId && row.workspace_id === workspaceId,
+        ) ?? null
       );
     },
-    async findDuplicateByHash(contentHash: string, userId: string, workspaceId: string | null) {
+    async findDuplicateByHash(contentHash: string, userId: string, workspaceId: string) {
       return (
         rows.find(
           (row) =>
             row.user_id === userId &&
-            row.content_hash === contentHash &&
-            (workspaceId === null || row.workspace_id === workspaceId),
+            row.workspace_id === workspaceId &&
+            row.content_hash === contentHash,
         ) ?? null
       );
     },
@@ -95,9 +98,9 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
       rows.push(row);
       return row;
     },
-    async deleteById(id: string, userId: string) {
+    async deleteById(id: string, userId: string, workspaceId: string) {
       const idx = rows.findIndex(
-        (row) => row.id === id && row.user_id === userId,
+        (row) => row.id === id && row.user_id === userId && row.workspace_id === workspaceId,
       );
       if (idx === -1) return false;
       rows.splice(idx, 1);
@@ -191,7 +194,7 @@ describe('contexts.service', () => {
     assert.equal(hashA, hashB);
   });
 
-  it('flags duplicate uploads with warning without blocking', async () => {
+  it('flags duplicate uploads within the same workspace without colliding across workspaces', async () => {
     const { repo, uploadedPaths, auditEvents } = createMockRepository();
     const bytes = new TextEncoder().encode('sku,qty\nKOP-01,5');
 
@@ -205,14 +208,32 @@ describe('contexts.service', () => {
         bytes,
       },
       USER_ID,
+      WORKSPACE_A,
       repo,
     );
     assert.equal(first.duplicateMatch, null);
+    assert.equal(first.row.workspace_id, WORKSPACE_A);
     assert.equal(toContextCreateResource(first.row, first.duplicateMatch).is_duplicate, false);
+
+    const otherWorkspace = await uploadContextFile(
+      {
+        workspace_id: null,
+        file_name: 'stok-outlet-b.csv',
+        mime_type: 'text/csv',
+        file_size: bytes.byteLength,
+        source_type: 'xlsx',
+        bytes,
+      },
+      USER_ID,
+      WORKSPACE_B,
+      repo,
+    );
+    assert.equal(otherWorkspace.duplicateMatch, null);
+    assert.equal(otherWorkspace.row.workspace_id, WORKSPACE_B);
 
     const second = await uploadContextFile(
       {
-        workspace_id: null,
+        workspace_id: WORKSPACE_A,
         file_name: 'stok-copy.csv',
         mime_type: 'text/csv',
         file_size: bytes.byteLength,
@@ -220,39 +241,99 @@ describe('contexts.service', () => {
         bytes,
       },
       USER_ID,
+      WORKSPACE_A,
       repo,
     );
     const resource = toContextCreateResource(second.row, second.duplicateMatch);
     assert.equal(resource.is_duplicate, true);
     assert.equal(resource.duplicate_of_id, first.row.id);
     assert.ok(resource.duplicate_warning?.includes('stok.csv'));
-    assert.equal(uploadedPaths.length, 2);
-    assert.equal(auditEvents.length, 2);
+    assert.equal(uploadedPaths.length, 3);
+    assert.ok(uploadedPaths[0]?.startsWith(`${USER_ID}/${WORKSPACE_A}/`));
+    assert.ok(uploadedPaths[1]?.startsWith(`${USER_ID}/${WORKSPACE_B}/`));
+    assert.equal(auditEvents.length, 3);
+    assert.equal(auditEvents[0]?.workspace_id, WORKSPACE_A);
+    assert.equal(auditEvents[1]?.workspace_id, WORKSPACE_B);
   });
 
-  it('registers chat_text and removes storage file on delete', async () => {
+  it('registers chat_text, isolates across workspaces, and removes storage file on delete', async () => {
     const { repo, rows, removedPaths } = createMockRepository();
     const created = await registerContextFile(
       {
         workspace_id: null,
         file_name: 'chat-wa.txt',
         source_type: 'chat_text',
-        storage_path: `${USER_ID}/default/chat-wa.txt`,
+        storage_path: `${USER_ID}/${WORKSPACE_A}/chat-wa.txt`,
         mime_type: 'text/plain',
         file_size: 24,
         content_hash: 'a'.repeat(64),
         raw_text: 'Pesan kopi arabika 10 kg',
       },
       USER_ID,
+      WORKSPACE_A,
       repo,
     );
 
     assert.equal(created.row.ai_status, 'completed');
     assert.equal(rows.length, 1);
 
-    await deleteContextFile(created.row.id, USER_ID, repo);
+    assert.equal((await listContexts({}, USER_ID, WORKSPACE_B, repo)).length, 0);
+    await assert.rejects(
+      findContextById(created.row.id, USER_ID, WORKSPACE_B, repo),
+      (err: unknown) => err instanceof AppException && err.statusCode === 404,
+    );
+    await assert.rejects(
+      deleteContextFile(created.row.id, USER_ID, WORKSPACE_B, repo),
+      (err: unknown) => err instanceof AppException && err.statusCode === 404,
+    );
+
+    await deleteContextFile(created.row.id, USER_ID, WORKSPACE_A, repo);
     assert.equal(rows.length, 0);
-    assert.deepEqual(removedPaths, [`${USER_ID}/default/chat-wa.txt`]);
+    assert.deepEqual(removedPaths, [`${USER_ID}/${WORKSPACE_A}/chat-wa.txt`]);
+  });
+
+  it('rejects conflicting workspace_id query or body values against active workspace', async () => {
+    const { repo } = createMockRepository();
+    const bytes = new TextEncoder().encode('sku,qty\nKOP-01,5');
+
+    await assert.rejects(
+      listContexts({ workspace_id: WORKSPACE_B }, USER_ID, WORKSPACE_A, repo),
+      (err: unknown) => err instanceof AppException && err.statusCode === 400,
+    );
+    await assert.rejects(
+      registerContextFile(
+        {
+          workspace_id: WORKSPACE_B,
+          file_name: 'chat.txt',
+          source_type: 'chat_text',
+          storage_path: null,
+          mime_type: 'text/plain',
+          file_size: 10,
+          content_hash: 'd'.repeat(64),
+          raw_text: 'halo',
+        },
+        USER_ID,
+        WORKSPACE_A,
+        repo,
+      ),
+      (err: unknown) => err instanceof AppException && err.statusCode === 400,
+    );
+    await assert.rejects(
+      uploadContextFile(
+        {
+          workspace_id: WORKSPACE_B,
+          file_name: 'stok.csv',
+          mime_type: 'text/csv',
+          file_size: bytes.byteLength,
+          source_type: 'xlsx',
+          bytes,
+        },
+        USER_ID,
+        WORKSPACE_A,
+        repo,
+      ),
+      (err: unknown) => err instanceof AppException && err.statusCode === 400,
+    );
   });
 });
 
@@ -296,7 +377,7 @@ describe('contexts guards', () => {
     assert.equal(result.aiStatus, 'failed');
   });
 
-  it('refuses to register a storage_path outside the user folder', async () => {
+  it('refuses to register a storage_path outside the owner workspace folder', async () => {
     const { repo } = createMockRepository();
     await assert.rejects(
       registerContextFile(
@@ -311,8 +392,28 @@ describe('contexts guards', () => {
           raw_text: null,
         },
         USER_ID,
+        WORKSPACE_A,
         repo,
       ),
+      (err: unknown) => err instanceof AppException && err.statusCode === 403,
+    );
+    await assert.rejects(
+      registerContextFile(
+        {
+          workspace_id: null,
+          file_name: 'nota.pdf',
+          source_type: 'pdf',
+          storage_path: `${USER_ID}/${WORKSPACE_B}/nota.pdf`,
+          mime_type: 'application/pdf',
+          file_size: 10,
+          content_hash: 'b'.repeat(64),
+          raw_text: null,
+        },
+        USER_ID,
+        WORKSPACE_A,
+        repo,
+      ),
+      (err: unknown) => err instanceof AppException && err.statusCode === 403,
     );
   });
 
@@ -333,6 +434,7 @@ describe('contexts guards', () => {
           bytes,
         },
         USER_ID,
+        WORKSPACE_A,
         repo,
       ),
     );
@@ -342,8 +444,9 @@ describe('contexts guards', () => {
 });
 
 describe('contexts storage path and image guards', () => {
-  it('accepts only clean paths inside the owner folder', () => {
-    assert.equal(isOwnedStoragePath(`${USER_ID}/default/nota.pdf`, USER_ID), true);
+  it('accepts only clean paths inside the owner workspace folder', () => {
+    assert.equal(isOwnedStoragePath(`${USER_ID}/${WORKSPACE_A}/nota.pdf`, USER_ID, WORKSPACE_A), true);
+    assert.equal(isOwnedStoragePath(`${USER_ID}/${WORKSPACE_B}/nota.pdf`, USER_ID, WORKSPACE_A), false);
     const unsafe = [
       `${USER_ID}/../other-user/default/nota.pdf`,
       `${USER_ID}/./nota.pdf`,
@@ -356,7 +459,7 @@ describe('contexts storage path and image guards', () => {
       `/${USER_ID}/nota.pdf`,
     ];
     for (const path of unsafe) {
-      assert.equal(isOwnedStoragePath(path, USER_ID), false, path);
+      assert.equal(isOwnedStoragePath(path, USER_ID, WORKSPACE_A), false, path);
     }
   });
 
@@ -364,7 +467,7 @@ describe('contexts storage path and image guards', () => {
     const { repo, rows, removedPaths } = createMockRepository();
     const created = await repo.create({
       user_id: USER_ID,
-      workspace_id: null,
+      workspace_id: WORKSPACE_A,
       file_name: 'legacy.pdf',
       source_type: 'pdf',
       storage_path: `${USER_ID}/../other-user/nota.pdf`,
@@ -376,7 +479,7 @@ describe('contexts storage path and image guards', () => {
       ai_confidence: null,
       error_message: null,
     });
-    await deleteContextFile(created.id, USER_ID, repo);
+    await deleteContextFile(created.id, USER_ID, WORKSPACE_A, repo);
     assert.equal(rows.length, 0);
     assert.deepEqual(removedPaths, []);
   });

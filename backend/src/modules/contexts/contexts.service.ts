@@ -20,26 +20,47 @@ export async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
 
 export function buildContextStoragePath(
   userId: string,
-  workspaceId: string | null,
+  workspaceId: string,
   fileName: string,
 ): string {
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'file';
-  const workspaceSegment = workspaceId ?? 'default';
-  return `${userId}/${workspaceSegment}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeName}`;
+  return `${userId}/${workspaceId}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeName}`;
 }
 
 const UNSAFE_PATH_SEGMENT = /[\\%\u0000-\u001f\u007f]/;
 
-export function isOwnedStoragePath(path: string, ownerId: string): boolean {
+export function isOwnedStoragePath(
+  path: string,
+  ownerId: string,
+  workspaceId?: string,
+): boolean {
   const segments = path.split('/');
-  return (
-    segments.length >= 2 &&
-    segments[0] === ownerId &&
-    segments.every(
-      (segment) =>
-        segment !== '' && segment !== '.' && segment !== '..' && !UNSAFE_PATH_SEGMENT.test(segment),
-    )
+  if (segments.length < 2 || segments[0] !== ownerId) {
+    return false;
+  }
+  if (workspaceId !== undefined && (segments.length < 3 || segments[1] !== workspaceId)) {
+    return false;
+  }
+  return segments.every(
+    (segment) =>
+      segment !== '' && segment !== '.' && segment !== '..' && !UNSAFE_PATH_SEGMENT.test(segment),
   );
+}
+
+function assertMatchingWorkspaceId(
+  requestedWorkspaceId: string | null | undefined,
+  activeWorkspaceId: string,
+): void {
+  if (
+    requestedWorkspaceId !== undefined &&
+    requestedWorkspaceId !== null &&
+    requestedWorkspaceId !== activeWorkspaceId
+  ) {
+    throw new AppException(
+      400,
+      'workspace_id pada permintaan tidak cocok dengan header X-Workspace-Id.',
+    );
+  }
 }
 
 export interface CreateContextOutcome {
@@ -50,17 +71,20 @@ export interface CreateContextOutcome {
 export async function listContexts(
   query: ListContextsQueryDto,
   userId: string,
+  workspaceId: string,
   repo: ContextsRepository = supabaseContextsRepository,
 ): Promise<ContextFileRowDto[]> {
-  return repo.list(query, userId);
+  assertMatchingWorkspaceId(query.workspace_id, workspaceId);
+  return repo.list(query, userId, workspaceId);
 }
 
 export async function findContextById(
   id: string,
   userId: string,
+  workspaceId: string,
   repo: ContextsRepository = supabaseContextsRepository,
 ): Promise<ContextFileRowDto> {
-  const row = await repo.findById(id, userId);
+  const row = await repo.findById(id, userId, workspaceId);
   if (row === null) {
     throw new AppException(404, 'Context file not found');
   }
@@ -70,23 +94,27 @@ export async function findContextById(
 export async function registerContextFile(
   input: RegisterContextDto,
   userId: string,
+  workspaceId: string,
   repo: ContextsRepository = supabaseContextsRepository,
 ): Promise<CreateContextOutcome> {
-  const ownerId = userId;
-  if (input.storage_path !== null && !isOwnedStoragePath(input.storage_path, ownerId)) {
-    throw new AppException(403, 'storage_path harus berada di folder milik Anda sendiri');
+  assertMatchingWorkspaceId(input.workspace_id, workspaceId);
+  if (
+    input.storage_path !== null &&
+    !isOwnedStoragePath(input.storage_path, userId, workspaceId)
+  ) {
+    throw new AppException(403, 'storage_path harus berada di folder workspace milik Anda sendiri');
   }
 
   const duplicateMatch = await repo.findDuplicateByHash(
     input.content_hash,
-    ownerId,
-    input.workspace_id,
+    userId,
+    workspaceId,
   );
 
   const isChatText = input.source_type === 'chat_text' && input.raw_text !== null;
   const row = await repo.create({
-    user_id: ownerId,
-    workspace_id: input.workspace_id,
+    user_id: userId,
+    workspace_id: workspaceId,
     file_name: input.file_name,
     source_type: input.source_type,
     storage_path: input.storage_path,
@@ -106,7 +134,8 @@ export async function registerContextFile(
   });
 
   await repo.recordAuditLog({
-    user_id: ownerId,
+    user_id: userId,
+    workspace_id: workspaceId,
     entity_type: 'context_file',
     entity_id: row.id,
     event: 'context_file_registered',
@@ -124,23 +153,20 @@ export async function registerContextFile(
 export async function uploadContextFile(
   input: UploadContextDto,
   userId: string,
+  workspaceId: string,
   repo: ContextsRepository = supabaseContextsRepository,
 ): Promise<CreateContextOutcome> {
-  const ownerId = userId;
+  assertMatchingWorkspaceId(input.workspace_id, workspaceId);
   assertFileSignature(input.source_type, input.file_name, input.bytes);
 
   const contentHash = await computeSha256Hex(input.bytes);
   const duplicateMatch = await repo.findDuplicateByHash(
     contentHash,
-    ownerId,
-    input.workspace_id,
+    userId,
+    workspaceId,
   );
 
-  const storagePath = buildContextStoragePath(
-    ownerId,
-    input.workspace_id,
-    input.file_name,
-  );
+  const storagePath = buildContextStoragePath(userId, workspaceId, input.file_name);
 
   await repo.uploadToStorage(storagePath, input.bytes, input.mime_type);
 
@@ -152,8 +178,8 @@ export async function uploadContextFile(
   });
 
   const record = {
-    user_id: ownerId,
-    workspace_id: input.workspace_id,
+    user_id: userId,
+    workspace_id: workspaceId,
     file_name: input.file_name,
     source_type: input.source_type,
     storage_path: storagePath,
@@ -175,7 +201,8 @@ export async function uploadContextFile(
   }
 
   await repo.recordAuditLog({
-    user_id: ownerId,
+    user_id: userId,
+    workspace_id: workspaceId,
     entity_type: 'context_file',
     entity_id: row.id,
     event: 'context_file_uploaded',
@@ -194,24 +221,29 @@ export async function uploadContextFile(
 export async function deleteContextFile(
   id: string,
   userId: string,
+  workspaceId: string,
   repo: ContextsRepository = supabaseContextsRepository,
 ): Promise<void> {
-  const existing = await repo.findById(id, userId);
+  const existing = await repo.findById(id, userId, workspaceId);
   if (existing === null) {
     throw new AppException(404, 'Context file not found');
   }
 
-  const deleted = await repo.deleteById(id, userId);
+  const deleted = await repo.deleteById(id, userId, workspaceId);
   if (!deleted) {
     throw new AppException(404, 'Context file not found');
   }
 
-  if (existing.storage_path !== null && isOwnedStoragePath(existing.storage_path, userId)) {
+  if (
+    existing.storage_path !== null &&
+    isOwnedStoragePath(existing.storage_path, userId, workspaceId)
+  ) {
     await repo.removeFromStorage(existing.storage_path);
   }
 
   await repo.recordAuditLog({
     user_id: existing.user_id,
+    workspace_id: existing.workspace_id,
     entity_type: 'context_file',
     entity_id: existing.id,
     event: 'context_file_deleted',
