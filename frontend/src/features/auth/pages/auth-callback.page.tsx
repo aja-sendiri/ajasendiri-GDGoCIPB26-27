@@ -81,12 +81,7 @@ export function AuthCallbackPage() {
   }
 
   if (!timedOut && (loading || hasCode)) {
-    return (
-      <AuthLoadingCard
-        title="Verifying authentication"
-        description="Finishing your session, please wait a moment."
-      />
-    );
+    return <AuthLoadingCard />;
   }
 
   return (
