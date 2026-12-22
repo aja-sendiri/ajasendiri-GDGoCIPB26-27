@@ -3,6 +3,7 @@ import type { ApprovalActionType, ApprovalStatus, AuditLogInputDto } from '../..
 export interface ExecutableDraftRow {
   readonly id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly action_type: ApprovalActionType;
   readonly title: string;
   readonly summary: string | null;
@@ -14,6 +15,7 @@ export interface ExecutableDraftRow {
 
 export interface TransactionUpsertInput {
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly action_draft_id: string;
   readonly contact_id: string | null;
   readonly type: 'purchase' | 'sale' | 'adjustment';
@@ -25,6 +27,7 @@ export interface TransactionUpsertInput {
 
 export interface StockMovementInsertInput {
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly product_id: string;
   readonly transaction_id: string | null;
   readonly delta_qty: number;
@@ -33,6 +36,7 @@ export interface StockMovementInsertInput {
 
 export interface NotificationInsertInput {
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly action_draft_id: string;
   readonly channel: 'in_app';
   readonly title: string;
@@ -40,29 +44,45 @@ export interface NotificationInsertInput {
 }
 
 export interface ApprovalExecutorTx {
-  claimApprovedDraft(draftId: string, userId: string): Promise<ExecutableDraftRow | null>;
+  claimApprovedDraft(
+    draftId: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ExecutableDraftRow | null>;
   upsertTransaction(input: TransactionUpsertInput): Promise<{ readonly id: string }>;
   adjustProductStock(
     productId: string,
     userId: string,
+    workspaceId: string,
     deltaQty: number,
   ): Promise<{ readonly id: string; readonly name: string; readonly stock_qty: number } | null>;
   getProductForUser(
     productId: string,
     userId: string,
+    workspaceId: string,
   ): Promise<{ readonly id: string; readonly name: string; readonly stock_qty: number } | null>;
   insertStockMovement(input: StockMovementInsertInput): Promise<void>;
-  markDraftExecuted(draftId: string, userId: string, executedAt: string): Promise<boolean>;
+  markDraftExecuted(
+    draftId: string,
+    userId: string,
+    workspaceId: string,
+    executedAt: string,
+  ): Promise<boolean>;
   insertAuditLog(entry: AuditLogInputDto): Promise<void>;
   insertNotification(input: NotificationInsertInput): Promise<void>;
 }
 
 export interface ApprovalExecutorRepository {
-  findDraft(draftId: string, userId: string): Promise<ExecutableDraftRow | null>;
+  findDraft(
+    draftId: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ExecutableDraftRow | null>;
   runInTransaction<T>(fn: (tx: ApprovalExecutorTx) => Promise<T>): Promise<T>;
   markDraftFailed(
     draftId: string,
     userId: string,
+    workspaceId: string,
     sanitizedError: string,
     auditEntry: AuditLogInputDto,
     notification: NotificationInsertInput,
