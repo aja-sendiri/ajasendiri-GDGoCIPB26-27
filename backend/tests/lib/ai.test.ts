@@ -1,0 +1,215 @@
+import { describe, expect, test } from 'bun:test';
+import { MockLanguageModelV4 } from 'ai/test';
+import { z } from 'zod';
+import {
+  isAiConfigured,
+  isSupabaseConfigured,
+  loadEnvConfig,
+} from '../../src/config/env.js';
+import { AppException } from '../../src/exceptions/app-exception.js';
+import { extractWithRepair, getLanguageModel } from '../../src/lib/ai.js';
+
+function makeMockTextResult(text: string) {
+  return {
+    content: [{ type: 'text' as const, text }],
+    finishReason: { unified: 'stop' as const, raw: undefined },
+    usage: {
+      inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 10, text: 10, reasoning: 0 },
+    },
+    warnings: [],
+  };
+}
+
+describe('env config and AI provider adapter', () => {
+  test('loadEnvConfig applies safe defaults when AI and worker vars are empty', () => {
+    const config = loadEnvConfig({});
+
+    expect(config.aiProvider).toBe('openai-compatible');
+    expect(config.aiBaseUrl).toBe('');
+    expect(config.aiApiKey).toBe('');
+    expect(config.aiModel).toBe('');
+    expect(config.aiMaxSteps).toBe(6);
+    expect(config.workerPollIntervalMs).toBe(1000);
+    expect(config.workerLeaseSeconds).toBe(120);
+    expect(config.workerConcurrency).toBe(2);
+    expect(isAiConfigured(config)).toBe(false);
+    expect(isSupabaseConfigured(config)).toBe(false);
+  });
+
+  test('loadEnvConfig trims values, strips trailing slash, and validates bounds', () => {
+    const config = loadEnvConfig({
+      SUPABASE_URL: 'https://example.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'service-key-placeholder',
+      AI_PROVIDER: 'openai-compatible',
+      AI_BASE_URL: 'https://router.example.com/v1///',
+      AI_API_KEY: ' test-key ',
+      AI_MODEL: ' llama-test ',
+      AI_MAX_STEPS: '8',
+      WORKER_POLL_INTERVAL_MS: '500',
+      WORKER_LEASE_SECONDS: '90',
+      WORKER_CONCURRENCY: '4',
+    });
+
+    expect(config.aiBaseUrl).toBe('https://router.example.com/v1');
+    expect(config.aiApiKey).toBe('test-key');
+    expect(config.aiModel).toBe('llama-test');
+    expect(config.aiMaxSteps).toBe(8);
+    expect(config.workerPollIntervalMs).toBe(500);
+    expect(config.workerLeaseSeconds).toBe(90);
+    expect(config.workerConcurrency).toBe(4);
+    expect(isAiConfigured(config)).toBe(true);
+    expect(isSupabaseConfigured(config)).toBe(true);
+
+    expect(() => loadEnvConfig({ AI_PROVIDER: 'unknown-vendor' })).toThrow(/AI_PROVIDER/);
+    expect(() => loadEnvConfig({ AI_BASE_URL: 'not-a-url' })).toThrow(/AI_BASE_URL/);
+    expect(() => loadEnvConfig({ AI_BASE_URL: 'ftp://example.com/v1' })).toThrow(/http/);
+    expect(() => loadEnvConfig({ AI_MAX_STEPS: '0' })).toThrow(/AI_MAX_STEPS/);
+    expect(() => loadEnvConfig({ AI_MAX_STEPS: '99' })).toThrow(/AI_MAX_STEPS/);
+    expect(() => loadEnvConfig({ WORKER_POLL_INTERVAL_MS: '10' })).toThrow(
+      /WORKER_POLL_INTERVAL_MS/,
+    );
+    expect(() => loadEnvConfig({ WORKER_LEASE_SECONDS: '5' })).toThrow(/WORKER_LEASE_SECONDS/);
+    expect(() => loadEnvConfig({ WORKER_CONCURRENCY: '0' })).toThrow(/WORKER_CONCURRENCY/);
+  });
+
+  test('getLanguageModel supports all three providers and rejects incomplete config with 503', () => {
+    const compatModel = getLanguageModel({
+      aiProvider: 'openai-compatible',
+      aiBaseUrl: 'https://router.example.com/v1',
+      aiApiKey: 'dummy-compat-key',
+      aiModel: 'model-compat',
+    });
+    expect(compatModel).toBeDefined();
+
+    const googleModel = getLanguageModel({
+      aiProvider: 'google',
+      aiBaseUrl: '',
+      aiApiKey: 'dummy-google-key',
+      aiModel: 'gemini-2.5-flash',
+    });
+    expect(googleModel).toBeDefined();
+
+    const groqModel = getLanguageModel({
+      aiProvider: 'groq',
+      aiBaseUrl: '',
+      aiApiKey: 'dummy-groq-key',
+      aiModel: 'llama-3.3-70b-versatile',
+    });
+    expect(groqModel).toBeDefined();
+
+    const missingConfigs = [
+      {
+        aiProvider: 'openai-compatible' as const,
+        aiBaseUrl: 'https://router.example.com/v1',
+        aiApiKey: '',
+        aiModel: 'model-compat',
+      },
+      {
+        aiProvider: 'openai-compatible' as const,
+        aiBaseUrl: 'https://router.example.com/v1',
+        aiApiKey: 'dummy-key',
+        aiModel: '',
+      },
+      {
+        aiProvider: 'openai-compatible' as const,
+        aiBaseUrl: '',
+        aiApiKey: 'dummy-key',
+        aiModel: 'model-compat',
+      },
+    ];
+
+    for (const cfg of missingConfigs) {
+      let caught: unknown;
+      try {
+        getLanguageModel(cfg);
+      } catch (error: unknown) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(AppException);
+      if (caught instanceof AppException) {
+        expect(caught.statusCode).toBe(503);
+      }
+    }
+  });
+
+  test('extractWithRepair parses valid fenced JSON without retrying', async () => {
+    const schema = z.object({
+      title: z.string().min(1),
+      amount: z.number().positive(),
+    });
+
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        makeMockTextResult('```json\n{"title":"PO Kopi","amount":250000}\n```'),
+      ],
+    });
+
+    const output = await extractWithRepair({
+      model,
+      schema,
+      system: 'Return JSON only.',
+      prompt: 'Extract PO draft.',
+    });
+
+    expect(output).toEqual({ title: 'PO Kopi', amount: 250000 });
+    expect(model.doGenerateCalls.length).toBe(1);
+  });
+
+  test('extractWithRepair succeeds on the single repair retry', async () => {
+    const schema = z.object({
+      title: z.string().min(1),
+      amount: z.number().positive(),
+    });
+
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        makeMockTextResult('{"title":"PO Kopi","amount":-10}'),
+        makeMockTextResult('{"title":"PO Kopi","amount":150000}'),
+      ],
+    });
+
+    const output = await extractWithRepair({
+      model,
+      schema,
+      prompt: 'Extract PO draft.',
+    });
+
+    expect(output).toEqual({ title: 'PO Kopi', amount: 150000 });
+    expect(model.doGenerateCalls.length).toBe(2);
+  });
+
+  test('extractWithRepair throws AppException 502 after at most one repair retry', async () => {
+    const schema = z.object({
+      title: z.string().min(1),
+      amount: z.number().positive(),
+    });
+
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        makeMockTextResult('not json at all'),
+        makeMockTextResult('{"title":"","amount":"bad"}'),
+        makeMockTextResult('{"title":"Should never be used","amount":1}'),
+      ],
+    });
+
+    let caught: unknown;
+    try {
+      await extractWithRepair({
+        model,
+        schema,
+        prompt: 'Extract PO draft.',
+        maxRepairAttempts: 5,
+      });
+    } catch (error: unknown) {
+      caught = error;
+    }
+
+    expect(model.doGenerateCalls.length).toBe(2);
+    expect(caught).toBeInstanceOf(AppException);
+    if (caught instanceof AppException) {
+      expect(caught.statusCode).toBe(502);
+      expect(caught.message).toMatch(/validation/i);
+    }
+  });
+});

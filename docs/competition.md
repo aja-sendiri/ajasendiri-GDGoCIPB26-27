@@ -88,7 +88,7 @@ Perbarui bagian ini setiap kali menambah *library*, *template*, aset, atau memak
 
 | Kategori | Sumber / Nama | Lisensi | Penggunaan di Artha |
 | :--- | :--- | :--- | :--- |
-| *Backend runtime & dependencies* | Lihat [backend/package.json](../backend/package.json) (`hono`, `zod`, `@supabase/supabase-js`, `ai`, `@ai-sdk/groq`, `bullmq`, `ioredis`, `exceljs`, `jszip`, `unpdf`) | Cek lisensi tiap paket via `package.json` di `node_modules/` sebelum menyalin ke *Pitch Deck* | API server, validasi, DB/Auth, fondasi AI/queue/parser |
+| *Backend runtime & dependencies* | Lihat [backend/package.json](../backend/package.json) (`hono`, `zod`, `@supabase/supabase-js`, `ai`, `@ai-sdk/groq`, `@ai-sdk/openai-compatible`, `@ai-sdk/google`, `bullmq`, `ioredis`, `exceljs`, `jszip`, `unpdf`) | Cek lisensi tiap paket via `package.json` di `node_modules/` sebelum menyalin ke *Pitch Deck* | API server, validasi, DB/Auth, fondasi AI/queue/parser |
 | *Frontend dependencies* | Lihat [frontend/package.json](../frontend/package.json) (`react`, `react-router`, `vite`, `tailwindcss`, `radix-ui`, `lucide-react`, `sonner`, `zod`, `react-hook-form`, `@ai-sdk/react`, `@supabase/supabase-js`) | Cek lisensi tiap paket sebelum *submission* | Antarmuka web SPA, *routing*, *styling*, *state* |
 | Komponen UI / *Template* | `shadcn/ui` (*primitives* di `frontend/src/components/ui/`), `@fontsource-variable/geist` | Cek lisensi resmi (`MIT` / `OFL` - verifikasi ulang sebelum *submission*) | Komponen dasar UI dan *font* cadangan yang dikustomisasi |
 | Aset gambar / ikon / data *dummy* | `[Isi oleh tim jika menambah foto/ilustrasi/dataset]` | `[Lisensi / sintetis]` | `[Halaman atau fitur]` |
