@@ -1,0 +1,72 @@
+import type { JobQueue } from '../../jobs/job-queue.dto.js';
+import type {
+  AgentRunEventRecord,
+  AgentRunRecord,
+  AgentRunStatus,
+  ChatMessageRecord,
+  ToolCallRecord,
+} from './agent/agent.dto.js';
+
+export interface ConversationRecord {
+  readonly id: string;
+  readonly user_id: string;
+  readonly title: string | null;
+  readonly status: 'active' | 'archived';
+  readonly metadata: Record<string, unknown>;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export interface CreateConversationDto {
+  readonly title: string | null;
+}
+
+export interface EnqueueMessageDto {
+  readonly conversation_id: string;
+  readonly content: string;
+  readonly idempotency_key: string;
+}
+
+export interface EnqueueMessageResult {
+  readonly conversation_id: string;
+  readonly message_id: string;
+  readonly run_id: string;
+  readonly status: AgentRunStatus;
+  readonly idempotent_replay: boolean;
+}
+
+export interface ConversationDetailRecord {
+  readonly conversation: ConversationRecord;
+  readonly messages: ChatMessageRecord[];
+  readonly latestRun: AgentRunRecord | null;
+}
+
+export interface RunDetailRecord {
+  readonly run: AgentRunRecord;
+  readonly toolCalls: ToolCallRecord[];
+}
+
+export interface ChatRepository {
+  createConversation(userId: string, title: string | null): Promise<ConversationRecord>;
+  listConversations(userId: string, limit: number): Promise<ConversationRecord[]>;
+  findConversationById(id: string, userId: string): Promise<ConversationRecord | null>;
+  listMessages(conversationId: string, userId: string, limit: number): Promise<ChatMessageRecord[]>;
+  findLatestRunForConversation(
+    conversationId: string,
+    userId: string,
+  ): Promise<AgentRunRecord | null>;
+  enqueueMessageRunAtomic(
+    userId: string,
+    input: EnqueueMessageDto,
+    jobQueue: JobQueue,
+  ): Promise<EnqueueMessageResult>;
+  findRunById(runId: string, userId: string): Promise<AgentRunRecord | null>;
+  listToolCallsForRun(runId: string, userId: string): Promise<ToolCallRecord[]>;
+  cancelRun(runId: string, userId: string): Promise<AgentRunRecord | null>;
+  listRunEventsAfter(
+    runId: string,
+    userId: string,
+    afterSeq: number,
+    limit: number,
+  ): Promise<AgentRunEventRecord[]>;
+}
