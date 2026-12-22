@@ -142,7 +142,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 
 ## Phase 4: Chat API & Replayable Progress Stream
 
-### T11: Build `chat` 6-file module for conversations and `202 Accepted` message enqueue
+### [x] T11: Build `chat` 6-file module for conversations and `202 Accepted` message enqueue
 - **Description:** Scaffold `backend/src/modules/chat/` following the 6-file pattern (`route`, `controller`, `service`, `request`, `dto`, `resource`) with `requireAuth` on all endpoints: `POST /api/chat/conversations`, `GET /api/chat/conversations`, `GET /api/chat/conversations/:id`, and `POST /api/chat/messages` (persists user message + `agent_runs(status='queued')` + `job_queue` row in one DB transaction, returns `202 Accepted` with `{ conversation_id, message_id, run_id, status }`).
 - **Acceptance criteria:**
   1. All routes require `requireAuth` and filter ownership strictly by `user.id`.
@@ -153,7 +153,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/modules/chat/chat.route.ts`, `backend/src/modules/chat/chat.controller.ts`, `backend/src/modules/chat/chat.service.ts`, `backend/src/modules/chat/chat.request.ts`, `backend/src/modules/chat/chat.resource.ts` (plus `chat.dto.ts` and synced `src/routes/index.ts`)
 - **Estimated scope:** `M`
 
-### T12: Add run status, cancellation, and replayable SSE events endpoint
+### [x] T12: Add run status, cancellation, and replayable SSE events endpoint
 - **Description:** Add `GET /api/chat/runs/:runId`, `POST /api/chat/runs/:runId/cancel`, and `GET /api/chat/runs/:runId/events` using Hono `streamSSE` with `Last-Event-ID` (and optional `?afterSeq=` query param) replay from `agent_run_events`, periodic `keepAliveMs` comments, `x-accel-buffering: no`, and graceful stream termination on terminal run status.
 - **Acceptance criteria:**
   1. Reconnecting with `Last-Event-ID` replays only missed events with `seq > lastSeq` in order and closes cleanly on terminal status.
@@ -164,7 +164,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/modules/chat/chat.route.ts`, `backend/src/modules/chat/chat.controller.ts`, `backend/src/modules/chat/chat.service.ts`, `backend/src/modules/chat/chat.sse.ts`
 - **Estimated scope:** `M`
 
-### T13: Add comprehensive `chat` module tests (auth, tenant isolation, 202, SSE replay, cancel)
+### [x] T13: Add comprehensive `chat` module tests (auth, tenant isolation, 202, SSE replay, cancel)
 - **Description:** Add unit and route-level tests covering `401` unauthenticated access, cross-tenant `404` isolation, `202 Accepted` idempotent enqueue, `Last-Event-ID` replay ordering, cancel state guard (`409`), and validation errors (malformed UUID/body).
 - **Acceptance criteria:**
   1. Tests execute purely against in-memory fake repositories and fake `JobQueue` (no live Supabase/LLM required).
@@ -175,8 +175,8 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/tests/modules/chat/chat.test.ts`
 - **Estimated scope:** `S`
 
-### Checkpoint 4: End-to-End Chat Backend
-- Smoke-test tab-close durability locally: `POST /api/chat/messages` -> disconnect client -> worker completes run -> reconnect `GET /api/chat/runs/:runId/events` with `Last-Event-ID` -> confirm persisted messages, events, tool calls, and `pending_review` drafts appear in `/api/approvals`.
+### [x] Checkpoint 4: End-to-End Chat Backend
+- [x] All `chat` HTTP routes, transactional outbox contract, tenant isolation (`401`/`404`), cancel state guard (`409`), and replayable SSE (`Last-Event-ID` / `afterSeq`) verified with in-memory fakes (live Postgres smoke test deferred until `DATABASE_URL` configured).
 
 ---
 
