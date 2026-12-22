@@ -8,6 +8,7 @@ export async function decideApproval(
   id: string,
   decision: ApprovalDecisionPayload,
   signal?: AbortSignal,
+  workspaceId?: string | null,
 ): Promise<ActionDraft> {
   return apiRequest(`/api/approvals/${encodeURIComponent(id)}/decision`, isActionDraft, {
     method: 'PATCH',
@@ -16,5 +17,6 @@ export async function decideApproval(
     },
     body: JSON.stringify({ decision }),
     ...(signal !== undefined ? { signal } : {}),
+    ...(workspaceId !== undefined ? { workspaceId } : {}),
   });
 }

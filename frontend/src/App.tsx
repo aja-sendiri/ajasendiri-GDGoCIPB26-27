@@ -8,7 +8,7 @@ import { findNavItemByPath } from '@/config/navigation';
 import { useAuth } from '@/context/auth-context';
 import { useApprovals } from '@/features/approvals';
 import { AuthCallbackPage, AuthPage } from '@/features/auth';
-import { WorkspaceProvider } from '@/features/workspaces/workspace-context';
+import { WorkspaceProvider, useWorkspace } from '@/features/workspaces';
 import { useTheme, type ThemeMode } from '@/hooks/useTheme';
 import { MainLayout } from '@/layouts/main.layout';
 import { AppRoutes } from '@/routes';
@@ -21,7 +21,8 @@ interface AuthenticatedShellProps {
 function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
   const { pathname } = useLocation();
   const { user, signOut } = useAuth();
-  const approvals = useApprovals();
+  const { activeWorkspaceId } = useWorkspace();
+  const approvals = useApprovals(activeWorkspaceId);
   const pageTitle = findNavItemByPath(pathname)?.label ?? 'Artha';
 
   const handleSignOut = useCallback(() => {
