@@ -7,6 +7,7 @@ import type { ContactsReadRepository } from './read-tools.js';
 
 export interface DraftToolContext {
   readonly userId: string;
+  readonly workspaceId: string;
   readonly sessionId: string;
   readonly messageId: string;
   readonly runId: string;
@@ -32,11 +33,13 @@ export const createActionDraftInputSchema = z.object({
     .nullable()
     .optional(),
   contact_id: z.uuid('ID kontak tidak valid.').nullable().optional(),
+  context_file_id: z.uuid('ID berkas konteks tidak valid.').nullable().optional(),
   payload: z.record(z.string(), z.unknown()).default({}),
 });
 
 const FORBIDDEN_PAYLOAD_KEYS = new Set([
   'user_id',
+  'workspace_id',
   'status',
   'approved_at',
   'reviewed_at',
@@ -96,8 +99,7 @@ function findDuplicateWarning(
       continue;
     }
     const sameTitle = normalizeText(row.title) === normalizedTitle;
-    const existingAmount =
-      row.total_amount === null ? null : Number(row.total_amount);
+    const existingAmount = row.total_amount === null ? null : Number(row.total_amount);
     const sameAmount =
       totalAmount !== null &&
       existingAmount !== null &&
@@ -136,6 +138,7 @@ export function createActionDraftTool(context: DraftToolContext) {
       const existing = await context.approvalsRepo.findByIdempotencyKey(
         idempotencyKey,
         context.userId,
+        context.workspaceId,
       );
       if (existing !== null) {
         return {
@@ -152,11 +155,30 @@ export function createActionDraftTool(context: DraftToolContext) {
         const owned = await context.contactsRepo.existsForUser(
           data.contact_id,
           context.userId,
+          context.workspaceId,
         );
         if (!owned) {
           return {
             ok: false,
-            error: 'Kontak yang dirujuk tidak ditemukan atau bukan milik akun Anda.',
+            error: 'Kontak yang dirujuk tidak ditemukan pada workspace aktif.',
+          };
+        }
+      }
+
+      if (
+        data.context_file_id !== undefined &&
+        data.context_file_id !== null &&
+        context.approvalsRepo.contextFileExists !== undefined
+      ) {
+        const owned = await context.approvalsRepo.contextFileExists(
+          data.context_file_id,
+          context.userId,
+          context.workspaceId,
+        );
+        if (!owned) {
+          return {
+            ok: false,
+            error: 'Berkas konteks yang dirujuk tidak ditemukan pada workspace aktif.',
           };
         }
       }
@@ -164,6 +186,7 @@ export function createActionDraftTool(context: DraftToolContext) {
       const pendingDrafts = await context.approvalsRepo.list(
         { status: 'pending_review' },
         context.userId,
+        context.workspaceId,
       );
       const totalAmount = data.total_amount ?? null;
       const duplicateWarning = findDuplicateWarning(
@@ -185,11 +208,13 @@ export function createActionDraftTool(context: DraftToolContext) {
             idempotency_key: idempotencyKey,
             duplicate_warning: duplicateWarning,
             contact_id: data.contact_id ?? null,
+            context_file_id: data.context_file_id ?? null,
             session_id: context.sessionId,
             message_id: context.messageId,
             agent_run_id: context.runId,
           },
           context.userId,
+          context.workspaceId,
         );
 
         return {
@@ -198,13 +223,15 @@ export function createActionDraftTool(context: DraftToolContext) {
           draft_id: created.id,
           status: created.status,
           duplicate_warning: created.duplicate_warning,
-          message: 'Draf aksi berhasil dibuat dengan status pending_review untuk ditinjau pengguna.',
+          message:
+            'Draf aksi berhasil dibuat dengan status pending_review untuk ditinjau pengguna.',
         };
       } catch (error: unknown) {
         if (error instanceof AppException && error.statusCode === 409) {
           const raced = await context.approvalsRepo.findByIdempotencyKey(
             idempotencyKey,
             context.userId,
+            context.workspaceId,
           );
           if (raced !== null) {
             return {

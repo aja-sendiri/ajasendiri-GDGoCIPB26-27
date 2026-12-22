@@ -12,6 +12,8 @@ import { runAgentOrchestration } from '../../../src/modules/chat/agent/run-orche
 import type { ProductSummaryRow, ReadToolsRepositories } from '../../../src/modules/chat/tools/read-tools.js';
 
 const OWNER_ID = '11111111-1111-4111-8111-111111111111';
+const WORKSPACE_A = 'aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const WORKSPACE_B = 'bbbbbbb2-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const CONV_ID = '22222222-2222-4222-8222-222222222222';
 const MSG_ID = '33333333-3333-4333-8333-333333333333';
 const RUN_ID = '44444444-4444-4444-8444-444444444444';
@@ -54,6 +56,7 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
     id: RUN_ID,
     conversation_id: CONV_ID,
     user_id: OWNER_ID,
+    workspace_id: WORKSPACE_A,
     trigger_message_id: MSG_ID,
     assistant_message_id: null,
     status: 'queued',
@@ -77,6 +80,7 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
       id: MSG_ID,
       conversation_id: CONV_ID,
       user_id: OWNER_ID,
+      workspace_id: WORKSPACE_A,
       role: 'user',
       content: 'Cek stok menipis dan buatkan draf PO kopi.',
       parts: [{ type: 'text', text: 'Cek stok menipis dan buatkan draf PO kopi.' }],
@@ -92,11 +96,13 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
   let seq = 0;
 
   const agentRepo: AgentRunRepository = {
-    async findRunById(runId, userId) {
-      return run.id === runId && run.user_id === userId ? run : null;
+    async findRunById(runId, userId, workspaceId) {
+      return run.id === runId && run.user_id === userId && run.workspace_id === workspaceId
+        ? run
+        : null;
     },
-    async claimRun(runId, userId, provider, model, allowReclaimRunning = false) {
-      if (run.id !== runId || run.user_id !== userId) {
+    async claimRun(runId, userId, workspaceId, provider, model, allowReclaimRunning = false) {
+      if (run.id !== runId || run.user_id !== userId || run.workspace_id !== workspaceId) {
         return null;
       }
       if (run.status !== 'queued' && !(allowReclaimRunning && run.status === 'running')) {
@@ -105,22 +111,33 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
       run = { ...run, status: 'running', provider, model, started_at: new Date().toISOString() };
       return run;
     },
-    async resetRunToQueued(runId, userId) {
-      if (run.id !== runId || run.user_id !== userId || run.status !== 'running') {
+    async resetRunToQueued(runId, userId, workspaceId) {
+      if (
+        run.id !== runId ||
+        run.user_id !== userId ||
+        run.workspace_id !== workspaceId ||
+        run.status !== 'running'
+      ) {
         return false;
       }
       run = { ...run, status: 'queued' };
       return true;
     },
-    async isRunCancelled(runId, userId) {
-      return run.id === runId && run.user_id === userId && (cancelFlag || run.status === 'cancelled');
+    async isRunCancelled(runId, userId, workspaceId) {
+      return (
+        run.id === runId &&
+        run.user_id === userId &&
+        run.workspace_id === workspaceId &&
+        (cancelFlag || run.status === 'cancelled')
+      );
     },
-    async appendEvent(runId, userId, eventType, payload) {
+    async appendEvent(runId, userId, workspaceId, eventType, payload) {
       seq += 1;
       const ev: AgentRunEventRecord = {
         id: `ev-${seq}`,
         run_id: runId,
         user_id: userId,
+        workspace_id: workspaceId,
         seq,
         event_type: eventType,
         payload,
@@ -134,6 +151,7 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
         id: `tc-${toolCalls.length + 1}`,
         run_id: entry.run_id,
         user_id: entry.user_id,
+        workspace_id: entry.workspace_id,
         tool_call_id: entry.tool_call_id,
         tool_name: entry.tool_name,
         step_number: entry.step_number,
@@ -147,9 +165,14 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
       toolCalls.push(rec);
       return rec;
     },
-    async listConversationMessages(conversationId, userId, limit) {
+    async listConversationMessages(conversationId, userId, workspaceId, limit) {
       return messages
-        .filter((msg) => msg.conversation_id === conversationId && msg.user_id === userId)
+        .filter(
+          (msg) =>
+            msg.conversation_id === conversationId &&
+            msg.user_id === userId &&
+            msg.workspace_id === workspaceId,
+        )
         .slice(-limit);
     },
     async saveAssistantMessage(input) {
@@ -157,6 +180,7 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
         id: '55555555-5555-4555-8555-555555555555',
         conversation_id: input.conversation_id,
         user_id: input.user_id,
+        workspace_id: input.workspace_id,
         role: 'assistant',
         content: input.content,
         parts: input.parts,
@@ -167,8 +191,13 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
       messages.push(saved);
       return saved;
     },
-    async completeRun(runId, userId, update) {
-      if (run.id !== runId || run.user_id !== userId || run.status !== 'running') {
+    async completeRun(runId, userId, workspaceId, update) {
+      if (
+        run.id !== runId ||
+        run.user_id !== userId ||
+        run.workspace_id !== workspaceId ||
+        run.status !== 'running'
+      ) {
         return false;
       }
       run = {
@@ -182,8 +211,8 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
       };
       return true;
     },
-    async failRun(runId, userId, sanitizedError, stepsUsed) {
-      if (run.id !== runId || run.user_id !== userId) {
+    async failRun(runId, userId, workspaceId, sanitizedError, stepsUsed) {
+      if (run.id !== runId || run.user_id !== userId || run.workspace_id !== workspaceId) {
         return false;
       }
       run = {
@@ -195,8 +224,8 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
       };
       return true;
     },
-    async markCancelled(runId, userId, stepsUsed) {
-      if (run.id !== runId || run.user_id !== userId) {
+    async markCancelled(runId, userId, workspaceId, stepsUsed) {
+      if (run.id !== runId || run.user_id !== userId || run.workspace_id !== workspaceId) {
         return false;
       }
       run = {
@@ -210,23 +239,36 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
   };
 
   const approvals: ApprovalsRepository = {
-    async list(query, userId) {
+    async list(query, userId, workspaceId) {
       return drafts.filter(
         (row) =>
           row.user_id === userId &&
+          row.workspace_id === workspaceId &&
           (query.status === undefined || row.status === query.status),
       );
     },
-    async findById(id, userId) {
-      return drafts.find((row) => row.id === id && row.user_id === userId) ?? null;
+    async findById(id, userId, workspaceId) {
+      return (
+        drafts.find(
+          (row) => row.id === id && row.user_id === userId && row.workspace_id === workspaceId,
+        ) ?? null
+      );
     },
-    async findByIdempotencyKey(key, userId) {
-      return drafts.find((row) => row.idempotency_key === key && row.user_id === userId) ?? null;
+    async findByIdempotencyKey(key, userId, workspaceId) {
+      return (
+        drafts.find(
+          (row) =>
+            row.idempotency_key === key &&
+            row.user_id === userId &&
+            row.workspace_id === workspaceId,
+        ) ?? null
+      );
     },
-    async create(input, userId) {
+    async create(input, userId, workspaceId) {
       const created: ActionDraftRowDto = {
         id: `draft-${drafts.length + 1}`,
         user_id: userId,
+        workspace_id: workspaceId,
         action_type: input.action_type,
         title: input.title,
         summary: input.summary,
@@ -264,7 +306,7 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
 
   const readRepos: ReadToolsRepositories = {
     products: {
-      async listByUser(_userId, options) {
+      async listByUser(_userId, _workspaceId, options) {
         return products.slice(0, options.limit);
       },
     },
@@ -294,6 +336,24 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
 }
 
 describe('agent run orchestrator', () => {
+  test('skips run when workspaceId does not match run owner workspace', async () => {
+    const envFake = createFakeEnvironment();
+    const model = new MockLanguageModelV4({ doGenerate: [makeTextStep('Tidak boleh jalan')] });
+    const outcome = await runAgentOrchestration(
+      {
+        runId: RUN_ID,
+        conversationId: CONV_ID,
+        userId: OWNER_ID,
+        workspaceId: WORKSPACE_B,
+        triggerMessageId: MSG_ID,
+      },
+      { agentRepo: envFake.agentRepo, readRepos: envFake.readRepos, getModel: () => model },
+    );
+    expect(outcome.status).toBe('skipped');
+    expect(envFake.getRun().status).toBe('queued');
+    expect(model.doGenerateCalls.length).toBe(0);
+  });
+
   test('executes multi-step tool loop, records monotonic events and tool calls, and emits pending_review draft only', async () => {
     const envFake = createFakeEnvironment([
       {
@@ -327,6 +387,7 @@ describe('agent run orchestrator', () => {
         runId: RUN_ID,
         conversationId: CONV_ID,
         userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
         triggerMessageId: MSG_ID,
       },
       {
@@ -344,6 +405,7 @@ describe('agent run orchestrator', () => {
     expect(envFake.getRun().steps_used).toBe(3);
     expect(envFake.drafts.length).toBe(1);
     expect(envFake.drafts[0]?.status).toBe('pending_review');
+    expect(envFake.drafts[0]?.workspace_id).toBe(WORKSPACE_A);
     expect(envFake.drafts[0]?.payload).toEqual({ qty: 10 });
     expect(envFake.toolCalls.length).toBe(2);
     expect(envFake.messages.length).toBe(2);
@@ -369,6 +431,7 @@ describe('agent run orchestrator', () => {
         runId: RUN_ID,
         conversationId: CONV_ID,
         userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
         triggerMessageId: MSG_ID,
       },
       {
@@ -409,6 +472,7 @@ describe('agent run orchestrator', () => {
         runId: RUN_ID,
         conversationId: CONV_ID,
         userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
         triggerMessageId: MSG_ID,
       },
       {
@@ -439,6 +503,7 @@ describe('agent run orchestrator', () => {
         runId: RUN_ID,
         conversationId: CONV_ID,
         userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
         triggerMessageId: MSG_ID,
       },
       {
@@ -466,7 +531,13 @@ describe('agent run orchestrator', () => {
     };
     const model = new MockLanguageModelV4({ doGenerate: [makeTextStep('Selesai')] });
     const completeOut = await runAgentOrchestration(
-      { runId: RUN_ID, conversationId: CONV_ID, userId: OWNER_ID, triggerMessageId: MSG_ID },
+      {
+        runId: RUN_ID,
+        conversationId: CONV_ID,
+        userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
+        triggerMessageId: MSG_ID,
+      },
       { agentRepo: completeFalseRepo, readRepos: completeFalseEnv.readRepos, getModel: () => model },
     );
     expect(completeOut.status).toBe('skipped');
@@ -485,7 +556,13 @@ describe('agent run orchestrator', () => {
       },
     });
     await runAgentOrchestration(
-      { runId: RUN_ID, conversationId: CONV_ID, userId: OWNER_ID, triggerMessageId: MSG_ID },
+      {
+        runId: RUN_ID,
+        conversationId: CONV_ID,
+        userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
+        triggerMessageId: MSG_ID,
+      },
       { agentRepo: failFalseRepo, readRepos: failFalseEnv.readRepos, getModel: () => failModel },
     );
     expect(failFalseEnv.events.some((ev) => ev.event_type === 'run_failed')).toBe(false);
@@ -514,6 +591,7 @@ describe('agent run orchestrator', () => {
         runId: RUN_ID,
         conversationId: CONV_ID,
         userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
         triggerMessageId: MSG_ID,
         signal: extController.signal,
       },
@@ -525,7 +603,7 @@ describe('agent run orchestrator', () => {
     expect(extAbortEnv.events.some((ev) => ev.event_type === 'run_failed')).toBe(false);
 
     const reclaimEnv = createFakeEnvironment();
-    await reclaimEnv.agentRepo.claimRun(RUN_ID, OWNER_ID, 'p', 'm');
+    await reclaimEnv.agentRepo.claimRun(RUN_ID, OWNER_ID, WORKSPACE_A, 'p', 'm');
     expect(reclaimEnv.getRun().status).toBe('running');
 
     const attempt1Out = await runAgentOrchestration(
@@ -533,6 +611,7 @@ describe('agent run orchestrator', () => {
         runId: RUN_ID,
         conversationId: CONV_ID,
         userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
         triggerMessageId: MSG_ID,
         attempt: 1,
       },
@@ -549,6 +628,7 @@ describe('agent run orchestrator', () => {
         runId: RUN_ID,
         conversationId: CONV_ID,
         userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
         triggerMessageId: MSG_ID,
         attempt: 2,
       },
