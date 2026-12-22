@@ -33,23 +33,37 @@ Throw `new AppException(statusCode, message)` from [backend/src/exceptions/app-e
 
 Routes mount under `/api` in [backend/src/app.ts](../backend/src/app.ts) (`corsMiddleware` on `/api/*`, global `onError`, JSON `404`). Run `bun run routes:sync` whenever module routes change (automatically run by `dev`, `typecheck`, and `build`).
 
-## Active Endpoints (`main`)
+## Active Endpoints (`feat/chat-ai`)
 
-Base path `/api/approvals` ([approvals.route.ts](../backend/src/modules/approvals/approvals.route.ts)):
-
-- `GET /api/approvals`
-- `GET /api/approvals/:id`
-- `POST /api/approvals`
-- `PATCH /api/approvals/:id/decision`
-- `DELETE /api/approvals/:id`
+- `/api/health` ([health.route.ts](../backend/src/modules/health/health.route.ts)):
+  - `GET /api/health` (public readiness check returning liveness, uptime, `supabaseConfigured`, `aiConfigured`)
+- `/api/auth` ([auth.route.ts](../backend/src/modules/auth/auth.route.ts)):
+  - `GET /api/auth/session` (`requireAuth`)
+  - `GET /api/auth/me` (`requireAuth`)
+  - `PATCH /api/auth/me` (`requireAuthStrict`)
+  - `POST /api/auth/logout` (`requireAuthStrict`)
+- `/api/approvals` ([approvals.route.ts](../backend/src/modules/approvals/approvals.route.ts)):
+  - `GET /api/approvals` (`requireAuth`)
+  - `GET /api/approvals/:id` (`requireAuth`)
+  - `POST /api/approvals` (`requireAuth`)
+  - `PATCH /api/approvals/:id/decision` (`requireAuthStrict`, atomic outbox enqueue on approve)
+  - `DELETE /api/approvals/:id` (`requireAuth`)
+- `/api/chat` ([chat.route.ts](../backend/src/modules/chat/chat.route.ts)):
+  - `POST /api/chat/conversations` (`requireAuth`)
+  - `GET /api/chat/conversations` (`requireAuth`)
+  - `GET /api/chat/conversations/:id` (`requireAuth`)
+  - `POST /api/chat/messages` (`requireAuth`, Postgres burst/daily `429` limits, atomic outbox `202 Accepted`)
+  - `GET /api/chat/runs/:runId` (`requireAuth`)
+  - `POST /api/chat/runs/:runId/cancel` (`requireAuth`, `409` on terminal state)
+  - `GET /api/chat/runs/:runId/events` (`requireAuth`, replayable SSE via `Last-Event-ID` / `?afterSeq=`)
 
 ## Auth, Supabase & Security Gotchas
 
 - **Service role bypasses RLS:** [backend/src/lib/supabase.ts](../backend/src/lib/supabase.ts) creates a singleton admin client using `SUPABASE_SERVICE_ROLE_KEY`. Enforce record ownership (`eq('user_id', userId)`) explicitly in every repository query; never rely on RLS when querying through `getSupabaseAdmin()`.
 - **Lazy initialization:** `getSupabaseAdmin()` throws `AppException(500, ...)` on first call if `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY` is missing, rather than failing at server boot.
-- **Current auth posture on `main`:** [backend/src/middleware/auth.ts](../backend/src/middleware/auth.ts) exports `resolveOptionalUserId(c)`. When a Bearer token is supplied, it validates it via `supabase.auth.getUser(token)`; when omitted, it returns `null` (and `createApproval` currently falls back to `findDefaultUserId()` in [approvals.service.ts](../backend/src/modules/approvals/approvals.service.ts)). Keep new sensitive endpoints authenticated explicitly and coordinate auth changes across callers.
-- **Validate DB rows at the boundary:** Follow `approvals.service.ts` by selecting explicit column allowlists and parsing returned rows with Zod. Postgres `numeric` columns arrive as `number | string | null`; normalize them in `*.resource.ts`.
-- **Strip internal fields:** `toApprovalResource()` omits `user_id`, `idempotency_key`, `reviewed_at`, `executed_at`, and `updated_at`. Preserve the same boundary in every new resource mapper.
+- **Strict auth posture:** [backend/src/middleware/auth.ts](../backend/src/middleware/auth.ts) exports `requireAuth` and `requireAuthStrict` (the legacy `resolveOptionalUserId` helper and `findDefaultUserId()` fallback were removed). High-impact mutations (`PATCH /api/auth/me`, `POST /api/auth/logout`, `PATCH /api/approvals/:id/decision`) use `requireAuthStrict`.
+- **Validate DB rows at the boundary:** Select explicit column allowlists and parse returned rows with Zod. Postgres `numeric` columns arrive as `number | string | null`; normalize them in `*.resource.ts`.
+- **Strip internal fields:** Resource mappers omit `user_id`, `idempotency_key`, raw tool `args`, and internal error traces.
 - **CORS:** [backend/src/middleware/cors.ts](../backend/src/middleware/cors.ts) allows `env.frontendUrl` with `Authorization` and `Content-Type` headers.
 
 ## Environment Variables
@@ -59,9 +73,21 @@ Base path `/api/approvals` ([approvals.route.ts](../backend/src/modules/approval
 | `PORT` | `src/config/env.ts` | HTTP port (default `3000`) |
 | `FRONTEND_URL` | `src/config/env.ts` | Allowed CORS origin (default `http://localhost:5173`) |
 | `SUPABASE_URL` | `src/config/env.ts` | Supabase project URL |
+| `SUPABASE_ANON_KEY` | `src/config/env.ts` | User-scoped Supabase auth verification client |
 | `SUPABASE_SERVICE_ROLE_KEY` | `src/config/env.ts` | Server-only Supabase admin key |
-| `DATABASE_URL` | `src/cli/lib/db.ts` | Postgres Session pooler URI (port `5432`) for migration CLI only |
-| `SUPABASE_ANON_KEY` | Reserved in `.env.example` | Not read by `src/config/env.ts` on `main` yet |
+| `DATABASE_URL` | `src/cli/lib/db.ts`, `src/jobs/job-queue.ts` | Postgres Session pooler URI (port `5432`) for migrations, transactional outbox, and worker |
+| `AUTH_VERIFY_MODE` | `src/config/env.ts` | `claims` (default) or `strict` |
+| `APP_ENCRYPTION_KEY` | `src/config/env.ts` | Optional 32-byte key (64-char hex or canonical base64) |
+| `AI_PROVIDER` | `src/config/env.ts`, `src/lib/ai.ts` | `openai-compatible` (default), `google`, or `groq` |
+| `AI_BASE_URL` | `src/config/env.ts`, `src/lib/ai.ts` | Required HTTP/HTTPS base URL for `openai-compatible` (no userinfo/query/hash) |
+| `AI_API_KEY` | `src/config/env.ts`, `src/lib/ai.ts` | Provider API key (server-only) |
+| `AI_MODEL` | `src/config/env.ts`, `src/lib/ai.ts` | Model identifier for active provider |
+| `AI_MAX_STEPS` | `src/config/env.ts` | Bounded agent loop step cap (default `6`, range `1..12`) |
+| `WORKER_POLL_INTERVAL_MS` | `src/config/env.ts` | Queue poll interval (default `1000`, range `100..60000`) |
+| `WORKER_LEASE_SECONDS` | `src/config/env.ts` | Visibility lease duration (default `120`, range `15..3600`) |
+| `WORKER_CONCURRENCY` | `src/config/env.ts` | Max concurrent worker jobs (default `2`, range `1..20`) |
+| `CHAT_DAILY_RUN_LIMIT` | `src/config/env.ts` | Per-user daily `POST /api/chat/messages` quota (default `50`, range `1..1000`) |
+| `CHAT_BURST_RUN_LIMIT_PER_MIN` | `src/config/env.ts` | Per-user 1-minute burst quota (default `10`, range `1..120`) |
 
 ## Testing Pattern
 
@@ -69,8 +95,8 @@ Tests live in `backend/tests/` and run with `cd backend && bun run test` (`bun t
 
 - Inject a repository interface into service functions with the Supabase repository as default parameter (see `ApprovalsRepository` in [approvals.dto.ts](../backend/src/modules/approvals/approvals.dto.ts) and [approvals.test.ts](../backend/tests/modules/approvals.test.ts)).
 - Unit-test service transitions, conflict/not-found errors, resource field stripping, and route wiring against fake in-memory repositories without requiring live Supabase credentials.
-- Test CLI helpers under `backend/tests/cli/`.
+- Test CLI helpers under `backend/tests/cli/`, durable queue/executor workers under `backend/tests/jobs/`, and agent tools/orchestrator/SSE/evals under `backend/tests/modules/chat/`.
 
 ## CLI Commands
 
-Defined in [backend/package.json](../backend/package.json) and [backend/src/cli/index.ts](../backend/src/cli/index.ts): `dev`, `routes:sync`, `make:modules`, `make:migration`, `migrate`, `migrate:status`, `migrate:rollback`, `migrate:fresh`, `test`, `typecheck`, `build`, `start`.
+Defined in [backend/package.json](../backend/package.json) and [backend/src/cli/index.ts](../backend/src/cli/index.ts): `dev`, `routes:sync`, `make:modules`, `make:migration`, `migrate`, `migrate:status`, `migrate:rollback`, `migrate:fresh`, `seed`, `test`, `typecheck`, `build`, `start`, `worker`.

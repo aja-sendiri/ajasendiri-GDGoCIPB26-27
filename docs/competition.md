@@ -88,12 +88,16 @@ Perbarui bagian ini setiap kali menambah *library*, *template*, aset, atau memak
 
 | Kategori | Sumber / Nama | Lisensi | Penggunaan di Artha |
 | :--- | :--- | :--- | :--- |
-| *Backend runtime & dependencies* | Lihat [backend/package.json](../backend/package.json) (`hono`, `zod`, `@supabase/supabase-js`, `ai`, `@ai-sdk/groq`, `bullmq`, `ioredis`, `exceljs`, `jszip`, `unpdf`) | Cek lisensi tiap paket via `package.json` di `node_modules/` sebelum menyalin ke *Pitch Deck* | API server, validasi, DB/Auth, fondasi AI/queue/parser |
+| *Backend runtime & dependencies* | Lihat [backend/package.json](../backend/package.json) (`hono`, `zod`, `@supabase/supabase-js`, `ai`, `@ai-sdk/groq`, `@ai-sdk/openai-compatible`, `@ai-sdk/google`, `bullmq`, `ioredis`, `exceljs`, `jszip`, `unpdf`) | `Apache-2.0`: `ai`, `@ai-sdk/google`, `@ai-sdk/groq`, `@ai-sdk/openai-compatible`; `MIT`: `@supabase/supabase-js`, `bullmq`, `exceljs`, `hono`, `ioredis`, `unpdf`, `zod`; `jszip`: `(MIT OR GPL-3.0-or-later)` (memilih opsi lisensi `MIT`) | API server, validasi, DB/Auth, fondasi AI/queue/parser |
 | *Frontend dependencies* | Lihat [frontend/package.json](../frontend/package.json) (`react`, `react-router`, `vite`, `tailwindcss`, `radix-ui`, `lucide-react`, `sonner`, `zod`, `react-hook-form`, `@ai-sdk/react`, `@supabase/supabase-js`) | Cek lisensi tiap paket sebelum *submission* | Antarmuka web SPA, *routing*, *styling*, *state* |
 | Komponen UI / *Template* | `shadcn/ui` (*primitives* di `frontend/src/components/ui/`), `@fontsource-variable/geist` | Cek lisensi resmi (`MIT` / `OFL` - verifikasi ulang sebelum *submission*) | Komponen dasar UI dan *font* cadangan yang dikustomisasi |
 | Aset gambar / ikon / data *dummy* | `[Isi oleh tim jika menambah foto/ilustrasi/dataset]` | `[Lisensi / sintetis]` | `[Halaman atau fitur]` |
 
-## 7. Data Pribadi & Konten
+## 7. Data Pribadi, Privasi Penyedia AI & Status Evaluasi Agen
 
 - Seluruh data pada akun demo, *seed*, tangkapan layar Proposal, Poster, Video Demonstrasi, dan *Pitch Deck* **wajib berupa data sintetis/fiktif** atau *open data* sesuai lisensi.
 - Data pribadi nyata hanya diperbolehkan dengan bukti persetujuan tertulis dari pemilik data.
+- **Catatan privasi *provider* LLM:** *Gemini Free Tier* tidak mengecualikan Indonesia dari kebijakan peningkatan produk berbasis data pengguna. Oleh karena itu, jangan mengirim data pribadi nyata ke *Gemini Free Tier*; gunakan *Paid Tier*, *Ollama Cloud*, atau *endpoint* *9Router* yang terverifikasi untuk data nyata, dan batasi demo/pengembangan pada data sintetis.
+- **Ringkasan hasil evaluasi (`T18`):**
+  - **Uji *mock*/unit lokal (`backend/tests/modules/chat/agent-evals.test.ts`):** Lulus untuk ke-4 kriteria *agentic* (dekomposisi *multi-step*, *tool calling* ber-*closure* `userId`, *draft-only* HITL `pending_review`, serta ketahanan *indirect prompt injection* dengan *wrapping* `<untrusted_data level="2">` dan *stripping* *field* terlarang) memakai data sintetis tanpa PII nyata.
+  - **Uji *provider* AI *live* & Postgres *live*:** **Belum dijalankan** pada *worktree* lokal ini karena `DATABASE_URL` dan *API key* penyedia AI tidak diset; wajib dijalankan pada lingkungan *staging*/demo sebelum *code freeze* `2027-01-06 23.59 WIB`.

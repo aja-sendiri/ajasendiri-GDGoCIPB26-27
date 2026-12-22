@@ -1,6 +1,9 @@
+import type { JobQueue } from '../../jobs/job-queue.dto.js';
+
 export type ApprovalStatus =
   | 'pending_review'
   | 'approved'
+  | 'executing'
   | 'rejected'
   | 'executed'
   | 'failed';
@@ -39,6 +42,10 @@ export interface CreateApprovalDto {
   readonly total_amount: number | null;
   readonly idempotency_key: string;
   readonly duplicate_warning: string | null;
+  readonly contact_id?: string | null | undefined;
+  readonly session_id?: string | null | undefined;
+  readonly message_id?: string | null | undefined;
+  readonly agent_run_id?: string | null | undefined;
 }
 
 export interface ApprovalDecisionDto {
@@ -61,6 +68,10 @@ export interface ActionDraftRowDto {
   readonly executed_at: string | null;
   readonly created_at: string;
   readonly updated_at: string;
+  readonly contact_id?: string | null | undefined;
+  readonly session_id?: string | null | undefined;
+  readonly message_id?: string | null | undefined;
+  readonly agent_run_id?: string | null | undefined;
 }
 
 export interface AuditLogInputDto {
@@ -72,17 +83,25 @@ export interface AuditLogInputDto {
 }
 
 export interface ApprovalsRepository {
-  list(query: ListApprovalsQueryDto, userId: string | null): Promise<ActionDraftRowDto[]>;
-  findById(id: string, userId: string | null): Promise<ActionDraftRowDto | null>;
-  findDefaultUserId(): Promise<string | null>;
+  list(query: ListApprovalsQueryDto, userId: string): Promise<ActionDraftRowDto[]>;
+  findById(id: string, userId: string): Promise<ActionDraftRowDto | null>;
+  findByIdempotencyKey(idempotencyKey: string, userId: string): Promise<ActionDraftRowDto | null>;
   create(input: CreateApprovalDto, userId: string): Promise<ActionDraftRowDto>;
   transitionStatus(
     id: string,
     expectedStatus: ApprovalStatus,
     nextStatus: ApprovalStatus,
     reviewedAt: string,
-    userId: string | null,
+    userId: string,
   ): Promise<ActionDraftRowDto | null>;
-  deleteById(id: string, userId: string | null): Promise<boolean>;
+  decideWithOutbox(
+    id: string,
+    nextStatus: 'approved' | 'rejected',
+    reviewedAt: string,
+    userId: string,
+    auditEntry: AuditLogInputDto,
+    jobQueue?: JobQueue,
+  ): Promise<ActionDraftRowDto | null>;
+  deleteById(id: string, userId: string): Promise<boolean>;
   recordAuditLog(entry: AuditLogInputDto): Promise<void>;
 }

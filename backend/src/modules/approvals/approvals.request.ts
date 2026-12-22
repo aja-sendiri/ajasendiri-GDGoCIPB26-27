@@ -11,6 +11,7 @@ import type {
 export const approvalStatusSchema = z.enum([
   'pending_review',
   'approved',
+  'executing',
   'rejected',
   'executed',
   'failed',
