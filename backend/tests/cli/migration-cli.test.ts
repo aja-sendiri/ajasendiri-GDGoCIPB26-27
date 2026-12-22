@@ -120,6 +120,9 @@ describe('migration-files', () => {
     expect(workspaceMigration?.downSql).not.toContain('alter table public.context_files drop column');
     expect(workspaceMigration?.downSql).toContain('revoke select, insert, update, delete on public.workspaces from service_role');
     expect(workspaceMigration?.downSql).toContain('drop table if exists public.workspaces');
+    expect(workspaceMigration?.upSql).toContain("jsonb_typeof(jq.payload -> 'user_id') = 'string'");
+    expect(workspaceMigration?.upSql).toContain("w.owner_id::text = lower(jq.payload ->> 'user_id')");
+    expect(workspaceMigration?.upSql).not.toMatch(/payload\s*->>\s*'[^']+'\)\s*::uuid/i);
     const rawWorkspaceSql = await readFile(
       join(DEFAULT_MIGRATIONS_DIR, workspaceMigration?.name ?? ''),
       'utf8',

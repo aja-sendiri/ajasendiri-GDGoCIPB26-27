@@ -175,8 +175,8 @@ set workspace_id = w.id
 from public.workspaces w
 where jq.workspace_id is null
   and jq.payload ? 'user_id'
-  and (jq.payload ->> 'user_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-  and w.owner_id = (jq.payload ->> 'user_id')::uuid
+  and jsonb_typeof(jq.payload -> 'user_id') = 'string'
+  and w.owner_id::text = lower(jq.payload ->> 'user_id')
   and w.is_default = true;
 
 do $$
