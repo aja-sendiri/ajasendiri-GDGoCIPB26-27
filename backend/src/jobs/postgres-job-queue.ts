@@ -87,6 +87,9 @@ export function sanitizeJobError(
   const scrubbed = firstLine
     .replace(/\b(?:https?|postgres(?:ql)?):\/\/\S+/gi, '[url]')
     .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\bBasic\s+\S+/gi, 'Basic [redacted]')
+    .replace(/\b(x-goog-api-key|x-api-key)\s*[:=]\s*\S+/gi, '$1: [redacted]')
+    .replace(/\b(api_key|password|token)\s*=\s*\S+/gi, '$1=[redacted]')
     .replace(/\b(?:sk|gsk|pk|rk)[-_][A-Za-z0-9_-]{8,}\b/g, '[redacted]')
     .replace(/\bAIza[A-Za-z0-9_-]{12,}\b/g, '[redacted]')
     .replace(/\beyJ[A-Za-z0-9_.-]{10,}\b/g, '[redacted]')
