@@ -82,6 +82,7 @@ describe('user display helpers', () => {
       email: 'sari@contoh.local',
       initials: 'SD',
       avatarUrl: 'https://cdn.example.com/sari.png',
+      avatarUrls: ['https://cdn.example.com/sari.png'],
     });
 
     expect(
@@ -94,6 +95,55 @@ describe('user display helpers', () => {
       email: 'kasir@contoh.local',
       initials: 'KA',
       avatarUrl: null,
+      avatarUrls: [],
+    });
+
+    expect(
+      resolveSidebarUserProfile({
+        email: 'budi@contoh.local',
+        user_metadata: {
+          full_name: 'Budi Contoh',
+          avatar_url: 'https://cdn.example.com/primary.png',
+          picture: 'https://cdn.example.com/fallback.png',
+        },
+      }),
+    ).toEqual({
+      displayName: 'Budi Contoh',
+      email: 'budi@contoh.local',
+      initials: 'BC',
+      avatarUrl: 'https://cdn.example.com/primary.png',
+      avatarUrls: [
+        'https://cdn.example.com/primary.png',
+        'https://cdn.example.com/fallback.png',
+      ],
+    });
+
+    expect(
+      resolveSidebarUserProfile({
+        email: 'budi@contoh.local',
+        user_metadata: {
+          full_name: 'Budi Contoh',
+          avatar_url: 'https://cdn.example.com/same.png',
+          picture: 'https://cdn.example.com/same.png',
+        },
+      }).avatarUrls,
+    ).toEqual(['https://cdn.example.com/same.png']);
+
+    expect(
+      resolveSidebarUserProfile({
+        email: 'budi@contoh.local',
+        user_metadata: {
+          full_name: 'Budi Contoh',
+          avatar_url: 'javascript:alert(1)',
+          picture: 'https://cdn.example.com/valid-picture.png',
+        },
+      }),
+    ).toEqual({
+      displayName: 'Budi Contoh',
+      email: 'budi@contoh.local',
+      initials: 'BC',
+      avatarUrl: 'https://cdn.example.com/valid-picture.png',
+      avatarUrls: ['https://cdn.example.com/valid-picture.png'],
     });
   });
 });

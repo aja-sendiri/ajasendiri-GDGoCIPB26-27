@@ -8,6 +8,7 @@ export interface SidebarUserProfile {
   readonly email: string;
   readonly initials: string;
   readonly avatarUrl: string | null;
+  readonly avatarUrls: readonly string[];
 }
 
 function getTrimmedString(value: unknown): string | null {
@@ -71,13 +72,19 @@ export function resolveSidebarUserProfile(user: UserDisplaySource | null): Sideb
     emailLocalPart ??
     'Pengguna Artha';
 
-  const avatarUrl =
-    getSafeAvatarUrl(metadata?.avatar_url) ?? getSafeAvatarUrl(metadata?.picture);
+  const avatarUrls: string[] = [];
+  for (const candidate of [metadata?.avatar_url, metadata?.picture]) {
+    const safeUrl = getSafeAvatarUrl(candidate);
+    if (safeUrl !== null && !avatarUrls.includes(safeUrl)) {
+      avatarUrls.push(safeUrl);
+    }
+  }
 
   return {
     displayName,
     email,
     initials: getUserInitials(displayName),
-    avatarUrl,
+    avatarUrl: avatarUrls[0] ?? null,
+    avatarUrls,
   };
 }
