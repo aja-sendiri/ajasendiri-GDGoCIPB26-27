@@ -31,6 +31,10 @@ const actionDraftRowSchema = z.object({
   executed_at: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
+  contact_id: z.string().nullable().optional(),
+  session_id: z.string().nullable().optional(),
+  message_id: z.string().nullable().optional(),
+  agent_run_id: z.string().nullable().optional(),
 });
 
 const actionDraftRowsSchema = z.array(actionDraftRowSchema);
@@ -96,22 +100,60 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
     return parseRow(data);
   },
 
-  async create(input: CreateApprovalDto, userId: string): Promise<ActionDraftRowDto> {
+  async findByIdempotencyKey(
+    idempotencyKey: string,
+    userId: string,
+  ): Promise<ActionDraftRowDto | null> {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('action_drafts')
-      .insert({
-        user_id: userId,
-        action_type: input.action_type,
-        title: input.title,
-        summary: input.summary,
-        payload: input.payload,
-        confidence_score: input.confidence_score,
-        total_amount: input.total_amount,
-        status: 'pending_review',
-        idempotency_key: input.idempotency_key,
-        duplicate_warning: input.duplicate_warning,
-      })
+      .select(ACTION_DRAFT_COLUMNS)
+      .eq('idempotency_key', idempotencyKey)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error !== null) {
+      throw new AppException(500, error.message);
+    }
+
+    if (data === null) {
+      return null;
+    }
+
+    return parseRow(data);
+  },
+
+  async create(input: CreateApprovalDto, userId: string): Promise<ActionDraftRowDto> {
+    const supabase = getSupabaseAdmin();
+    const insertRow: Record<string, unknown> = {
+      user_id: userId,
+      action_type: input.action_type,
+      title: input.title,
+      summary: input.summary,
+      payload: input.payload,
+      confidence_score: input.confidence_score,
+      total_amount: input.total_amount,
+      status: 'pending_review',
+      idempotency_key: input.idempotency_key,
+      duplicate_warning: input.duplicate_warning,
+    };
+
+    if (input.contact_id !== undefined) {
+      insertRow.contact_id = input.contact_id;
+    }
+    if (input.session_id !== undefined) {
+      insertRow.session_id = input.session_id;
+    }
+    if (input.message_id !== undefined) {
+      insertRow.message_id = input.message_id;
+    }
+    if (input.agent_run_id !== undefined) {
+      insertRow.agent_run_id = input.agent_run_id;
+    }
+
+    const { data, error } = await supabase
+      .from('action_drafts')
+      .insert(insertRow)
       .select(ACTION_DRAFT_COLUMNS)
       .single();
 

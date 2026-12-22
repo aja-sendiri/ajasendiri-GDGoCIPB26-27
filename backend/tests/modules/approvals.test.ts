@@ -70,6 +70,12 @@ function createFakeRepo(initialRows: ActionDraftRowDto[]) {
     async findById(id, userId) {
       return rows.find((row) => row.id === id && row.user_id === userId) ?? null;
     },
+    async findByIdempotencyKey(idempotencyKey, userId) {
+      return (
+        rows.find((row) => row.idempotency_key === idempotencyKey && row.user_id === userId) ??
+        null
+      );
+    },
     async create(input, userId) {
       const created = makeDraftRow({
         id: '33333333-3333-4333-8333-333333333333',

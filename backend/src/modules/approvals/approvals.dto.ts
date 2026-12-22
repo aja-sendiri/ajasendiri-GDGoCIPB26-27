@@ -39,6 +39,10 @@ export interface CreateApprovalDto {
   readonly total_amount: number | null;
   readonly idempotency_key: string;
   readonly duplicate_warning: string | null;
+  readonly contact_id?: string | null | undefined;
+  readonly session_id?: string | null | undefined;
+  readonly message_id?: string | null | undefined;
+  readonly agent_run_id?: string | null | undefined;
 }
 
 export interface ApprovalDecisionDto {
@@ -61,6 +65,10 @@ export interface ActionDraftRowDto {
   readonly executed_at: string | null;
   readonly created_at: string;
   readonly updated_at: string;
+  readonly contact_id?: string | null | undefined;
+  readonly session_id?: string | null | undefined;
+  readonly message_id?: string | null | undefined;
+  readonly agent_run_id?: string | null | undefined;
 }
 
 export interface AuditLogInputDto {
@@ -74,6 +82,7 @@ export interface AuditLogInputDto {
 export interface ApprovalsRepository {
   list(query: ListApprovalsQueryDto, userId: string): Promise<ActionDraftRowDto[]>;
   findById(id: string, userId: string): Promise<ActionDraftRowDto | null>;
+  findByIdempotencyKey(idempotencyKey: string, userId: string): Promise<ActionDraftRowDto | null>;
   create(input: CreateApprovalDto, userId: string): Promise<ActionDraftRowDto>;
   transitionStatus(
     id: string,
