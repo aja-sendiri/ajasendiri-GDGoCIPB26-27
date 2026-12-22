@@ -1,6 +1,3 @@
--- Satu sumber berkas sesuai ERD 13 tabel: context_files + bucket context-files.
--- documents + bucket receipts (0001) tidak dipakai kode mana pun, jadi dilebur di sini.
-
 -- @up
 alter table public.action_drafts
   add column if not exists context_file_id uuid references public.context_files(id) on delete set null;
@@ -17,8 +14,6 @@ drop policy if exists "documents_insert_own" on public.documents;
 drop policy if exists "documents_select_own" on public.documents;
 drop table if exists public.documents;
 
--- Bucket 'receipts' dibiarkan karena Supabase menolak delete langsung dari storage.buckets;
--- policy-nya dicabut supaya tidak bisa dipakai. Hapus bucket lewat Dashboard bila kosong.
 drop policy if exists "receipts_delete_own" on storage.objects;
 drop policy if exists "receipts_update_own" on storage.objects;
 drop policy if exists "receipts_insert_own" on storage.objects;
