@@ -101,7 +101,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 
 ## Phase 3: Agentic Tools, Guardrails & Orchestrator
 
-### T8: Define `FileContextRepository` interface and read-only domain tools
+### [x] T8: Define `FileContextRepository` interface and read-only domain tools
 - **Description:** Create the decoupled `FileContextRepository` interface (no dependency on `#15` schema yet) plus validated read-only AI tools (`read_products`, `read_contacts`, `read_approvals_history`) implemented as factories taking server-derived `userId` via closure so the LLM can never supply or override tenant identity.
 - **Acceptance criteria:**
   1. Tool input schemas use strict Zod v4 definitions with bounded `limit` (max 25) and contain zero `user_id` parameters.
@@ -112,7 +112,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/modules/chat/tools/file-context.dto.ts`, `backend/src/modules/chat/tools/read-tools.ts`, `backend/src/modules/chat/tools/read-tools.test.ts` (placed under `backend/tests/modules/chat/`)
 - **Estimated scope:** `S`
 
-### T9: Implement draft-only `create_action_draft` tool with idempotency
+### [x] T9: Implement draft-only `create_action_draft` tool with idempotency
 - **Description:** Create the `create_action_draft` AI tool that validates proposed actions with Zod + domain checks (positive amounts, valid `action_type`, ownership check on optional `contact_id`), checks for potential duplicates, computes deterministic `idempotency_key = "${runId}:${toolCallId}"`, and inserts only `pending_review` rows into `public.action_drafts` with traceability FKs.
 - **Acceptance criteria:**
   1. Tool has zero side effects on `transactions`, `products`, or `stock_movements`.
@@ -123,7 +123,7 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/modules/chat/tools/draft-tool.ts`, `backend/src/modules/approvals/approvals.dto.ts`, `backend/src/modules/approvals/approvals.service.ts`, `backend/tests/modules/chat/draft-tool.test.ts`
 - **Estimated scope:** `M`
 
-### T10: Implement durable agent run orchestrator and Level 0/1/2 guardrails
+### [x] T10: Implement durable agent run orchestrator and Level 0/1/2 guardrails
 - **Description:** Build the `agent_run` job handler executing multi-step reasoning (`instructions` Level 0 system rules, Level 1 user prompt, Level 2 delimited untrusted tool data), `stopWhen: isStepCount(env.aiMaxSteps)` (default `6` to `8`), cancellation polling via `AbortSignal`, Groq 2-pass compatibility (no `tools` + `Output.object` combined), persistence of `agent_runs` / `agent_run_events` / `tool_calls`, and final assistant message persistence in `chat_messages`.
 - **Acceptance criteria:**
   1. Every lifecycle transition (`queued` -> `running` -> `completed` / `failed` / `cancelled`) writes monotonic `agent_run_events` rows and records `tool_calls` args, result summary, and latency.
@@ -134,9 +134,9 @@ Rules: Backend-first (`frontend/src/` untouched), max ~5 files per task, scopes 
 - **Files likely touched:** `backend/src/modules/chat/agent/prompts.ts`, `backend/src/modules/chat/agent/run-orchestrator.ts`, `backend/src/modules/chat/agent/agent.dto.ts`, `backend/src/jobs/worker.ts`, `backend/tests/modules/chat/run-orchestrator.test.ts`
 - **Estimated scope:** `M`
 
-### Checkpoint 3: Durable Agent Core
-- Verify `T8` to `T10` pass `bun run test && bun run typecheck && bun run build`.
-- Confirm worker can run an end-to-end simulated multi-step agent loop, persist full traces (`agent_runs`, `agent_run_events`, `tool_calls`), and emit `pending_review` drafts idempotently.
+### [x] Checkpoint 3: Durable Agent Core
+- [x] Verify `T8` to `T10` pass `bun run test && bun run typecheck && bun run build`.
+- [x] Confirm worker can run an end-to-end simulated multi-step agent loop, persist full traces (`agent_runs`, `agent_run_events`, `tool_calls`), and emit `pending_review` drafts idempotently.
 
 ---
 
