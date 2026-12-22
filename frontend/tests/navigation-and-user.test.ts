@@ -37,37 +37,140 @@ describe('navigation config', () => {
 
   test('matches active nav items accurately without root false positives', () => {
     expect(isNavItemActive('/', '/')).toBe(true);
+    expect(isNavItemActive('', '/')).toBe(false);
     expect(isNavItemActive('/approvals', '/')).toBe(false);
     expect(isNavItemActive('//evil', '/')).toBe(false);
     expect(isNavItemActive('/approvals', '/approvals')).toBe(true);
+    expect(isNavItemActive('/approvals/', '/approvals')).toBe(true);
     expect(isNavItemActive('/approvals/draft-1', '/approvals')).toBe(true);
     expect(isNavItemActive('/approvals-extra', '/approvals')).toBe(false);
+    expect(isNavItemActive('', '/approvals')).toBe(false);
+  });
+
+  test('finds nav items for every menu route', () => {
     expect(findNavItemByPath('/')?.id).toBe('dashboard');
+    expect(findNavItemByPath('/chat')?.id).toBe('chat');
+    expect(findNavItemByPath('/chat/session-1')?.id).toBe('chat');
+    expect(findNavItemByPath('/approvals')?.id).toBe('approvals');
+    expect(findNavItemByPath('/files')?.id).toBe('files');
     expect(findNavItemByPath('/files/upload')?.id).toBe('files');
+    expect(findNavItemByPath('/notifications')?.id).toBe('notifications');
+    expect(findNavItemByPath('/settings')?.id).toBe('settings');
     expect(findNavItemByPath('/unknown')).toBeUndefined();
+    expect(findNavItemByPath('')).toBeUndefined();
   });
 });
 
 describe('user display helpers', () => {
-  test('allows https and localhost http avatar URLs only', () => {
+  test('allows https URLs and gates loopback http by dev flag', () => {
     expect(getSafeAvatarUrl('https://cdn.example.com/avatar.png')).toBe(
       'https://cdn.example.com/avatar.png',
     );
-    expect(getSafeAvatarUrl('http://localhost:54321/storage/avatar.png')).toBe(
-      'http://localhost:54321/storage/avatar.png',
-    );
+    expect(
+      getSafeAvatarUrl('http://localhost:54321/storage/avatar.png', {
+        allowLoopbackHttp: true,
+      }),
+    ).toBe('http://localhost:54321/storage/avatar.png');
+    expect(
+      getSafeAvatarUrl('http://127.0.0.1:54321/storage/avatar.png', {
+        allowLoopbackHttp: true,
+      }),
+    ).toBe('http://127.0.0.1:54321/storage/avatar.png');
+    expect(
+      getSafeAvatarUrl('http://localhost:54321/storage/avatar.png', {
+        allowLoopbackHttp: false,
+      }),
+    ).toBeNull();
+    expect(
+      getSafeAvatarUrl('http://127.0.0.1:54321/storage/avatar.png', {
+        allowLoopbackHttp: false,
+      }),
+    ).toBeNull();
+    expect(
+      getSafeAvatarUrl('http://localhost.evil.com/avatar.png', {
+        allowLoopbackHttp: true,
+      }),
+    ).toBeNull();
+  });
+
+  test('rejects unsafe, malformed, relative, non-string, and credentialed avatar URLs', () => {
     expect(getSafeAvatarUrl('http://example.com/avatar.png')).toBeNull();
     expect(getSafeAvatarUrl('javascript:alert(1)')).toBeNull();
     expect(getSafeAvatarUrl('data:image/svg+xml;base64,abc')).toBeNull();
+    expect(getSafeAvatarUrl('ftp://cdn.example.com/avatar.png')).toBeNull();
+    expect(getSafeAvatarUrl('blob:https://app.example.com/123')).toBeNull();
+    expect(getSafeAvatarUrl('vbscript:msgbox(1)')).toBeNull();
     expect(getSafeAvatarUrl('https://user:pass@example.com/avatar.png')).toBeNull();
+    expect(getSafeAvatarUrl('https://user@example.com/avatar.png')).toBeNull();
+    expect(getSafeAvatarUrl('https://:pass@example.com/avatar.png')).toBeNull();
+    expect(getSafeAvatarUrl('/relative/avatar.png')).toBeNull();
+    expect(getSafeAvatarUrl('not a url')).toBeNull();
     expect(getSafeAvatarUrl('')).toBeNull();
+    expect(getSafeAvatarUrl('   ')).toBeNull();
     expect(getSafeAvatarUrl(undefined)).toBeNull();
+    expect(getSafeAvatarUrl(null)).toBeNull();
+    expect(getSafeAvatarUrl(12345)).toBeNull();
+    expect(getSafeAvatarUrl({ href: 'https://cdn.example.com/a.png' })).toBeNull();
   });
 
-  test('computes initials and resolves fallbacks cleanly', () => {
+  test('computes initials across punctuation, word counts, digits, and unicode', () => {
     expect(getUserInitials('Sari Demo')).toBe('SD');
+    expect(getUserInitials('Sari Dewi Nusantara')).toBe('SD');
     expect(getUserInitials('Artha')).toBe('AR');
+    expect(getUserInitials('Z')).toBe('Z');
     expect(getUserInitials('   ')).toBe('A');
+    expect(getUserInitials('--- ...')).toBe('A');
+    expect(getUserInitials('Élodie Noël')).toBe('ÉN');
+    expect(getUserInitials('42 Studio')).toBe('4S');
+  });
+
+  test('resolves profile display fallbacks cleanly including null user and empty emails', () => {
+    expect(resolveSidebarUserProfile(null)).toEqual({
+      displayName: 'Pengguna Artha',
+      email: 'akun@contoh.local',
+      initials: 'PA',
+      avatarUrl: null,
+      avatarUrls: [],
+    });
+
+    expect(
+      resolveSidebarUserProfile({
+        email: '',
+        user_metadata: null,
+      }),
+    ).toEqual({
+      displayName: 'Pengguna Artha',
+      email: 'akun@contoh.local',
+      initials: 'PA',
+      avatarUrl: null,
+      avatarUrls: [],
+    });
+
+    expect(
+      resolveSidebarUserProfile({
+        email: '@contoh.local',
+        user_metadata: { full_name: '   ' },
+      }),
+    ).toEqual({
+      displayName: 'Pengguna Artha',
+      email: '@contoh.local',
+      initials: 'PA',
+      avatarUrl: null,
+      avatarUrls: [],
+    });
+
+    expect(
+      resolveSidebarUserProfile({
+        email: 'tim@contoh.local',
+        user_metadata: { full_name: '   ', name: 'Tim Operasional' },
+      }),
+    ).toEqual({
+      displayName: 'Tim Operasional',
+      email: 'tim@contoh.local',
+      initials: 'TO',
+      avatarUrl: null,
+      avatarUrls: [],
+    });
 
     expect(
       resolveSidebarUserProfile({
@@ -97,7 +200,9 @@ describe('user display helpers', () => {
       avatarUrl: null,
       avatarUrls: [],
     });
+  });
 
+  test('deduplicates and orders avatarUrls fallback list', () => {
     expect(
       resolveSidebarUserProfile({
         email: 'budi@contoh.local',
