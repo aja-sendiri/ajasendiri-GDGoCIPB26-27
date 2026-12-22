@@ -1,4 +1,4 @@
-import type { Context, MiddlewareHandler } from 'hono';
+import type { MiddlewareHandler } from 'hono';
 import { env } from '../config/env.js';
 import { AppException } from '../exceptions/app-exception.js';
 import { createSupabaseUserClient, getSupabaseAdmin } from '../lib/supabase.js';
@@ -26,21 +26,6 @@ function extractBearerToken(authorizationHeader: string | undefined): string | n
   }
 
   return match[1];
-}
-
-export async function resolveOptionalUserId(c: Context): Promise<string | null> {
-  const token = extractBearerToken(c.req.header('Authorization'));
-  if (token === null) {
-    return null;
-  }
-
-  const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase.auth.getUser(token);
-  if (error !== null || data.user === null) {
-    throw new AppException(401, 'Invalid or expired authentication token');
-  }
-
-  return data.user.id;
 }
 
 export async function verifyBearerToken(
