@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { env } from '../config/env.js';
 import { createAgentRunJobHandler } from '../modules/chat/agent/run-orchestrator.js';
+import { createExecuteApprovalJobHandler } from './handlers/execute-approval.js';
 import { closeJobQueue, getJobQueue } from './job-queue.js';
 import {
   createWorkerRunner,
@@ -10,9 +11,7 @@ import {
 export function createDefaultHandlers(): JobHandlerRegistry {
   return {
     agent_run: createAgentRunJobHandler(),
-    async execute_approved_action() {
-      throw new Error('Approved action executor handler is not yet configured.');
-    },
+    execute_approved_action: createExecuteApprovalJobHandler(),
   };
 }
 
