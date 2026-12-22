@@ -1,8 +1,28 @@
+export const WORKSPACE_ICONS = [
+  'store',
+  'coffee',
+  'utensils',
+  'shopping-bag',
+  'warehouse',
+  'building-2',
+  'briefcase',
+  'factory',
+  'truck',
+  'package',
+  'sparkles',
+  'layers',
+] as const;
+
+export type WorkspaceIcon = (typeof WORKSPACE_ICONS)[number];
+
+export const DEFAULT_WORKSPACE_ICON: WorkspaceIcon = 'store';
+
 export interface WorkspaceRowDto {
   readonly id: string;
   readonly owner_id: string;
   readonly name: string;
   readonly slug: string | null;
+  readonly icon: WorkspaceIcon;
   readonly is_default: boolean;
   readonly created_at: string;
   readonly updated_at: string;
@@ -12,6 +32,7 @@ export interface WorkspaceResource {
   readonly id: string;
   readonly name: string;
   readonly slug: string | null;
+  readonly icon: WorkspaceIcon;
   readonly is_default: boolean;
   readonly created_at: string;
   readonly updated_at: string;
@@ -28,11 +49,13 @@ export interface WorkspaceIdParamDto {
 export interface CreateWorkspaceDto {
   readonly name: string;
   readonly slug: string | null;
+  readonly icon: WorkspaceIcon;
 }
 
 export interface UpdateWorkspaceDto {
   readonly name?: string | undefined;
   readonly slug?: string | null | undefined;
+  readonly icon?: WorkspaceIcon | undefined;
   readonly is_default?: boolean | undefined;
 }
 
@@ -49,7 +72,6 @@ export interface DeleteWorkspaceResult {
 
 export interface WorkspacesRepository {
   listByOwner(ownerId: string): Promise<WorkspaceRowDto[]>;
-  findById(workspaceId: string): Promise<WorkspaceRowDto | null>;
   findByIdForOwner(workspaceId: string, ownerId: string): Promise<WorkspaceRowDto | null>;
   ensureDefaultForOwner(ownerId: string, defaultName: string): Promise<WorkspaceRowDto>;
   create(ownerId: string, input: CreateWorkspaceDto): Promise<WorkspaceRowDto>;

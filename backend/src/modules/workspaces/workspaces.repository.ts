@@ -1,50 +1,23 @@
-import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
 import { getJobSqlClient } from '../../jobs/job-queue.js';
 import { createBunSqlExecutor } from '../../jobs/postgres-job-queue.js';
-import { timestampSchema } from '../../lib/db-helpers.js';
 import { getSupabaseAdmin } from '../../lib/supabase.js';
-import type {
-  CreateWorkspaceDto,
-  DeleteWorkspaceResult,
-  UpdateWorkspaceDto,
-  WorkspaceRowDto,
-  WorkspacesRepository,
+import {
+  DEFAULT_WORKSPACE_ICON,
+  type CreateWorkspaceDto,
+  type DeleteWorkspaceResult,
+  type UpdateWorkspaceDto,
+  type WorkspaceRowDto,
+  type WorkspacesRepository,
 } from './workspaces.dto.js';
 import { deriveWorkspaceSlug } from './workspaces.request.js';
+import {
+  WORKSPACE_COLUMNS,
+  parseStoragePaths,
+  parseWorkspaceRow,
+  parseWorkspaceRows,
+} from './workspaces.row-mappers.js';
 import { removeContextFilesInChunks } from './workspaces.storage.js';
-
-const WORKSPACE_COLUMNS =
-  'id, owner_id, name, slug, is_default, created_at, updated_at';
-
-const workspaceRowSchema = z.object({
-  id: z.string(),
-  owner_id: z.string(),
-  name: z.string(),
-  slug: z.string().nullable(),
-  is_default: z.boolean(),
-  created_at: timestampSchema,
-  updated_at: timestampSchema,
-});
-
-const workspaceRowsSchema = z.array(workspaceRowSchema);
-const storagePathRowsSchema = z.array(z.object({ storage_path: z.string() }));
-
-function parseRow(raw: unknown): WorkspaceRowDto {
-  const parsed = workspaceRowSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new AppException(500, 'Data workspace dari database tidak valid.');
-  }
-  return parsed.data;
-}
-
-function parseRows(raw: unknown): WorkspaceRowDto[] {
-  const parsed = workspaceRowsSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new AppException(500, 'Daftar workspace dari database tidak valid.');
-  }
-  return parsed.data;
-}
 
 export const supabaseWorkspacesRepository: WorkspacesRepository = {
   async listByOwner(ownerId: string): Promise<WorkspaceRowDto[]> {
@@ -60,26 +33,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
       throw new AppException(500, 'Gagal memuat daftar workspace.');
     }
 
-    return parseRows(data ?? []);
-  },
-
-  async findById(workspaceId: string): Promise<WorkspaceRowDto | null> {
-    const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
-      .from('workspaces')
-      .select(WORKSPACE_COLUMNS)
-      .eq('id', workspaceId)
-      .maybeSingle();
-
-    if (error !== null) {
-      throw new AppException(500, 'Gagal memuat data workspace.');
-    }
-
-    if (data === null) {
-      return null;
-    }
-
-    return parseRow(data);
+    return parseWorkspaceRows(data ?? []);
   },
 
   async findByIdForOwner(
@@ -102,7 +56,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
       return null;
     }
 
-    return parseRow(data);
+    return parseWorkspaceRow(data);
   },
 
   async ensureDefaultForOwner(
@@ -125,7 +79,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
         [ownerId],
       );
       if (existingDefault[0] !== undefined) {
-        return parseRow(existingDefault[0]);
+        return parseWorkspaceRow(existingDefault[0]);
       }
 
       const existingAny = await executor.query(
@@ -137,7 +91,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
         [ownerId],
       );
       if (existingAny[0] !== undefined) {
-        const existingRow = parseRow(existingAny[0]);
+        const existingRow = parseWorkspaceRow(existingAny[0]);
         const promoted = await executor.query(
           `update public.workspaces
            set is_default = true
@@ -145,20 +99,20 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
            returning ${WORKSPACE_COLUMNS}`,
           [existingRow.id, ownerId],
         );
-        return parseRow(promoted[0] ?? existingRow);
+        return parseWorkspaceRow(promoted[0] ?? existingRow);
       }
 
       const normalizedName = defaultName.trim().slice(0, 80) || 'Workspace Utama';
       const slug = deriveWorkspaceSlug(normalizedName);
       const inserted = await executor.query(
-        `insert into public.workspaces (owner_id, name, slug, is_default)
-         values ($1, $2, $3, true)
+        `insert into public.workspaces (owner_id, name, slug, icon, is_default)
+         values ($1, $2, $3, $4, true)
          on conflict (owner_id) where is_default = true do nothing
          returning ${WORKSPACE_COLUMNS}`,
-        [ownerId, normalizedName, slug],
+        [ownerId, normalizedName, slug, DEFAULT_WORKSPACE_ICON],
       );
       if (inserted[0] !== undefined) {
-        return parseRow(inserted[0]);
+        return parseWorkspaceRow(inserted[0]);
       }
 
       const raced = await executor.query(
@@ -171,7 +125,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
       if (raced[0] === undefined) {
         throw new AppException(500, 'Gagal menyiapkan workspace default.');
       }
-      return parseRow(raced[0]);
+      return parseWorkspaceRow(raced[0]);
     });
   },
 
@@ -183,6 +137,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
         owner_id: ownerId,
         name: input.name,
         slug: input.slug,
+        icon: input.icon,
         is_default: false,
       })
       .select(WORKSPACE_COLUMNS)
@@ -192,7 +147,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
       throw new AppException(500, 'Gagal membuat workspace baru.');
     }
 
-    return parseRow(data);
+    return parseWorkspaceRow(data);
   },
 
   async updateAtomic(
@@ -241,13 +196,17 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
         values.push(input.slug);
         assignments.push(`slug = $${values.length}`);
       }
+      if (input.icon !== undefined) {
+        values.push(input.icon);
+        assignments.push(`icon = $${values.length}`);
+      }
       if (input.is_default !== undefined) {
         values.push(input.is_default);
         assignments.push(`is_default = $${values.length}`);
       }
 
       if (assignments.length === 0) {
-        return parseRow(currentRows[0]);
+        return parseWorkspaceRow(currentRows[0]);
       }
 
       values.push(workspaceId, ownerId);
@@ -262,7 +221,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
       if (updatedRows[0] === undefined) {
         return null;
       }
-      return parseRow(updatedRows[0]);
+      return parseWorkspaceRow(updatedRows[0]);
     });
   },
 
@@ -285,7 +244,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
          for update`,
         [ownerId],
       );
-      const workspaces = parseRows(lockedRows);
+      const workspaces = parseWorkspaceRows(lockedRows);
       const target = workspaces.find((row) => row.id === workspaceId);
       if (target === undefined) {
         return { outcome: 'not_found', storagePaths: [] };
@@ -312,10 +271,7 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
            )`,
         [ownerId, workspaceId],
       );
-      const parsedPaths = storagePathRowsSchema.safeParse(fileRows);
-      const storagePaths = parsedPaths.success
-        ? parsedPaths.data.map((row) => row.storage_path)
-        : [];
+      const storagePaths = parseStoragePaths(fileRows, workspaceId);
 
       const deletedRows = await executor.query(
         `delete from public.workspaces

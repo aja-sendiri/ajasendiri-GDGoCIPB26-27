@@ -70,6 +70,7 @@ export async function updateWorkspace(
   if (
     input.name === undefined &&
     input.slug === undefined &&
+    input.icon === undefined &&
     input.is_default === undefined
   ) {
     throw new AppException(400, 'Minimal satu field harus diubah.');

@@ -1,10 +1,12 @@
 import type { Context } from 'hono';
 import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
-import type {
-  CreateWorkspaceDto,
-  UpdateWorkspaceDto,
-  WorkspaceIdParamDto,
+import {
+  DEFAULT_WORKSPACE_ICON,
+  WORKSPACE_ICONS,
+  type CreateWorkspaceDto,
+  type UpdateWorkspaceDto,
+  type WorkspaceIdParamDto,
 } from './workspaces.dto.js';
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -23,6 +25,10 @@ export const workspaceSlugSchema = z
   .max(80, 'Slug workspace maksimal 80 karakter.')
   .regex(SLUG_REGEX, 'Slug workspace hanya boleh berisi huruf kecil, angka, dan tanda hubung.');
 
+export const workspaceIconSchema = z.enum(WORKSPACE_ICONS, {
+  message: 'Ikon workspace tidak valid.',
+});
+
 export const createWorkspaceSchema = z.object({
   name: z
     .string()
@@ -30,6 +36,7 @@ export const createWorkspaceSchema = z.object({
     .min(1, 'Nama workspace wajib diisi.')
     .max(80, 'Nama workspace maksimal 80 karakter.'),
   slug: workspaceSlugSchema.nullable().optional(),
+  icon: workspaceIconSchema.optional(),
 });
 
 export const updateWorkspaceSchema = z
@@ -41,12 +48,14 @@ export const updateWorkspaceSchema = z
       .max(80, 'Nama workspace maksimal 80 karakter.')
       .optional(),
     slug: workspaceSlugSchema.nullable().optional(),
+    icon: workspaceIconSchema.optional(),
     is_default: z.boolean().optional(),
   })
   .refine(
     (data) =>
       data.name !== undefined ||
       data.slug !== undefined ||
+      data.icon !== undefined ||
       data.is_default !== undefined,
     'Minimal satu field harus diubah.',
   );
@@ -98,6 +107,7 @@ export async function parseCreateWorkspaceRequest(c: Context): Promise<CreateWor
       parsed.data.slug === undefined
         ? deriveWorkspaceSlug(parsed.data.name)
         : parsed.data.slug,
+    icon: parsed.data.icon ?? DEFAULT_WORKSPACE_ICON,
   };
 }
 

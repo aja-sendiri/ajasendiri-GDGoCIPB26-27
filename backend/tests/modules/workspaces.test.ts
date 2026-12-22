@@ -10,9 +10,10 @@ import {
   createRequireWorkspace,
   type WorkspaceVariables,
 } from '../../src/middleware/workspace.js';
-import type {
-  WorkspaceRowDto,
-  WorkspacesRepository,
+import {
+  DEFAULT_WORKSPACE_ICON,
+  type WorkspaceRowDto,
+  type WorkspacesRepository,
 } from '../../src/modules/workspaces/workspaces.dto.js';
 import {
   createWorkspaceSchema,
@@ -20,6 +21,7 @@ import {
   updateWorkspaceSchema,
 } from '../../src/modules/workspaces/workspaces.request.js';
 import { toWorkspaceResource } from '../../src/modules/workspaces/workspaces.resource.js';
+import { parseStoragePaths } from '../../src/modules/workspaces/workspaces.row-mappers.js';
 import { createWorkspacesRouter } from '../../src/modules/workspaces/workspaces.route.js';
 import {
   assertWorkspaceAccess,
@@ -59,10 +61,6 @@ function createFakeWorkspacesRepo(
         });
     },
 
-    async findById(workspaceId) {
-      return rows.find((row) => row.id === workspaceId) ?? null;
-    },
-
     async findByIdForOwner(workspaceId, ownerId) {
       return (
         rows.find((row) => row.id === workspaceId && row.owner_id === ownerId) ?? null
@@ -94,6 +92,7 @@ function createFakeWorkspacesRepo(
         owner_id: ownerId,
         name: defaultName,
         slug: deriveWorkspaceSlug(defaultName),
+        icon: DEFAULT_WORKSPACE_ICON,
         is_default: true,
         created_at: `2026-12-22T10:00:0${counter}.000Z`,
         updated_at: `2026-12-22T10:00:0${counter}.000Z`,
@@ -108,6 +107,7 @@ function createFakeWorkspacesRepo(
         owner_id: ownerId,
         name: input.name,
         slug: input.slug,
+        icon: input.icon,
         is_default: false,
         created_at: `2026-12-22T11:00:0${counter}.000Z`,
         updated_at: `2026-12-22T11:00:0${counter}.000Z`,
@@ -141,6 +141,7 @@ function createFakeWorkspacesRepo(
         ...current,
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.slug !== undefined ? { slug: input.slug } : {}),
+        ...(input.icon !== undefined ? { icon: input.icon } : {}),
         ...(input.is_default !== undefined ? { is_default: input.is_default } : {}),
         updated_at: '2026-12-22T13:00:00.000Z',
       };
@@ -214,6 +215,11 @@ describe('workspaces module', () => {
     );
     expect(updateWorkspaceSchema.safeParse({}).success).toBe(false);
     expect(updateWorkspaceSchema.safeParse({ is_default: true }).success).toBe(true);
+    expect(updateWorkspaceSchema.safeParse({ icon: 'coffee' }).success).toBe(true);
+    expect(createWorkspaceSchema.safeParse({ name: 'Valid', icon: 'invalid-icon' }).success).toBe(
+      false,
+    );
+    expect(updateWorkspaceSchema.safeParse({ icon: 'invalid-icon' }).success).toBe(false);
   });
 
   test('toWorkspaceResource strips owner_id from response', () => {
@@ -222,6 +228,7 @@ describe('workspaces module', () => {
       owner_id: OWNER_A,
       name: 'Kopi Senja',
       slug: 'kopi-senja',
+      icon: 'coffee',
       is_default: true,
       created_at: '2026-12-22T10:00:00.000Z',
       updated_at: '2026-12-22T10:00:00.000Z',
@@ -231,6 +238,7 @@ describe('workspaces module', () => {
       id: row.id,
       name: row.name,
       slug: row.slug,
+      icon: 'coffee',
       is_default: true,
       created_at: row.created_at,
       updated_at: row.updated_at,
@@ -256,7 +264,7 @@ describe('workspaces module', () => {
     const { repo } = createFakeWorkspacesRepo();
     const branch = await createWorkspace(
       OWNER_A,
-      { name: 'Kopi Senja - Jakarta', slug: 'kopi-senja-jakarta' },
+      { name: 'Kopi Senja - Jakarta', slug: 'kopi-senja-jakarta', icon: 'coffee' },
       repo,
     );
     const listed = await listWorkspaces(OWNER_A, repo);
@@ -393,19 +401,48 @@ describe('workspaces module', () => {
       data: z.object({
         id: z.string(),
         slug: z.string(),
+        icon: z.string(),
         is_default: z.boolean(),
       }),
     });
     const createdBody = createdBodySchema.parse(await createRes.json());
     expect(createdBody.data.slug).toBe('kopi-senja-bandung');
+    expect(createdBody.data.icon).toBe('store');
     expect(createdBody.data.is_default).toBe(false);
+
+    const createIconRes = await testApp.request('/api/workspaces', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Gudang Utara', icon: 'warehouse' }),
+    });
+    expect(createIconRes.status).toBe(201);
+    const createdIconBody = createdBodySchema.parse(await createIconRes.json());
+    expect(createdIconBody.data.icon).toBe('warehouse');
+
+    const invalidIconRes = await testApp.request('/api/workspaces', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Invalid', icon: 'rocket' }),
+    });
+    expect(invalidIconRes.status).toBe(400);
 
     const patchRes = await testApp.request(`/api/workspaces/${createdBody.data.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Kopi Senja Bandung Pusat' }),
+      body: JSON.stringify({ name: 'Kopi Senja Bandung Pusat', icon: 'coffee' }),
     });
     expect(patchRes.status).toBe(200);
+    const patchedBody = createdBodySchema.parse(await patchRes.json());
+    expect(patchedBody.data.icon).toBe('coffee');
+
+    const patchIconOnlyRes = await testApp.request(`/api/workspaces/${createdBody.data.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ icon: 'utensils' }),
+    });
+    expect(patchIconOnlyRes.status).toBe(200);
+    const patchedIconOnly = createdBodySchema.parse(await patchIconOnlyRes.json());
+    expect(patchedIconOnly.data.icon).toBe('utensils');
 
     const defaultRes = await testApp.request(
       `/api/workspaces/${createdBody.data.id}/default`,
@@ -425,6 +462,7 @@ describe('workspaces module', () => {
       owner_id: OWNER_A,
       name: 'Utama',
       slug: 'utama',
+      icon: 'store',
       is_default: true,
       created_at: '2026-12-22T10:00:00.000Z',
       updated_at: '2026-12-22T10:00:00.000Z',
@@ -434,6 +472,7 @@ describe('workspaces module', () => {
       owner_id: OWNER_A,
       name: 'Cabang',
       slug: 'cabang',
+      icon: 'coffee',
       is_default: false,
       created_at: '2026-12-22T10:01:00.000Z',
       updated_at: '2026-12-22T10:01:00.000Z',
@@ -470,5 +509,32 @@ describe('workspaces module', () => {
     expect(removedStorageCalls).toEqual([
       [`${OWNER_A}/${wsBranch.id}/nota.pdf`, `${OWNER_A}/default/legacy.pdf`],
     ]);
+  });
+
+  test('parseStoragePaths logs structured error and returns empty array on malformed rows', () => {
+    const logged: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map((arg) => String(arg)).join(' '));
+    };
+    try {
+      const valid = parseStoragePaths(
+        [{ storage_path: `${OWNER_A}/ws/file.pdf` }],
+        '33333333-3333-4333-8333-000000000002',
+      );
+      expect(valid).toEqual([`${OWNER_A}/ws/file.pdf`]);
+      expect(logged.length).toBe(0);
+
+      const invalid = parseStoragePaths(
+        [{ storage_path: 123 }],
+        '33333333-3333-4333-8333-000000000002',
+      );
+      expect(invalid).toEqual([]);
+      expect(logged.length).toBe(1);
+      expect(logged[0]).toContain('workspace_storage_paths_parse_failed');
+      expect(logged[0]).toContain('33333333-3333-4333-8333-000000000002');
+    } finally {
+      console.error = originalError;
+    }
   });
 });

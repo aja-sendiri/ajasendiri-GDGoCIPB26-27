@@ -9,6 +9,7 @@ export function toWorkspaceResource(row: WorkspaceRowDto): WorkspaceResource {
     id: row.id,
     name: row.name,
     slug: row.slug,
+    icon: row.icon,
     is_default: row.is_default,
     created_at: row.created_at,
     updated_at: row.updated_at,
