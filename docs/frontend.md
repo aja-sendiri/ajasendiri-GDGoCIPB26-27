@@ -48,6 +48,36 @@ Route all backend calls through `apiRequest<T>(path, isValidData, options)` in [
 - **Settings management:** [workspace-settings-section.tsx](../frontend/src/features/workspaces/components/workspace-settings-section.tsx) and [workspace-settings-row.tsx](../frontend/src/features/workspaces/components/workspace-settings-row.tsx) power `/settings` for listing, creating, editing name and icon inline (with `autoFocus` and placeholder `'Nama workspace'`), setting default, and deleting non-default workspaces.
 - **Refetch on switch:** `useApprovals(activeWorkspaceId)` ([useApprovals.ts](../frontend/src/features/approvals/hooks/useApprovals.ts)) waits until `activeWorkspaceId` is ready, aborts in-flight requests on switch, and clears stale items and `pendingDecision` immediately using derived workspace-keyed state.
 
+## URL Query State (`nuqs`)
+
+`frontend/` uses **`nuqs@2.10.3`** (`MIT`) wired in [frontend/src/main.tsx](../frontend/src/main.tsx) via `NuqsAdapter` from `nuqs/adapters/react-router/v8` inside `<BrowserRouter>`:
+
+- **Global adapter defaults:** `defaultOptions={{ history: 'replace', shallow: true, clearOnDefault: true }}` so filter/search edits do not pollute browser Back/Forward history and default values stay omitted from URLs.
+- **Reusable parsers & hooks:** Import from [frontend/src/lib/url-state/](../frontend/src/lib/url-state/index.ts):
+  - `parsers.ts`: `pageParser` (strict positive integer `>= 1`), `createLimitParser`, `searchQueryParser` + `sanitizeSearchParam` (strips control chars, normalizes whitespace, caps length), `SEARCH_URL_OPTIONS` (`debounce(250)`), `sortOrderParser`, `createSortByParser`, `createEnumFilterParser`, `uuidParamParser` (strict UUID v1-v5), `createListQueryParsers`, and `withPageReset` (atomic `page: 1` reset).
+  - `useListQueryState.ts`: thin wrapper over `useQueryStates` with debounced search and automatic `page: 1` reset on filter/sort/limit/search changes (no `useEffect` state mirroring).
+  - `pending-otp-storage.ts`: versioned `sessionStorage` helper (`artha:pending-otp:v1`, 10-minute TTL, sanitized `nextPath` via `getSafeRedirectPath`) backing `/auth?step=otp`.
+- **Reading shallow-updated params:** Stock `useSearchParams()` from `react-router` does not reflect `nuqs` shallow history updates; use `useOptimisticSearchParams()` from `nuqs/adapters/react-router/v8` instead.
+- **Route-scoped rule (`AuthenticatedShell` collision avoidance):** Never call `useQueryState`, `useQueryStates`, or `useListQueryState` inside `AuthenticatedShell`, context providers, or global hooks mounted across routes (such as `useApprovals`). Mount URL state hooks exclusively inside route-level page components.
+- **Allowed vs forbidden URL parameters (CWE-598):**
+  - **Allowed:** UI step flags (`step=otp`), `q`, `page`, `limit`, `sort`, `order`, whitelisted enum filters (`tab`, `status`), validated UUIDs, and sanitized relative `next` paths.
+  - **Forbidden:** `email`, `otp`, `token`, `session_key`, passwords, secrets, or raw PII.
+
+```ts
+const LIST_PARSERS = createListQueryParsers({
+  limits: ALLOWED_PAGE_LIMITS,
+  defaultLimit: DEFAULT_LIMIT,
+  sortFields: ['created_at', 'title'] as const,
+  defaultSort: 'created_at',
+  filters: {
+    status: createEnumFilterParser(['all', 'pending', 'approved'] as const, 'all'),
+  },
+});
+
+const { state, setSearch, setPage, setSort, setFilters, resetFilters } =
+  useListQueryState(LIST_PARSERS);
+```
+
 ## Environment Variables
 
 | Key | Read By | Purpose |
