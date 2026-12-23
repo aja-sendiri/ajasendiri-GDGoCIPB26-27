@@ -12,10 +12,12 @@ export const updateProfileSchema = z
       .min(1, 'Field "business_name" cannot be empty')
       .max(120)
       .optional(),
+    notify_in_app: z.boolean('Field "notify_in_app" must be a boolean').optional(),
+    notify_email: z.boolean('Field "notify_email" must be a boolean').optional(),
   })
   .refine(
-    (data) => data.full_name !== undefined || data.business_name !== undefined,
-    'At least one of "full_name" or "business_name" must be provided',
+    (data) => Object.values(data).some((value) => value !== undefined),
+    'At least one profile field must be provided',
   );
 
 function formatValidationMessage(error: z.ZodError): string {

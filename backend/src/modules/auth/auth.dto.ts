@@ -3,7 +3,8 @@ export interface ProfileRowDto {
   readonly full_name: string | null;
   readonly business_name: string | null;
   readonly avatar_url: string | null;
-  readonly telegram_chat_id: string | null;
+  readonly notify_in_app: boolean;
+  readonly notify_email: boolean;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -11,11 +12,15 @@ export interface ProfileRowDto {
 export interface UpdateProfileDto {
   readonly full_name?: string | undefined;
   readonly business_name?: string | undefined;
+  readonly notify_in_app?: boolean | undefined;
+  readonly notify_email?: boolean | undefined;
 }
 
 export interface ProfileUpdatePayloadDto {
   readonly full_name?: string;
   readonly business_name?: string;
+  readonly notify_in_app?: boolean;
+  readonly notify_email?: boolean;
 }
 
 export interface ProfileResource {
@@ -23,7 +28,8 @@ export interface ProfileResource {
   readonly full_name: string | null;
   readonly business_name: string | null;
   readonly avatar_url: string | null;
-  readonly telegram_chat_id: string | null;
+  readonly notify_in_app: boolean;
+  readonly notify_email: boolean;
   readonly created_at: string;
   readonly updated_at: string;
 }

@@ -17,7 +17,8 @@ function makeProfileRow(overrides: Partial<ProfileRowDto> = {}): ProfileRowDto {
     full_name: 'Budi Santoso',
     business_name: 'Kopi Nusantara',
     avatar_url: 'https://example.com/avatar.png',
-    telegram_chat_id: '123456789',
+    notify_in_app: true,
+    notify_email: true,
     created_at: '2026-12-21T07:15:00.000Z',
     updated_at: '2026-12-21T07:15:00.000Z',
     ...overrides,
@@ -46,6 +47,8 @@ function createFakeAuthRepo(initialProfile: ProfileRowDto | null) {
         ...profile,
         ...(updates.full_name !== undefined ? { full_name: updates.full_name } : {}),
         ...(updates.business_name !== undefined ? { business_name: updates.business_name } : {}),
+        ...(updates.notify_in_app !== undefined ? { notify_in_app: updates.notify_in_app } : {}),
+        ...(updates.notify_email !== undefined ? { notify_email: updates.notify_email } : {}),
         updated_at: '2026-12-21T08:00:00.000Z',
       };
       return profile;
@@ -81,12 +84,18 @@ describe('auth module', () => {
     expect(updateProfileSchema.safeParse({ business_name: '' }).success).toBe(false);
     expect(updateProfileSchema.safeParse({ full_name: 'a'.repeat(121) }).success).toBe(false);
     expect(updateProfileSchema.safeParse({ business_name: 'b'.repeat(121) }).success).toBe(false);
+
+    const prefs = updateProfileSchema.safeParse({ notify_email: false });
+    expect(prefs.success).toBe(true);
+    expect(updateProfileSchema.safeParse({ notify_in_app: 'false' }).success).toBe(false);
+    expect(updateProfileSchema.safeParse({ notify_email: null }).success).toBe(false);
   });
 
   test('toProfileResource strips sensitive fields and toSessionResource maps user', () => {
     const rowWithSecret = {
       ...makeProfileRow(),
       telegram_link_token: 'super-secret-link-token',
+      telegram_chat_id: '123456789',
     };
     const resource = toProfileResource(rowWithSecret);
 
@@ -95,11 +104,13 @@ describe('auth module', () => {
       full_name: 'Budi Santoso',
       business_name: 'Kopi Nusantara',
       avatar_url: 'https://example.com/avatar.png',
-      telegram_chat_id: '123456789',
+      notify_in_app: true,
+      notify_email: true,
       created_at: '2026-12-21T07:15:00.000Z',
       updated_at: '2026-12-21T07:15:00.000Z',
     });
     expect('telegram_link_token' in resource).toBe(false);
+    expect('telegram_chat_id' in resource).toBe(false);
 
     const session = toSessionResource({
       id: '22222222-2222-4222-8222-222222222222',
@@ -166,6 +177,21 @@ describe('auth module', () => {
     await expect(
       updateProfile('22222222-2222-4222-8222-222222222222', {}, repo),
     ).rejects.toThrow(/At least one/);
+  });
+
+  test('updateProfile saves notification preferences and audits the changed fields', async () => {
+    const { repo, auditLogs, updateCalls } = createFakeAuthRepo(makeProfileRow());
+    const updated = await updateProfile(
+      '22222222-2222-4222-8222-222222222222',
+      { notify_in_app: true, notify_email: false },
+      repo,
+    );
+
+    expect(updated.notify_email).toBe(false);
+    expect(updated.notify_in_app).toBe(true);
+    expect(updated.full_name).toBe('Budi Santoso');
+    expect(updateCalls).toEqual([{ notify_in_app: true, notify_email: false }]);
+    expect(auditLogs[0]?.metadata).toEqual({ fields: ['notify_in_app', 'notify_email'] });
   });
 
   test('recordLogout records auth.logout audit log and invokes signOutUser', async () => {
