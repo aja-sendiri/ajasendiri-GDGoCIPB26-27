@@ -18,6 +18,7 @@ import {
   createSortByParser,
   defaultLimitParser,
   isValidUuidParam,
+  normalizeUuidParam,
   pageParser,
   readPendingOtp,
   resolveAuthStepState,
@@ -144,6 +145,16 @@ describe('url-state parsers', () => {
       expect(uuidParamParser.parse(invalid)).toBeNull();
     }
     expect(uuidParamParser.serialize('<script>alert(1)</script>')).toBe('');
+  });
+
+  test('normalizeUuidParam normalizes valid UUIDs and returns null for invalid or missing values', () => {
+    const v4 = '550e8400-e29b-41d4-a716-446655440000';
+    expect(normalizeUuidParam(`  ${v4.toUpperCase()}  `)).toBe(v4);
+    expect(normalizeUuidParam(null)).toBeNull();
+    expect(normalizeUuidParam(undefined)).toBeNull();
+    expect(normalizeUuidParam('')).toBeNull();
+    expect(normalizeUuidParam('not-a-uuid')).toBeNull();
+    expect(normalizeUuidParam('<script>alert(1)</script>')).toBeNull();
   });
 
   test('sanitizeSearchParam removes control characters and normalizes whitespace', () => {

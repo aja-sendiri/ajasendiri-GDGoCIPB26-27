@@ -48,8 +48,19 @@ export function sanitizeSearchParam(
   return stripControlChars(raw).replace(/\s+/g, ' ').trim().slice(0, safeMax);
 }
 
+export function normalizeUuidParam(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!UUID_V1_TO_V5_PATTERN.test(trimmed)) {
+    return null;
+  }
+  return trimmed.toLowerCase();
+}
+
 export function isValidUuidParam(value: string): boolean {
-  return UUID_V1_TO_V5_PATTERN.test(value.trim());
+  return normalizeUuidParam(value) !== null;
 }
 
 export const pageParser = createParser<number>({
@@ -133,20 +144,8 @@ export function createEnumFilterParser<const TFilter extends string>(
 }
 
 export const uuidParamParser: SingleParserBuilder<string> = createParser<string>({
-  parse: (query) => {
-    const trimmed = query.trim();
-    if (!UUID_V1_TO_V5_PATTERN.test(trimmed)) {
-      return null;
-    }
-    return trimmed.toLowerCase();
-  },
-  serialize: (value) => {
-    const trimmed = value.trim();
-    if (!UUID_V1_TO_V5_PATTERN.test(trimmed)) {
-      return '';
-    }
-    return trimmed.toLowerCase();
-  },
+  parse: (query) => normalizeUuidParam(query),
+  serialize: (value) => normalizeUuidParam(value) ?? '',
 }).withOptions({ clearOnDefault: true });
 
 export function withPageReset<TPatch extends Record<string, unknown>>(

@@ -12,6 +12,7 @@ export {
   createSortByParser,
   defaultLimitParser,
   isValidUuidParam,
+  normalizeUuidParam,
   pageParser,
   sanitizeSearchParam,
   searchQueryParser,
