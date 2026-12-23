@@ -49,6 +49,37 @@ Route all backend calls through `apiRequest<T>(path, isValidData, options)` in [
 - **Refetch on switch:** `useApprovals(activeWorkspaceId)` ([useApprovals.ts](../frontend/src/features/approvals/hooks/useApprovals.ts)) waits until `activeWorkspaceId` is ready, aborts in-flight requests on switch, clears stale items and `meta` immediately using derived workspace-keyed state, feeds sidebar `pendingApprovalCount` from backend `meta.counts.pending_review`, and subscribes to `public.action_drafts` via `useApprovalsRealtime` (`workspace_id=eq.<id>` with `removeChannel` cleanup and 5-second visibility-gated fallback polling while items are `approved` or `executing`).
 - **Approval detail & deep-link contract:** `/approvals?draft=<uuid>` ([approvals.page.tsx](../frontend/src/features/approvals/pages/approvals.page.tsx)) opens the right-side `Sheet` detail drawer ([approval-detail-sheet.tsx](../frontend/src/features/approvals/components/approval-detail-sheet.tsx)) showing typed payload previews for all 6 `action_type` values, risk/confidence indicators, contact/context file signed URLs, and sanitized audit trail history while preserving backward-compatible `ActionDraftResource` keys for Chat AI integration.
 
+## URL Query State (`nuqs`)
+
+`frontend/` uses **`nuqs@2.10.3`** (`MIT`) wired in [frontend/src/main.tsx](../frontend/src/main.tsx) via `NuqsAdapter` from `nuqs/adapters/react-router/v8` inside `<BrowserRouter>`:
+
+- **Global adapter defaults:** `defaultOptions={{ history: 'replace', shallow: true, clearOnDefault: true }}` so filter/search edits do not pollute browser Back/Forward history and default values stay omitted from URLs.
+- **Reusable parsers & hooks:** Import from [frontend/src/lib/url-state/](../frontend/src/lib/url-state/index.ts):
+  - `parsers.ts`: `pageParser` (strict positive integer `>= 1`), `createLimitParser`, `searchQueryParser` + `sanitizeSearchParam` (strips control chars, normalizes whitespace, caps length), `SEARCH_URL_OPTIONS` (`debounce(250)`), `sortOrderParser`, `createSortByParser`, `createEnumFilterParser`, `uuidParamParser` (strict UUID v1-v5) + `normalizeUuidParam`, `createListQueryParsers`, and `withPageReset` (atomic `page: 1` reset).
+  - Always pass dynamic UUID values through `normalizeUuidParam(value)` before passing them to a `nuqs` setter so invalid inputs pass `null` (clearing the query param) instead of serializing an empty `?param=`.
+  - `useListQueryState.ts`: thin wrapper over `useQueryStates` with debounced search and automatic `page: 1` reset on filter/sort/limit/search changes (no `useEffect` state mirroring).
+  - `pending-otp-storage.ts`: versioned `sessionStorage` helper (`artha:pending-otp:v1`, 10-minute TTL, sanitized `nextPath` via `getSafeRedirectPath`) backing `/auth?step=otp`.
+- **Reading shallow-updated params:** Stock `useSearchParams()` from `react-router` does not reflect `nuqs` shallow history updates; use `useOptimisticSearchParams()` from `nuqs/adapters/react-router/v8` instead.
+- **Route-scoped rule (`AuthenticatedShell` collision avoidance):** Never call `useQueryState`, `useQueryStates`, or `useListQueryState` inside `AuthenticatedShell`, context providers, or global hooks mounted across routes (such as `useApprovals`). Mount URL state hooks exclusively inside route-level page components.
+- **Allowed vs forbidden URL parameters (CWE-598):**
+  - **Allowed:** UI step flags (`step=otp`), `q`, `page`, `limit`, `sort`, `order`, whitelisted enum filters (`tab`, `status`), validated UUIDs, and sanitized relative `next` paths.
+  - **Forbidden:** `email`, `otp`, `token`, `session_key`, passwords, secrets, or raw PII.
+
+```ts
+const LIST_PARSERS = createListQueryParsers({
+  limits: ALLOWED_PAGE_LIMITS,
+  defaultLimit: DEFAULT_LIMIT,
+  sortFields: ['created_at', 'title'] as const,
+  defaultSort: 'created_at',
+  filters: {
+    status: createEnumFilterParser(['all', 'pending', 'approved'] as const, 'all'),
+  },
+});
+
+const { state, setSearch, setPage, setSort, setFilters, resetFilters } =
+  useListQueryState(LIST_PARSERS);
+```
+
 ## Environment Variables
 
 | Key | Read By | Purpose |
@@ -63,7 +94,7 @@ Route all backend calls through `apiRequest<T>(path, isValidData, options)` in [
 - Prefer shadcn/ui primitives under `src/components/ui/` and shared wrappers under `src/components/custom/`.
 - Keep `cursor-pointer` on enabled interactive elements (`button`, `a[href]`, `select`, checkboxes/radios, `[role="button"]`) and `cursor-not-allowed` on disabled controls (Tailwind CSS v4 defaults buttons to `cursor: default`).
 - Preserve visible `focus-visible` outlines, keyboard navigation, WCAG AA contrast, 44px minimum mobile touch targets, and explicit ARIA/label wiring (`<label htmlFor>`, `aria-label`, `aria-pressed`, `role="status"`, `role="alert"`).
-- Write user-facing UI copy and user-facing error messages in **Bahasa Indonesia** with foreign technical terms in *italic* (per Tech League 2026 guidebook p. 13 and [AGENTS.md](../AGENTS.md)), without em dashes (`—`). (Known drift on `main` / incoming branches: [navigation.ts](../frontend/src/config/navigation.ts) uses `'Approval'`, `plopfile.js` prompts are Indonesian, and `feat/auth` uses English UI/email copy that should be aligned during integration.)
+- Write user-facing UI copy and user-facing error messages in **Bahasa Indonesia** with foreign technical terms in *italic* (per Tech League 2026 guidebook p. 13 and [AGENTS.md](../AGENTS.md)), without em dashes (`—`). (Known drift on `main` / incoming branches: [navigation.ts](../frontend/src/config/navigation.ts) uses `'Approval'`, `plopfile.js` prompts are Indonesian, auth email templates under [backend/src/templates/email/](../backend/src/templates/email/README.md) are now in Bahasa Indonesia, while `AuthPage` UI copy remains in English as a separate follow-up.)
 
 ## React 19 + Vite Performance Rules
 
