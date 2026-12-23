@@ -7,6 +7,7 @@ import { healthRoute } from '../modules/health/health.route.js';
 import { notificationsRoute } from '../modules/notifications/notifications.route.js';
 import { auditLogsRoute } from '../modules/audit-logs/audit-logs.route.js';
 import { workspacesRoute } from '../modules/workspaces/workspaces.route.js';
+import { backgroundJobsRoute } from '../modules/background-jobs/background-jobs.route.js';
 
 export const apiRoutes = new Hono();
 
@@ -18,3 +19,4 @@ apiRoutes.route('/health', healthRoute);
 apiRoutes.route('/notifications', notificationsRoute);
 apiRoutes.route('/audit-logs', auditLogsRoute);
 apiRoutes.route('/workspaces', workspacesRoute);
+apiRoutes.route('/background-jobs', backgroundJobsRoute);
