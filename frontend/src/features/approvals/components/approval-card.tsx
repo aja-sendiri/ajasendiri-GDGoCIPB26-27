@@ -1,4 +1,10 @@
-import { CheckIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
+import {
+  AlertCircleIcon,
+  CheckIcon,
+  Loader2Icon,
+  TriangleAlertIcon,
+  XIcon,
+} from 'lucide-react';
 import { DetailGrid, DetailItem } from '@/components/custom/detail-item';
 import { StatusBadge } from '@/components/custom/status-badge';
 import type { SemanticStatus } from '@/components/custom/status-badge';
@@ -24,6 +30,7 @@ export interface ApprovalCardProps {
 const STATUS_TO_SEMANTIC: Record<ApprovalStatus, SemanticStatus> = {
   pending_review: 'pending',
   approved: 'approved',
+  executing: 'executing',
   rejected: 'rejected',
   executed: 'completed',
   failed: 'failed',
@@ -43,7 +50,22 @@ function formatTimestamp(value: string): string {
 
 export function ApprovalCard({ draft, onRequestDecision }: ApprovalCardProps) {
   const isPending = draft.status === 'pending_review';
-  const hasBodyContent = draft.duplicate_warning !== null || draft.details.length > 0;
+  const isExecuting = draft.status === 'executing';
+  const executionError =
+    draft.status === 'failed' && draft.execution_error !== undefined && draft.execution_error !== null
+      ? draft.execution_error
+      : null;
+  const rejectionReason =
+    draft.status === 'rejected' &&
+    draft.rejection_reason !== undefined &&
+    draft.rejection_reason !== null
+      ? draft.rejection_reason
+      : null;
+  const hasBodyContent =
+    draft.duplicate_warning !== null ||
+    executionError !== null ||
+    rejectionReason !== null ||
+    draft.details.length > 0;
 
   return (
     <Card>
@@ -72,6 +94,19 @@ export function ApprovalCard({ draft, onRequestDecision }: ApprovalCardProps) {
               <AlertDescription>{draft.duplicate_warning}</AlertDescription>
             </Alert>
           )}
+          {executionError !== null && (
+            <Alert variant="destructive">
+              <AlertCircleIcon />
+              <AlertTitle>Eksekusi gagal</AlertTitle>
+              <AlertDescription>{executionError}</AlertDescription>
+            </Alert>
+          )}
+          {rejectionReason !== null && (
+            <Alert>
+              <AlertTitle>Alasan penolakan</AlertTitle>
+              <AlertDescription>{rejectionReason}</AlertDescription>
+            </Alert>
+          )}
           {draft.details.length > 0 && (
             <DetailGrid>
               {draft.details.map((detail) => (
@@ -97,25 +132,34 @@ export function ApprovalCard({ draft, onRequestDecision }: ApprovalCardProps) {
                 type="button"
                 variant="outline"
                 onClick={() => onRequestDecision(draft, 'reject')}
-                className="min-h-11 w-full sm:min-h-9 sm:w-auto"
+                className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
               >
                 <XIcon data-icon="inline-start" />
-                Reject
+                Tolak
               </Button>
               <Button
                 type="button"
                 variant="default"
                 onClick={() => onRequestDecision(draft, 'approve')}
-                className="min-h-11 w-full sm:min-h-9 sm:w-auto"
+                className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
               >
                 <CheckIcon data-icon="inline-start" />
-                Approve & Jalankan
+                Setujui &amp; Jalankan
               </Button>
             </div>
           </>
         ) : (
           <>
-            <StatusBadge status={STATUS_TO_SEMANTIC[draft.status]} />
+            <StatusBadge
+              status={STATUS_TO_SEMANTIC[draft.status]}
+              {...(isExecuting
+                ? {
+                    label: 'Sedang dieksekusi',
+                    icon: Loader2Icon,
+                    iconClassName: 'animate-spin',
+                  }
+                : {})}
+            />
             <span className="font-mono text-xs text-muted-foreground">{draft.action_type}</span>
           </>
         )}

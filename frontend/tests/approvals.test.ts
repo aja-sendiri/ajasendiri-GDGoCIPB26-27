@@ -1,12 +1,20 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { WORKSPACE_HEADER_NAME } from '../src/lib/api-client';
 import { decideApproval } from '../src/features/approvals/api/decideApproval';
-import { getApprovals } from '../src/features/approvals/api/getApprovals';
 import {
+  buildApprovalsQueryString,
+  getApprovals,
+} from '../src/features/approvals/api/getApprovals';
+import {
+  resolveApprovalTabCounts,
   resolveApprovalsForWorkspace,
   shouldApplyApprovalsResponse,
 } from '../src/features/approvals/hooks/approvals-state';
-import type { ActionDraft } from '../src/features/approvals/types/schema';
+import {
+  approvalsResponseSchema,
+  type ActionDraft,
+  type ApprovalsMeta,
+} from '../src/features/approvals/types/schema';
 
 const WS_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const WS_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -25,6 +33,21 @@ const SAMPLE_DRAFT: ActionDraft = {
   created_at: '2026-12-22T07:00:00.000Z',
 };
 
+const SAMPLE_META: ApprovalsMeta = {
+  total: 1,
+  limit: 50,
+  offset: 0,
+  counts: {
+    pending_review: 7,
+    approved: 2,
+    executing: 1,
+    executed: 4,
+    failed: 3,
+    rejected: 1,
+    total: 18,
+  },
+};
+
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
@@ -32,11 +55,12 @@ afterEach(() => {
 });
 
 describe('approvals workspace scoping', () => {
-  test('resets stale items and errors when activeWorkspaceId changes or is null', () => {
+  test('resets stale items, meta, and errors when activeWorkspaceId changes or is null', () => {
     const wsAState = {
       workspaceId: WS_A,
       status: 'success' as const,
       items: [SAMPLE_DRAFT],
+      meta: SAMPLE_META,
       errorMessage: null,
       isRefreshing: false,
     };
@@ -44,6 +68,7 @@ describe('approvals workspace scoping', () => {
     expect(resolveApprovalsForWorkspace(wsAState, null)).toEqual({
       status: 'loading',
       items: [],
+      meta: null,
       errorMessage: null,
       isRefreshing: false,
     });
@@ -52,16 +77,20 @@ describe('approvals workspace scoping', () => {
     ).toEqual({
       status: 'error',
       items: [],
+      meta: null,
       errorMessage: 'Gagal memuat daftar workspace.',
       isRefreshing: false,
     });
     expect(resolveApprovalsForWorkspace(wsAState, WS_B)).toEqual({
       status: 'loading',
       items: [],
+      meta: null,
       errorMessage: null,
       isRefreshing: false,
     });
-    expect(resolveApprovalsForWorkspace(wsAState, WS_A).items).toEqual([SAMPLE_DRAFT]);
+    const resolvedWsA = resolveApprovalsForWorkspace(wsAState, WS_A);
+    expect(resolvedWsA.items).toEqual([SAMPLE_DRAFT]);
+    expect(resolvedWsA.meta).toEqual(SAMPLE_META);
   });
 
   test('ignores stale or aborted responses from a previous workspace', () => {
@@ -71,12 +100,65 @@ describe('approvals workspace scoping', () => {
     expect(shouldApplyApprovalsResponse(2, 2, WS_B, WS_B, true)).toBe(false);
   });
 
-  test('getApprovals and decideApproval send explicit X-Workspace-Id header', async () => {
+  test('parses executing status and additive fields while preserving backward compatibility', () => {
+    const withExecuting = approvalsResponseSchema.safeParse({
+      items: [
+        {
+          ...SAMPLE_DRAFT,
+          status: 'executing',
+          reviewed_at: '2026-12-23T01:00:00.000Z',
+          executed_at: null,
+          rejection_reason: null,
+          execution_error: null,
+          retry_count: 1,
+          contact_id: null,
+          context_file_id: null,
+          agent_run_id: null,
+          risk_level: 'medium',
+          payload: { reference_no: 'PO-1' },
+        },
+      ],
+      meta: SAMPLE_META,
+    });
+    expect(withExecuting.success).toBe(true);
+
+    const legacyWithoutMeta = approvalsResponseSchema.safeParse({
+      items: [SAMPLE_DRAFT],
+    });
+    expect(legacyWithoutMeta.success).toBe(true);
+  });
+
+  test('resolveApprovalTabCounts prefers backend meta.counts and falls back cleanly', () => {
+    expect(resolveApprovalTabCounts([SAMPLE_DRAFT], SAMPLE_META)).toEqual(SAMPLE_META.counts);
+    expect(
+      resolveApprovalTabCounts(
+        [
+          { ...SAMPLE_DRAFT, id: '1', status: 'pending_review' },
+          { ...SAMPLE_DRAFT, id: '2', status: 'executing' },
+          { ...SAMPLE_DRAFT, id: '3', status: 'failed' },
+          { ...SAMPLE_DRAFT, id: '4', status: 'rejected' },
+        ],
+        null,
+      ),
+    ).toEqual({
+      pending_review: 1,
+      approved: 0,
+      executing: 1,
+      executed: 0,
+      failed: 1,
+      rejected: 1,
+      total: 4,
+    });
+  });
+
+  test('getApprovals and decideApproval send explicit X-Workspace-Id header and query filters', async () => {
     const capturedHeaders: Array<string | null> = [];
+    const capturedUrls: string[] = [];
     globalThis.fetch = async (input, init) => {
       const headers = new Headers(init?.headers);
       capturedHeaders.push(headers.get(WORKSPACE_HEADER_NAME));
       const url = String(input);
+      capturedUrls.push(url);
       if (url.includes('/decision')) {
         return new Response(
           JSON.stringify({
@@ -91,16 +173,35 @@ describe('approvals workspace scoping', () => {
         JSON.stringify({
           success: true,
           message: 'OK',
-          data: { items: [SAMPLE_DRAFT] },
+          data: { items: [SAMPLE_DRAFT], meta: SAMPLE_META },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     };
 
+    expect(
+      buildApprovalsQueryString({
+        status: 'failed',
+        action_type: 'record_sale',
+        q: '  kopi  ',
+        limit: 20,
+        offset: 40,
+      }),
+    ).toBe('?status=failed&action_type=record_sale&q=kopi&limit=20&offset=40');
+
     const controller = new AbortController();
-    await getApprovals(controller.signal, WS_A);
+    const res = await getApprovals(controller.signal, WS_A, {
+      status: 'executing',
+      action_type: 'purchase_order_draft',
+      q: 'Arabika',
+    });
+    expect(res.meta?.counts.pending_review).toBe(7);
+
     await decideApproval(SAMPLE_DRAFT.id, 'approve', controller.signal, WS_B);
 
     expect(capturedHeaders).toEqual([WS_A, WS_B]);
+    expect(capturedUrls[0]).toContain(
+      '/api/approvals?status=executing&action_type=purchase_order_draft&q=Arabika',
+    );
   });
 });

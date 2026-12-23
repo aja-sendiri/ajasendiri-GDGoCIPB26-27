@@ -1,10 +1,16 @@
 export { decideApproval } from './api/decideApproval';
 export type { ApprovalDecisionPayload } from './api/decideApproval';
-export { getApprovals } from './api/getApprovals';
+export { buildApprovalsQueryString, getApprovals } from './api/getApprovals';
+export type { GetApprovalsParams } from './api/getApprovals';
 export { ApprovalCard } from './components/approval-card';
 export type { ApprovalCardProps } from './components/approval-card';
 export { ApprovalList } from './components/approval-list';
 export type { ApprovalListProps } from './components/approval-list';
+export { ApprovalToolbar } from './components/approval-toolbar';
+export type {
+  ApprovalActionTypeFilter,
+  ApprovalToolbarProps,
+} from './components/approval-toolbar';
 export { useApprovals } from './hooks/useApprovals';
 export type {
   ApprovalDecision,
@@ -16,8 +22,12 @@ export type {
 export { ApprovalsPage } from './pages/approvals.page';
 export {
   actionDraftSchema,
+  approvalActionTypeSchema,
   approvalDetailItemSchema,
+  approvalRiskLevelSchema,
+  approvalsMetaSchema,
   approvalsResponseSchema,
+  approvalStatusCountsSchema,
   approvalStatusSchema,
   approvalTabSchema,
   isActionDraft,
@@ -25,8 +35,12 @@ export {
 } from './types/schema';
 export type {
   ActionDraft,
+  ApprovalActionType,
   ApprovalDetailItem,
+  ApprovalRiskLevel,
+  ApprovalsMeta,
   ApprovalsResponse,
   ApprovalStatus,
+  ApprovalStatusCounts,
   ApprovalTab,
 } from './types/schema';

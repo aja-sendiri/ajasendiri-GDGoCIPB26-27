@@ -12,7 +12,7 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Approval (Human-in-the-Loop)"
+        title="Persetujuan (Human-in-the-Loop)"
         description="Tinjau setiap usulan aksi AI sebelum dieksekusi ke transaksi dan stok."
         trailing={
           <StatusBadge
@@ -26,6 +26,10 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
         status={approvals.status}
         activeTab={approvals.activeTab}
         onTabChange={approvals.setActiveTab}
+        actionTypeFilter={approvals.actionTypeFilter}
+        onActionTypeFilterChange={approvals.setActionTypeFilter}
+        searchQuery={approvals.searchQuery}
+        onSearchQueryChange={approvals.setSearchQuery}
         counts={approvals.counts}
         items={approvals.filteredItems}
         errorMessage={approvals.errorMessage}
