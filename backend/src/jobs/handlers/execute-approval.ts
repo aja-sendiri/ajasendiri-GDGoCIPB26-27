@@ -21,6 +21,7 @@ import {
 const executeJobPayloadSchema = z.object({
   draft_id: z.uuid(),
   user_id: z.uuid(),
+  workspace_id: z.uuid(),
 });
 
 const stockItemSchema = z.object({
@@ -57,15 +58,23 @@ async function applyStockDeltas(
   parsedItems.sort((a, b) => a.product_id.localeCompare(b.product_id));
 
   for (const item of parsedItems) {
-    const product = await tx.getProductForUser(item.product_id, draft.user_id);
+    const product = await tx.getProductForUser(
+      item.product_id,
+      draft.user_id,
+      draft.workspace_id,
+    );
     if (product === null) {
-      throw new DomainExecutionError('Produk yang dirujuk tidak ditemukan atau bukan milik akun Anda.');
+      throw new DomainExecutionError(
+        'Produk yang dirujuk tidak ditemukan pada workspace ini.',
+      );
     }
 
     let deltaQty: number;
     if (mode === 'adjustment') {
       if (item.delta_qty === undefined || item.delta_qty === 0) {
-        throw new DomainExecutionError('Nilai perubahan stok (delta_qty) tidak boleh nol atau kosong.');
+        throw new DomainExecutionError(
+          'Nilai perubahan stok (delta_qty) tidak boleh nol atau kosong.',
+        );
       }
       deltaQty = item.delta_qty;
     } else {
@@ -76,16 +85,26 @@ async function applyStockDeltas(
     }
 
     if (product.stock_qty + deltaQty < 0) {
-      throw new DomainExecutionError(`Stok produk "${product.name}" tidak mencukupi untuk transaksi ini.`);
+      throw new DomainExecutionError(
+        `Stok produk "${product.name}" tidak mencukupi untuk transaksi ini.`,
+      );
     }
 
-    const updated = await tx.adjustProductStock(item.product_id, draft.user_id, deltaQty);
+    const updated = await tx.adjustProductStock(
+      item.product_id,
+      draft.user_id,
+      draft.workspace_id,
+      deltaQty,
+    );
     if (updated === null) {
-      throw new DomainExecutionError(`Stok produk "${product.name}" tidak mencukupi untuk transaksi ini.`);
+      throw new DomainExecutionError(
+        `Stok produk "${product.name}" tidak mencukupi untuk transaksi ini.`,
+      );
     }
 
     await tx.insertStockMovement({
       user_id: draft.user_id,
+      workspace_id: draft.workspace_id,
       product_id: item.product_id,
       transaction_id: transactionId,
       delta_qty: deltaQty,
@@ -108,6 +127,7 @@ async function executeRecordMutation(
 
   const transaction = await tx.upsertTransaction({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     action_draft_id: draft.id,
     contact_id: draft.contact_id,
     type: mode,
@@ -118,13 +138,19 @@ async function executeRecordMutation(
   });
 
   await applyStockDeltas(tx, draft, transaction.id, mode);
-  const updated = await tx.markDraftExecuted(draft.id, draft.user_id, executedAt);
+  const updated = await tx.markDraftExecuted(
+    draft.id,
+    draft.user_id,
+    draft.workspace_id,
+    executedAt,
+  );
   if (!updated) {
     throw new DraftStateConflictError();
   }
 
   await tx.insertAuditLog({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     entity_type: 'action_draft',
     entity_id: draft.id,
     event: 'approval_executed',
@@ -143,6 +169,7 @@ async function executeRecordMutation(
         : 'Stok disesuaikan';
   await tx.insertNotification({
     user_id: draft.user_id,
+    workspace_id: draft.workspace_id,
     action_draft_id: draft.id,
     channel: 'in_app',
     title: label,
@@ -184,11 +211,15 @@ async function dispatchByActionType(
 export async function executeApprovalDraft(
   draftId: string,
   userId: string,
+  workspaceId: string,
   repo: ApprovalExecutorRepository = createPostgresApprovalExecutorRepository(),
 ): Promise<ExecuteApprovalOutcome> {
-  const existing = await repo.findDraft(draftId, userId);
+  const existing = await repo.findDraft(draftId, userId, workspaceId);
   if (existing === null) {
     return { status: 'skipped', draftId, reason: 'draft_not_found' };
+  }
+  if (existing.workspace_id !== workspaceId) {
+    return { status: 'skipped', draftId, reason: 'workspace_mismatch' };
   }
   if (existing.status === 'executed') {
     return { status: 'noop_already_executed', draftId };
@@ -202,8 +233,8 @@ export async function executeApprovalDraft(
 
   try {
     const claimedOutcome = await repo.runInTransaction<ExecuteApprovalOutcome>(async (tx) => {
-      const claimed = await tx.claimApprovedDraft(draftId, userId);
-      if (claimed === null) {
+      const claimed = await tx.claimApprovedDraft(draftId, userId, workspaceId);
+      if (claimed === null || claimed.workspace_id !== workspaceId) {
         return { status: 'skipped', draftId, reason: 'draft_not_claimable' };
       }
 
@@ -217,7 +248,7 @@ export async function executeApprovalDraft(
     });
 
     if (claimedOutcome.status === 'skipped') {
-      const latest = await repo.findDraft(draftId, userId);
+      const latest = await repo.findDraft(draftId, userId, workspaceId);
       if (latest?.status === 'executed') {
         return { status: 'noop_already_executed', draftId };
       }
@@ -244,9 +275,11 @@ export async function executeApprovalDraft(
       await repo.markDraftFailed(
         targetDraft.id,
         targetDraft.user_id,
+        targetDraft.workspace_id,
         reason,
         {
           user_id: targetDraft.user_id,
+          workspace_id: targetDraft.workspace_id,
           entity_type: 'action_draft',
           entity_id: targetDraft.id,
           event: 'approval_failed',
@@ -258,6 +291,7 @@ export async function executeApprovalDraft(
         },
         {
           user_id: targetDraft.user_id,
+          workspace_id: targetDraft.workspace_id,
           action_draft_id: targetDraft.id,
           channel: 'in_app',
           title: 'Eksekusi draf gagal',
@@ -290,6 +324,7 @@ export function createExecuteApprovalJobHandler(
     await executeApprovalDraft(
       parsed.data.draft_id,
       parsed.data.user_id,
+      parsed.data.workspace_id,
       resolvedRepo,
     );
   };

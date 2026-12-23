@@ -28,12 +28,13 @@ import {
 } from './chat.transactions.js';
 
 export const defaultChatRepository: ChatRepository = {
-  async createConversation(userId, title) {
+  async createConversation(userId, workspaceId, title) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('conversations')
       .insert({
         user_id: userId,
+        workspace_id: workspaceId,
         title,
         status: 'active',
       })
@@ -51,12 +52,13 @@ export const defaultChatRepository: ChatRepository = {
     return parsed.data;
   },
 
-  async listConversations(userId, limit) {
+  async listConversations(userId, workspaceId, limit) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('conversations')
       .select(CONVERSATION_COLUMNS)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .order('updated_at', { ascending: false })
       .limit(limit);
 
@@ -71,13 +73,14 @@ export const defaultChatRepository: ChatRepository = {
     return parsed.data;
   },
 
-  async findConversationById(id, userId) {
+  async findConversationById(id, userId, workspaceId) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('conversations')
       .select(CONVERSATION_COLUMNS)
       .eq('id', id)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .maybeSingle();
 
     if (error !== null) {
@@ -94,13 +97,14 @@ export const defaultChatRepository: ChatRepository = {
     return parsed.data;
   },
 
-  async listMessages(conversationId, userId, limit) {
+  async listMessages(conversationId, userId, workspaceId, limit) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('chat_messages')
       .select(MESSAGE_COLUMNS)
       .eq('conversation_id', conversationId)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .order('created_at', { ascending: false })
       .limit(limit);
 
@@ -115,13 +119,14 @@ export const defaultChatRepository: ChatRepository = {
     return [...parsed.data].reverse();
   },
 
-  async findLatestRunForConversation(conversationId, userId) {
+  async findLatestRunForConversation(conversationId, userId, workspaceId) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('agent_runs')
       .select(AGENT_RUN_COLUMNS)
       .eq('conversation_id', conversationId)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -140,13 +145,14 @@ export const defaultChatRepository: ChatRepository = {
     return parsed.data;
   },
 
-  async findExistingRunByIdempotencyKey(userId, idempotencyKey) {
+  async findExistingRunByIdempotencyKey(userId, workspaceId, idempotencyKey) {
     const supabase = getSupabaseAdmin();
     const runKey = `run:${idempotencyKey}`;
     const { data, error } = await supabase
       .from('agent_runs')
       .select(AGENT_RUN_COLUMNS)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .eq('idempotency_key', runKey)
       .maybeSingle();
 
@@ -181,6 +187,7 @@ export const defaultChatRepository: ChatRepository = {
 
   async enqueueMessageRunAtomic(
     userId: string,
+    workspaceId: string,
     input: EnqueueMessageDto,
     jobQueue: JobQueue,
     rateLimits?: { readonly dailyLimit: number; readonly burstLimitPerMin: number },
@@ -195,6 +202,7 @@ export const defaultChatRepository: ChatRepository = {
       enqueueMessageRunInTransaction(
         createBunSqlExecutor(tx),
         userId,
+        workspaceId,
         input,
         jobQueue,
         resolvedLimits,
@@ -202,13 +210,14 @@ export const defaultChatRepository: ChatRepository = {
     );
   },
 
-  async findRunById(runId, userId) {
+  async findRunById(runId, userId, workspaceId) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('agent_runs')
       .select(AGENT_RUN_COLUMNS)
       .eq('id', runId)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .maybeSingle();
 
     if (error !== null) {
@@ -225,13 +234,14 @@ export const defaultChatRepository: ChatRepository = {
     return parsed.data;
   },
 
-  async listToolCallsForRun(runId, userId) {
+  async listToolCallsForRun(runId, userId, workspaceId) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('tool_calls')
       .select(TOOL_CALL_COLUMNS)
       .eq('run_id', runId)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .order('created_at', { ascending: true });
 
     if (error !== null) {
@@ -245,20 +255,21 @@ export const defaultChatRepository: ChatRepository = {
     return parsed.data;
   },
 
-  async cancelRun(runId, userId) {
+  async cancelRun(runId, userId, workspaceId) {
     const sql = getJobSqlClient();
     return sql.begin(async (tx) =>
-      cancelRunInTransaction(createBunSqlExecutor(tx), runId, userId),
+      cancelRunInTransaction(createBunSqlExecutor(tx), runId, userId, workspaceId),
     );
   },
 
-  async listRunEventsAfter(runId, userId, afterSeq, limit) {
+  async listRunEventsAfter(runId, userId, workspaceId, afterSeq, limit) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('agent_run_events')
       .select(EVENT_COLUMNS)
       .eq('run_id', runId)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .gt('seq', afterSeq)
       .order('seq', { ascending: true })
       .limit(limit);

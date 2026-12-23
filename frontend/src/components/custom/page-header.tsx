@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 export interface PageHeaderProps {
   readonly title: string;
-  readonly description?: string;
+  readonly description?: ReactNode;
   readonly trailing?: ReactNode;
 }
 

@@ -1,18 +1,21 @@
 import { z } from 'zod';
 import { nullableTimestampSchema, timestampSchema } from '../../lib/db-helpers.js';
 
-export const CONVERSATION_COLUMNS = 'id, user_id, title, status, metadata, created_at, updated_at';
+export const CONVERSATION_COLUMNS =
+  'id, user_id, workspace_id, title, status, metadata, created_at, updated_at';
 export const MESSAGE_COLUMNS =
-  'id, conversation_id, user_id, role, content, parts, metadata, idempotency_key, created_at';
+  'id, conversation_id, user_id, workspace_id, role, content, parts, metadata, idempotency_key, created_at';
 export const AGENT_RUN_COLUMNS =
-  'id, conversation_id, user_id, trigger_message_id, assistant_message_id, status, provider, model, steps_used, input_tokens, output_tokens, error_message, idempotency_key, metadata, started_at, completed_at, cancelled_at, created_at, updated_at';
+  'id, conversation_id, user_id, workspace_id, trigger_message_id, assistant_message_id, status, provider, model, steps_used, input_tokens, output_tokens, error_message, idempotency_key, metadata, started_at, completed_at, cancelled_at, created_at, updated_at';
 export const TOOL_CALL_COLUMNS =
-  'id, run_id, user_id, tool_call_id, tool_name, step_number, status, args, result_summary, error_message, latency_ms, created_at';
-export const EVENT_COLUMNS = 'id, run_id, user_id, seq, event_type, payload, created_at';
+  'id, run_id, user_id, workspace_id, tool_call_id, tool_name, step_number, status, args, result_summary, error_message, latency_ms, created_at';
+export const EVENT_COLUMNS =
+  'id, run_id, user_id, workspace_id, seq, event_type, payload, created_at';
 
 export const conversationRowSchema = z.object({
   id: z.string(),
   user_id: z.string(),
+  workspace_id: z.string(),
   title: z.string().nullable(),
   status: z.enum(['active', 'archived']),
   metadata: z.record(z.string(), z.unknown()).default({}),
@@ -24,6 +27,7 @@ export const messageRowSchema = z.object({
   id: z.string(),
   conversation_id: z.string(),
   user_id: z.string(),
+  workspace_id: z.string(),
   role: z.enum(['user', 'assistant', 'system', 'tool']),
   content: z.string(),
   parts: z.array(z.record(z.string(), z.unknown())).default([]),
@@ -44,6 +48,7 @@ export const agentRunRowSchema = z.object({
   id: z.string(),
   conversation_id: z.string(),
   user_id: z.string(),
+  workspace_id: z.string(),
   trigger_message_id: z.string().nullable(),
   assistant_message_id: z.string().nullable(),
   status: agentRunStatusSchema,
@@ -66,6 +71,7 @@ export const toolCallRowSchema = z.object({
   id: z.string(),
   run_id: z.string(),
   user_id: z.string(),
+  workspace_id: z.string(),
   tool_call_id: z.string(),
   tool_name: z.string(),
   step_number: z.number().int().nonnegative(),
@@ -81,6 +87,7 @@ export const eventRowSchema = z.object({
   id: z.string(),
   run_id: z.string(),
   user_id: z.string(),
+  workspace_id: z.string(),
   seq: z.number().int().positive(),
   event_type: z.string(),
   payload: z.record(z.string(), z.unknown()).default({}),

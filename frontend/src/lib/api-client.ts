@@ -2,12 +2,16 @@ import { env } from '@/config/env';
 import { supabase } from '@/lib/supabase';
 import type { ApiResponse } from '@/types/api';
 
+export const WORKSPACE_HEADER_NAME = 'X-Workspace-Id';
+
 export interface ApiRequestOptions {
   readonly method?: string;
   readonly headers?: HeadersInit;
   readonly body?: BodyInit | null;
   readonly signal?: AbortSignal;
   readonly credentials?: RequestCredentials;
+  readonly workspaceId?: string | null;
+  readonly skipWorkspaceHeader?: boolean;
 }
 
 export class ApiError extends Error {
@@ -23,6 +27,36 @@ export class ApiError extends Error {
 }
 
 const FORBIDDEN_KEYS = ['__proto__', 'constructor', 'prototype'] as const;
+
+let activeWorkspaceIdProvider: (() => string | null) | null = null;
+
+export function setActiveWorkspaceIdProvider(provider: (() => string | null) | null): void {
+  activeWorkspaceIdProvider = provider;
+}
+
+export function getActiveWorkspaceId(): string | null {
+  if (activeWorkspaceIdProvider === null) {
+    return null;
+  }
+  const value = activeWorkspaceIdProvider();
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+export function shouldSkipWorkspaceHeader(path: string): boolean {
+  const pathOnly = path.split('?')[0] ?? path;
+  return (
+    pathOnly === '/api/auth' ||
+    pathOnly.startsWith('/api/auth/') ||
+    pathOnly === '/api/workspaces' ||
+    pathOnly.startsWith('/api/workspaces/') ||
+    pathOnly === '/api/health' ||
+    pathOnly.startsWith('/api/health/')
+  );
+}
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -76,14 +110,32 @@ function resolveHttpFallbackMessage(response: Response, defaultMessage: string):
   return defaultMessage;
 }
 
-function buildRequestUrl(path: string): string {
+function normalizeRequestPath(path: string): string {
   const trimmed = path.trim();
   if (trimmed === '' || trimmed.startsWith('//') || trimmed.includes('://')) {
     throw new ApiError('Invalid API request path', 0, 'INVALID_PATH');
   }
 
-  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  return `${env.apiUrl}${normalizedPath}`;
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+}
+
+function attachWorkspaceHeader(
+  headers: Headers,
+  normalizedPath: string,
+  options?: ApiRequestOptions,
+): void {
+  if (options?.skipWorkspaceHeader === true || headers.has(WORKSPACE_HEADER_NAME)) {
+    return;
+  }
+  if (shouldSkipWorkspaceHeader(normalizedPath) && options?.workspaceId === undefined) {
+    return;
+  }
+
+  const resolvedWorkspaceId =
+    options?.workspaceId !== undefined ? options.workspaceId : getActiveWorkspaceId();
+  if (typeof resolvedWorkspaceId === 'string' && resolvedWorkspaceId.trim() !== '') {
+    headers.set(WORKSPACE_HEADER_NAME, resolvedWorkspaceId.trim());
+  }
 }
 
 async function executeFetch(requestUrl: string, init: RequestInit): Promise<Response> {
@@ -139,12 +191,14 @@ export async function apiRequest<T>(
   isValidData: (data: unknown) => data is T,
   options?: ApiRequestOptions,
 ): Promise<T> {
-  const requestUrl = buildRequestUrl(path);
+  const normalizedPath = normalizeRequestPath(path);
+  const requestUrl = `${env.apiUrl}${normalizedPath}`;
   const headers = new Headers(options?.headers);
   if (!headers.has('Accept')) {
     headers.set('Accept', 'application/json');
   }
 
+  attachWorkspaceHeader(headers, normalizedPath, options);
   const attachedSupabaseToken = await attachSupabaseSessionHeader(headers);
 
   const init: RequestInit = {

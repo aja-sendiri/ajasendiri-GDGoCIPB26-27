@@ -7,6 +7,7 @@ const MAX_LOGGED_VALUE_CHARS = 500;
 export interface ToolObserverContext {
   readonly runId: string;
   readonly userId: string;
+  readonly workspaceId: string;
   readonly agentRepo: AgentRunRepository;
   readonly getCurrentStep: () => number;
 }
@@ -55,6 +56,7 @@ export function wrapToolForObservability(
       await context.agentRepo.appendEvent(
         context.runId,
         context.userId,
+        context.workspaceId,
         'tool_call_started',
         {
           tool_call_id: toolCallId,
@@ -73,6 +75,7 @@ export function wrapToolForObservability(
         await context.agentRepo.recordToolCall({
           run_id: context.runId,
           user_id: context.userId,
+          workspace_id: context.workspaceId,
           tool_call_id: toolCallId,
           tool_name: toolName,
           step_number: stepNumber,
@@ -86,6 +89,7 @@ export function wrapToolForObservability(
         await context.agentRepo.appendEvent(
           context.runId,
           context.userId,
+          context.workspaceId,
           'tool_call_completed',
           {
             tool_call_id: toolCallId,
@@ -103,6 +107,7 @@ export function wrapToolForObservability(
         await context.agentRepo.recordToolCall({
           run_id: context.runId,
           user_id: context.userId,
+          workspace_id: context.workspaceId,
           tool_call_id: toolCallId,
           tool_name: toolName,
           step_number: stepNumber,
@@ -116,6 +121,7 @@ export function wrapToolForObservability(
         await context.agentRepo.appendEvent(
           context.runId,
           context.userId,
+          context.workspaceId,
           'tool_call_failed',
           {
             tool_call_id: toolCallId,

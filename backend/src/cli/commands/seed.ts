@@ -1,9 +1,17 @@
+import { z } from 'zod';
+import { isUniqueViolation } from '../../lib/db-helpers.js';
 import { getSupabaseAdmin } from '../../lib/supabase.js';
 
 const DEFAULT_TEST_EMAIL = 'demo@artha.local';
 const DEFAULT_TEST_PASSWORD = 'ArthaDemo123!';
 const DEFAULT_FULL_NAME = 'Artha Test Owner';
 const DEFAULT_BUSINESS_NAME = 'Artha Test Store';
+const DEFAULT_WORKSPACE_SLUG = 'workspace-utama';
+
+const seededWorkspaceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
 
 export interface SeedCredentials {
   readonly email: string;
@@ -81,8 +89,55 @@ export async function runSeed(): Promise<void> {
     throw new Error(`Failed to upsert test profile: ${profileError.message}`);
   }
 
+  let defaultWorkspace = await supabase
+    .from('workspaces')
+    .select('id, name')
+    .eq('owner_id', userId)
+    .eq('is_default', true)
+    .maybeSingle();
+
+  if (defaultWorkspace.error !== null) {
+    throw new Error(`Failed to read default workspace: ${defaultWorkspace.error.message}`);
+  }
+
+  if (defaultWorkspace.data === null) {
+    const inserted = await supabase
+      .from('workspaces')
+      .insert({
+        owner_id: userId,
+        name: DEFAULT_BUSINESS_NAME,
+        slug: DEFAULT_WORKSPACE_SLUG,
+        is_default: true,
+      })
+      .select('id, name')
+      .single();
+
+    if (inserted.error !== null) {
+      if (!isUniqueViolation(inserted.error)) {
+        throw new Error(`Failed to create default workspace: ${inserted.error.message}`);
+      }
+      defaultWorkspace = await supabase
+        .from('workspaces')
+        .select('id, name')
+        .eq('owner_id', userId)
+        .eq('is_default', true)
+        .maybeSingle();
+      if (defaultWorkspace.error !== null || defaultWorkspace.data === null) {
+        throw new Error('Failed to load default workspace after conflict.');
+      }
+    } else {
+      defaultWorkspace = inserted;
+    }
+  }
+
+  const parsedWorkspace = seededWorkspaceSchema.safeParse(defaultWorkspace.data);
+  if (!parsedWorkspace.success) {
+    throw new Error('Seeded workspace row failed validation.');
+  }
+
   console.log(`Test user ${action}:`);
-  console.log(`  ID:       ${userId}`);
-  console.log(`  Email:    ${email}`);
-  console.log(`  Password: ${password}`);
+  console.log(`  ID:        ${userId}`);
+  console.log(`  Email:     ${email}`);
+  console.log(`  Password:  ${password}`);
+  console.log(`  Workspace: ${parsedWorkspace.data.name} (${parsedWorkspace.data.id})`);
 }

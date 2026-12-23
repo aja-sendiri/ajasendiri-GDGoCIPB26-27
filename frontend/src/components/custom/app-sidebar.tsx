@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { ShieldCheckIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 import {
   SIDEBAR_ICON_MAP,
@@ -7,6 +6,7 @@ import {
   isNavItemActive,
 } from '@/config/navigation';
 import { useAuth } from '@/context/auth-context';
+import { WorkspaceSwitcher } from '@/features/workspaces/components/workspace-switcher';
 import { resolveSidebarUserProfile } from '@/lib/user-display';
 import {
   Sidebar,
@@ -55,34 +55,14 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              size="lg"
-              tooltip="Artha: AI Copilot UMKM"
-              isActive={false}
-              className="cursor-pointer"
-            >
-              <Link to="/">
-                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                  <ShieldCheckIcon className="size-4" />
-                </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-heading font-semibold">Artha</span>
-                  <span className="truncate text-xs text-muted-foreground">AI Copilot UMKM</span>
-                </div>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <WorkspaceSwitcher />
       </SidebarHeader>
 
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupLabel>Navigasi</SidebarGroupLabel>
           <SidebarGroupContent>
-            <SidebarMenu>
+            <SidebarMenu className="gap-1">
               {navItems.map((item) => {
                 const Icon = SIDEBAR_ICON_MAP[item.icon];
                 const isActive = isNavItemActive(pathname, item.path);
@@ -95,7 +75,7 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
                       asChild
                       tooltip={item.label}
                       isActive={isActive}
-                      className="min-h-11 cursor-pointer sm:min-h-8"
+                      className="h-11 cursor-pointer sm:h-10 sm:py-2.5"
                     >
                       <Link
                         to={item.path}

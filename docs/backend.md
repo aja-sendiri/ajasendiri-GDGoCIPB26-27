@@ -35,7 +35,7 @@ Throw `new AppException(statusCode, message)` from [backend/src/exceptions/app-e
 
 Routes mount under `/api` in [backend/src/app.ts](../backend/src/app.ts) (`corsMiddleware` on `/api/*`, global `onError`, JSON `404`). Run `bun run routes:sync` whenever module routes change (automatically run by `dev`, `typecheck`, and `build`).
 
-## Active Endpoints (`feat/chat-ai`)
+## Active Endpoints
 
 - `/api/health` ([health.route.ts](../backend/src/modules/health/health.route.ts)):
   - `GET /api/health` (public readiness check returning liveness, uptime, `supabaseConfigured`, `aiConfigured`)
@@ -44,29 +44,43 @@ Routes mount under `/api` in [backend/src/app.ts](../backend/src/app.ts) (`corsM
   - `GET /api/auth/me` (`requireAuth`)
   - `PATCH /api/auth/me` (`requireAuthStrict`)
   - `POST /api/auth/logout` (`requireAuthStrict`)
-- `/api/approvals` ([approvals.route.ts](../backend/src/modules/approvals/approvals.route.ts)):
-  - `GET /api/approvals` (`requireAuth`)
-  - `GET /api/approvals/:id` (`requireAuth`)
-  - `POST /api/approvals` (`requireAuth`)
-  - `PATCH /api/approvals/:id/decision` (`requireAuthStrict`, atomic outbox enqueue on approve)
-  - `DELETE /api/approvals/:id` (`requireAuth`)
-- `/api/chat` ([chat.route.ts](../backend/src/modules/chat/chat.route.ts)):
-  - `POST /api/chat/conversations` (`requireAuth`)
-  - `GET /api/chat/conversations` (`requireAuth`)
-  - `GET /api/chat/conversations/:id` (`requireAuth`)
-  - `POST /api/chat/messages` (`requireAuth`, Postgres burst/daily `429` limits, atomic outbox `202 Accepted`)
-  - `GET /api/chat/runs/:runId` (`requireAuth`)
-  - `POST /api/chat/runs/:runId/cancel` (`requireAuth`, `409` on terminal state)
-  - `GET /api/chat/runs/:runId/events` (`requireAuth`, replayable SSE via `Last-Event-ID` / `?afterSeq=`)
+- `/api/workspaces` ([workspaces.route.ts](../backend/src/modules/workspaces/workspaces.route.ts)):
+  - `GET /api/workspaces` (`requireAuth`, auto-ensures one default workspace if missing)
+  - `GET /api/workspaces/:id` (`requireAuth`, owner check via `assertWorkspaceAccess`)
+  - `POST /api/workspaces` (`requireAuth`, accepts optional whitelisted `icon` defaulting to `'store'`)
+  - `PATCH /api/workspaces/:id` (`requireAuth`, supports `name`, `slug`, `icon`, and atomic default promotion)
+  - `PATCH /api/workspaces/:id/default` (`requireAuth`)
+  - `DELETE /api/workspaces/:id` (`requireAuthStrict`, blocks deleting default or last workspace with `409`; direct PostgREST `DELETE` is revoked from `authenticated` and storage cleanup runs best-effort with structured logging)
+- `/api/approvals` ([approvals.route.ts](../backend/src/modules/approvals/approvals.route.ts), requires `requireAuth` + `requireWorkspace`):
+  - `GET /api/approvals`
+  - `GET /api/approvals/:id`
+  - `POST /api/approvals` (validates `contact_id` and `context_file_id` inside active workspace)
+  - `PATCH /api/approvals/:id/decision` (`requireAuthStrict`, atomic outbox enqueue with `workspace_id` on approve)
+  - `DELETE /api/approvals/:id`
+- `/api/chat` ([chat.route.ts](../backend/src/modules/chat/chat.route.ts), requires `requireAuth` + `requireWorkspace`):
+  - `POST /api/chat/conversations`
+  - `GET /api/chat/conversations`
+  - `GET /api/chat/conversations/:id`
+  - `POST /api/chat/messages` (Postgres burst/daily `429` limits, atomic outbox `202 Accepted` with `workspace_id`)
+  - `GET /api/chat/runs/:runId`
+  - `POST /api/chat/runs/:runId/cancel` (`409` on terminal state)
+  - `GET /api/chat/runs/:runId/events` (replayable SSE via `Last-Event-ID` / `?afterSeq=`)
+- `/api/contexts` ([contexts.route.ts](../backend/src/modules/contexts/contexts.route.ts), requires `requireAuth` + `requireWorkspace`):
+  - `GET /api/contexts`
+  - `GET /api/contexts/:id`
+  - `POST /api/contexts/register`
+  - `POST /api/contexts/upload` (`bodyLimit` 16 MB, signature + raster magic-byte validation)
+  - `DELETE /api/contexts/:id`
 
 ## Auth, Supabase & Security Gotchas
 
-- **Service role bypasses RLS:** [backend/src/lib/supabase.ts](../backend/src/lib/supabase.ts) creates a singleton admin client using `SUPABASE_SERVICE_ROLE_KEY`. Enforce record ownership (`eq('user_id', userId)`) explicitly in every repository query; never rely on RLS when querying through `getSupabaseAdmin()`.
+- **Service role bypasses RLS:** [backend/src/lib/supabase.ts](../backend/src/lib/supabase.ts) creates a singleton admin client using `SUPABASE_SERVICE_ROLE_KEY`. Enforce record ownership (`eq('user_id', userId).eq('workspace_id', workspaceId)`) explicitly in every workspace-scoped repository query; never rely on RLS when querying through `getSupabaseAdmin()`.
+- **Workspace middleware & header:** [backend/src/middleware/workspace.ts](../backend/src/middleware/workspace.ts) reads `X-Workspace-Id`, validates UUID format (`400`), calls `assertWorkspaceAccess(user.id, workspaceId)` (`404` when missing or owned by another user), and stores `workspaceId` / `workspace` on the Hono context with zero silent fallback. Background jobs carry `workspace_id` in both `public.job_queue.workspace_id` and job payloads, verified again in `execute-approval.ts` and `run-orchestrator.ts`.
 - **Lazy initialization:** `getSupabaseAdmin()` throws `AppException(500, ...)` on first call if `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY` is missing, rather than failing at server boot.
-- **Strict auth posture:** [backend/src/middleware/auth.ts](../backend/src/middleware/auth.ts) exports `requireAuth` and `requireAuthStrict` (the legacy `resolveOptionalUserId` helper and `findDefaultUserId()` fallback were removed). High-impact mutations (`PATCH /api/auth/me`, `POST /api/auth/logout`, `PATCH /api/approvals/:id/decision`) use `requireAuthStrict`.
+- **Strict auth posture:** [backend/src/middleware/auth.ts](../backend/src/middleware/auth.ts) exports `requireAuth` and `requireAuthStrict` (the legacy `resolveOptionalUserId` helper and `findDefaultUserId()` fallback were removed). High-impact mutations (`PATCH /api/auth/me`, `POST /api/auth/logout`, `PATCH /api/approvals/:id/decision`, `DELETE /api/workspaces/:id`) use `requireAuthStrict`.
 - **Validate DB rows at the boundary:** Select explicit column allowlists and parse returned rows with Zod. Postgres `numeric` columns arrive as `number | string | null`; normalize them in `*.resource.ts`.
-- **Strip internal fields:** Resource mappers omit `user_id`, `idempotency_key`, raw tool `args`, and internal error traces.
-- **CORS:** [backend/src/middleware/cors.ts](../backend/src/middleware/cors.ts) allows `env.frontendUrl` with `Authorization` and `Content-Type` headers.
+- **Strip internal fields:** Resource mappers omit `user_id`, `owner_id`, `idempotency_key`, raw tool `args`, and internal error traces.
+- **CORS:** [backend/src/middleware/cors.ts](../backend/src/middleware/cors.ts) allows `env.frontendUrl` with `Authorization`, `Content-Type`, and `X-Workspace-Id` headers.
 
 ## Environment Variables
 

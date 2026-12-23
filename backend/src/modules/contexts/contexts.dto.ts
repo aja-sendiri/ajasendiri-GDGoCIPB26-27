@@ -43,7 +43,7 @@ export interface UploadContextDto {
 
 export interface CreateContextRecordInput {
   readonly user_id: string;
-  readonly workspace_id: string | null;
+  readonly workspace_id: string;
   readonly file_name: string;
   readonly source_type: ContextSourceType;
   readonly storage_path: string | null;
@@ -59,7 +59,7 @@ export interface CreateContextRecordInput {
 export interface ContextFileRowDto {
   readonly id: string;
   readonly user_id: string;
-  readonly workspace_id: string | null;
+  readonly workspace_id: string;
   readonly file_name: string;
   readonly source_type: ContextSourceType;
   readonly storage_path: string | null;
@@ -76,6 +76,7 @@ export interface ContextFileRowDto {
 
 export interface ContextAuditLogInputDto {
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly entity_type: string;
   readonly entity_id: string;
   readonly event: string;
@@ -83,15 +84,23 @@ export interface ContextAuditLogInputDto {
 }
 
 export interface ContextsRepository {
-  list(query: ListContextsQueryDto, userId: string): Promise<ContextFileRowDto[]>;
-  findById(id: string, userId: string): Promise<ContextFileRowDto | null>;
+  list(
+    query: ListContextsQueryDto,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ContextFileRowDto[]>;
+  findById(
+    id: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ContextFileRowDto | null>;
   findDuplicateByHash(
     contentHash: string,
     userId: string,
-    workspaceId: string | null,
+    workspaceId: string,
   ): Promise<ContextFileRowDto | null>;
   create(input: CreateContextRecordInput): Promise<ContextFileRowDto>;
-  deleteById(id: string, userId: string): Promise<boolean>;
+  deleteById(id: string, userId: string, workspaceId: string): Promise<boolean>;
   uploadToStorage(path: string, bytes: Uint8Array, mimeType: string): Promise<void>;
   removeFromStorage(path: string): Promise<void>;
   recordAuditLog(entry: ContextAuditLogInputDto): Promise<void>;

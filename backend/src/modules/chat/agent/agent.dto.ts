@@ -4,6 +4,7 @@ export interface AgentRunRecord {
   readonly id: string;
   readonly conversation_id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly trigger_message_id: string | null;
   readonly assistant_message_id: string | null;
   readonly status: AgentRunStatus;
@@ -26,6 +27,7 @@ export interface AgentRunEventRecord {
   readonly id: string;
   readonly run_id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly seq: number;
   readonly event_type: string;
   readonly payload: Record<string, unknown>;
@@ -36,6 +38,7 @@ export interface ToolCallRecord {
   readonly id: string;
   readonly run_id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly tool_call_id: string;
   readonly tool_name: string;
   readonly step_number: number;
@@ -51,6 +54,7 @@ export interface ChatMessageRecord {
   readonly id: string;
   readonly conversation_id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly role: 'user' | 'assistant' | 'system' | 'tool';
   readonly content: string;
   readonly parts: readonly Record<string, unknown>[];
@@ -62,6 +66,7 @@ export interface ChatMessageRecord {
 export interface RecordToolCallInput {
   readonly run_id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly tool_call_id: string;
   readonly tool_name: string;
   readonly step_number: number;
@@ -75,6 +80,7 @@ export interface RecordToolCallInput {
 export interface SaveAssistantMessageInput {
   readonly conversation_id: string;
   readonly user_id: string;
+  readonly workspace_id: string;
   readonly content: string;
   readonly parts: readonly Record<string, unknown>[];
   readonly metadata: Record<string, unknown>;
@@ -89,19 +95,25 @@ export interface CompleteRunInput {
 }
 
 export interface AgentRunRepository {
-  findRunById(runId: string, userId: string): Promise<AgentRunRecord | null>;
+  findRunById(
+    runId: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<AgentRunRecord | null>;
   claimRun(
     runId: string,
     userId: string,
+    workspaceId: string,
     provider: string,
     model: string,
     allowReclaimRunning?: boolean,
   ): Promise<AgentRunRecord | null>;
-  resetRunToQueued(runId: string, userId: string): Promise<boolean>;
-  isRunCancelled(runId: string, userId: string): Promise<boolean>;
+  resetRunToQueued(runId: string, userId: string, workspaceId: string): Promise<boolean>;
+  isRunCancelled(runId: string, userId: string, workspaceId: string): Promise<boolean>;
   appendEvent(
     runId: string,
     userId: string,
+    workspaceId: string,
     eventType: string,
     payload: Record<string, unknown>,
   ): Promise<AgentRunEventRecord>;
@@ -109,15 +121,27 @@ export interface AgentRunRepository {
   listConversationMessages(
     conversationId: string,
     userId: string,
+    workspaceId: string,
     limit: number,
   ): Promise<ChatMessageRecord[]>;
   saveAssistantMessage(input: SaveAssistantMessageInput): Promise<ChatMessageRecord>;
-  completeRun(runId: string, userId: string, update: CompleteRunInput): Promise<boolean>;
+  completeRun(
+    runId: string,
+    userId: string,
+    workspaceId: string,
+    update: CompleteRunInput,
+  ): Promise<boolean>;
   failRun(
     runId: string,
     userId: string,
+    workspaceId: string,
     sanitizedError: string,
     stepsUsed: number,
   ): Promise<boolean>;
-  markCancelled(runId: string, userId: string, stepsUsed: number): Promise<boolean>;
+  markCancelled(
+    runId: string,
+    userId: string,
+    workspaceId: string,
+    stepsUsed: number,
+  ): Promise<boolean>;
 }
