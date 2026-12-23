@@ -2,11 +2,16 @@ export { decideApproval } from './api/decideApproval';
 export type { ApprovalDecisionPayload } from './api/decideApproval';
 export { buildApprovalsQueryString, getApprovals } from './api/getApprovals';
 export type { GetApprovalsParams } from './api/getApprovals';
+export { getApprovalById } from './api/getApprovalById';
 export { retryApproval } from './api/retryApproval';
 export { ApprovalCard } from './components/approval-card';
 export type { ApprovalCardProps } from './components/approval-card';
+export { ApprovalDetailSheet } from './components/approval-detail-sheet';
+export type { ApprovalDetailSheetProps } from './components/approval-detail-sheet';
 export { ApprovalList } from './components/approval-list';
 export type { ApprovalListProps } from './components/approval-list';
+export { ApprovalPayloadPreview } from './components/approval-payload-preview';
+export type { ApprovalPayloadPreviewProps } from './components/approval-payload-preview';
 export { ApprovalToolbar } from './components/approval-toolbar';
 export type {
   ApprovalActionTypeFilter,
@@ -45,3 +50,10 @@ export type {
   ApprovalStatusCounts,
   ApprovalTab,
 } from './types/schema';
+export {
+  formatRupiahId,
+  formatTimestampId,
+  isValidDraftUuid,
+  parsePayloadPreview,
+  resolveDraftRiskLevel,
+} from './utils/approval-formatters';

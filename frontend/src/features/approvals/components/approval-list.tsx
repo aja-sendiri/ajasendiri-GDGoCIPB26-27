@@ -47,6 +47,7 @@ export interface ApprovalListProps {
   readonly isRefreshing: boolean;
   readonly pendingDecision: PendingDecision | null;
   readonly onRequestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
+  readonly onSelectDraft?: ((draft: ActionDraft) => void) | undefined;
   readonly onCancelDecision: () => void;
   readonly onConfirmDecision: (decisionNote?: string) => void;
   readonly isSubmittingDecision?: boolean;
@@ -102,6 +103,7 @@ export function ApprovalList({
   isRefreshing,
   pendingDecision,
   onRequestDecision,
+  onSelectDraft,
   onCancelDecision,
   onConfirmDecision,
   isSubmittingDecision = false,
@@ -229,6 +231,7 @@ export function ApprovalList({
             key={draft.id}
             draft={draft}
             onRequestDecision={onRequestDecision}
+            onSelectDraft={onSelectDraft}
             onRetryDraft={onRetryDraft}
             isRetrying={retryingDraftId === draft.id}
           />

@@ -8,7 +8,13 @@ import {
   buildApprovalsQueryString,
   getApprovals,
 } from '../src/features/approvals/api/getApprovals';
+import { getApprovalById } from '../src/features/approvals/api/getApprovalById';
 import { retryApproval } from '../src/features/approvals/api/retryApproval';
+import {
+  formatRupiahId,
+  isValidDraftUuid,
+  parsePayloadPreview,
+} from '../src/features/approvals/utils/approval-formatters';
 import { applyDraftTransitionToSnapshot } from '../src/features/approvals/hooks/approval-actions';
 import {
   resolveApprovalTabCounts,
@@ -314,5 +320,57 @@ describe('approvals workspace scoping', () => {
     );
     expect(next.meta?.counts.failed).toBe(2);
     expect(next.meta?.counts.approved).toBe(3);
+  });
+
+  test('payload preview parser, rupiah formatter, uuid guard, and getApprovalById work cleanly', async () => {
+    expect(isValidDraftUuid(SAMPLE_DRAFT.id)).toBe(true);
+    expect(isValidDraftUuid('not-a-uuid')).toBe(false);
+    expect(isValidDraftUuid(null)).toBe(false);
+    expect(formatRupiahId(1500000)).toBe('Rp1.500.000');
+
+    const purchaseParsed = parsePayloadPreview({
+      reference_no: 'INV-2026-01',
+      supplier_name: 'PT Kopi Nusantara',
+      due_date: '2026-12-30',
+      items: [{ name: 'Arabika', qty: '10', unit: 'kg', unit_price: '50000' }],
+      custom_note: 'Kirim pagi',
+    });
+    expect(purchaseParsed.referenceNo).toBe('INV-2026-01');
+    expect(purchaseParsed.contactName).toBe('PT Kopi Nusantara');
+    expect(purchaseParsed.dueDate).toBe('2026-12-30');
+    expect(purchaseParsed.items[0]?.qty).toBe(10);
+    expect(purchaseParsed.items[0]?.unit_price).toBe(50000);
+    expect(purchaseParsed.fallbackEntries).toEqual([{ key: 'custom_note', value: 'Kirim pagi' }]);
+
+    const stockParsed = parsePayloadPreview({
+      items: [{ name: 'Robusta', delta_qty: -3, reason: 'Rusak' }],
+    });
+    expect(stockParsed.items[0]?.delta_qty).toBe(-3);
+    expect(stockParsed.items[0]?.reason).toBe('Rusak');
+
+    const followupParsed = parsePayloadPreview({
+      channel: 'email',
+      recipient: 'owner@toko.test',
+      message: 'Mohon konfirmasi pembayaran.',
+    });
+    expect(followupParsed.channel).toBe('email');
+    expect(followupParsed.recipient).toBe('owner@toko.test');
+    expect(followupParsed.message).toBe('Mohon konfirmasi pembayaran.');
+
+    const emptyParsed = parsePayloadPreview({ items: ['bad-item', null] });
+    expect(emptyParsed.items).toEqual([]);
+    expect(emptyParsed.fallbackEntries).toEqual([]);
+
+    let capturedWs: string | null = null;
+    globalThis.fetch = async (_input, init) => {
+      capturedWs = new Headers(init?.headers).get(WORKSPACE_HEADER_NAME);
+      return new Response(
+        JSON.stringify({ success: true, message: 'OK', data: SAMPLE_DRAFT }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+    const fetched = await getApprovalById(SAMPLE_DRAFT.id, undefined, WS_B);
+    expect(fetched.id).toBe(SAMPLE_DRAFT.id);
+    expect(capturedWs).toBe(WS_B);
   });
 });

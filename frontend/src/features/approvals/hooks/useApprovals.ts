@@ -32,6 +32,7 @@ export interface UseApprovalsOptions {
 }
 
 export interface UseApprovalsResult {
+  readonly activeWorkspaceId: string | null;
   readonly status: ApprovalsViewStatus;
   readonly activeTab: ApprovalTab;
   readonly setActiveTab: (tab: ApprovalTab) => void;
@@ -256,6 +257,7 @@ export function useApprovals(
   });
 
   return {
+    activeWorkspaceId,
     status: resolved.status,
     activeTab,
     setActiveTab,

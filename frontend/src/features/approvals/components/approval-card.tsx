@@ -1,6 +1,7 @@
 import {
   AlertCircleIcon,
   CheckIcon,
+  EyeIcon,
   Loader2Icon,
   RotateCcwIcon,
   TriangleAlertIcon,
@@ -22,10 +23,13 @@ import {
 } from '@/components/ui/card';
 import type { ApprovalDecision } from '../hooks/useApprovals';
 import type { ActionDraft, ApprovalStatus } from '../types/schema';
+import { formatTimestampId, resolveDraftRiskLevel } from '../utils/approval-formatters';
+import { ConfidenceMeter, RiskLevelBadge } from './approval-meta-badges';
 
 export interface ApprovalCardProps {
   readonly draft: ActionDraft;
   readonly onRequestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
+  readonly onSelectDraft?: ((draft: ActionDraft) => void) | undefined;
   readonly onRetryDraft?: ((draft: ActionDraft) => void) | undefined;
   readonly isRetrying?: boolean | undefined;
 }
@@ -39,21 +43,10 @@ const STATUS_TO_SEMANTIC: Record<ApprovalStatus, SemanticStatus> = {
   failed: 'failed',
 };
 
-function formatTimestamp(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return new Intl.DateTimeFormat('id-ID', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
-}
-
 export function ApprovalCard({
   draft,
   onRequestDecision,
+  onSelectDraft,
   onRetryDraft,
   isRetrying = false,
 }: ApprovalCardProps) {
@@ -80,16 +73,17 @@ export function ApprovalCard({
     <Card>
       <CardHeader className="flex flex-col gap-2">
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <Badge variant="secondary">{draft.action_label}</Badge>
-          <span className="font-mono text-xs text-muted-foreground tabular-nums">
-            Keyakinan {draft.confidence_score}%
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">{draft.action_label}</Badge>
+            <RiskLevelBadge riskLevel={resolveDraftRiskLevel(draft)} />
+          </div>
+          <ConfidenceMeter score={draft.confidence_score} />
         </div>
         <CardTitle className="text-base font-medium text-foreground">{draft.title}</CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {draft.summary !== null && <span>{draft.summary}</span>}
           <span className="text-xs text-muted-foreground tabular-nums">
-            {formatTimestamp(draft.created_at)}
+            {formatTimestampId(draft.created_at)}
           </span>
         </CardDescription>
       </CardHeader>
@@ -135,7 +129,20 @@ export function ApprovalCard({
       <CardFooter className="flex-wrap justify-between gap-3">
         {isPending ? (
           <>
-            <span className="font-mono text-xs text-muted-foreground">{draft.action_type}</span>
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              {onSelectDraft !== undefined && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => onSelectDraft(draft)}
+                  className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
+                >
+                  <EyeIcon data-icon="inline-start" />
+                  Lihat Detail
+                </Button>
+              )}
+              <span className="font-mono text-xs text-muted-foreground">{draft.action_type}</span>
+            </div>
             <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
               <Button
                 type="button"
@@ -159,16 +166,29 @@ export function ApprovalCard({
           </>
         ) : (
           <>
-            <StatusBadge
-              status={STATUS_TO_SEMANTIC[draft.status]}
-              {...(isExecuting
-                ? {
-                    label: 'Sedang dieksekusi',
-                    icon: Loader2Icon,
-                    iconClassName: 'animate-spin',
-                  }
-                : {})}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge
+                status={STATUS_TO_SEMANTIC[draft.status]}
+                {...(isExecuting
+                  ? {
+                      label: 'Sedang dieksekusi',
+                      icon: Loader2Icon,
+                      iconClassName: 'animate-spin',
+                    }
+                  : {})}
+              />
+              {onSelectDraft !== undefined && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => onSelectDraft(draft)}
+                  className="min-h-11 cursor-pointer sm:min-h-9"
+                >
+                  <EyeIcon data-icon="inline-start" />
+                  Lihat Detail
+                </Button>
+              )}
+            </div>
             <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
               {isFailed && onRetryDraft !== undefined && (
                 <Button
