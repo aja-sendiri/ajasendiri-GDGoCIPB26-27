@@ -28,7 +28,7 @@ export function MainLayout({
   return (
     <SidebarProvider>
       <AppSidebar pendingApprovalCount={pendingApprovalCount} />
-      <SidebarInset>
+      <SidebarInset className="min-w-0">
         <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-4">
           <div className="flex min-w-0 items-center gap-2">
             <SidebarTrigger className="size-10 sm:size-7" />
