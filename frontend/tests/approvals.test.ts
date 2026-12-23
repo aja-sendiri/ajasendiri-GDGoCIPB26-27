@@ -22,6 +22,12 @@ import {
   shouldApplyApprovalsResponse,
 } from '../src/features/approvals/hooks/approvals-state';
 import {
+  formatAuditEventLabel,
+  formatFileSizeId,
+  getSafeSignedFileUrl,
+} from '../src/features/approvals/utils/approval-detail-helpers';
+import {
+  actionDraftDetailSchema,
   approvalsResponseSchema,
   type ActionDraft,
   type ApprovalsMeta,
@@ -372,5 +378,54 @@ describe('approvals workspace scoping', () => {
     const fetched = await getApprovalById(SAMPLE_DRAFT.id, undefined, WS_B);
     expect(fetched.id).toBe(SAMPLE_DRAFT.id);
     expect(capturedWs).toBe(WS_B);
+  });
+
+  test('detail context helpers sanitize signed URLs, format sizes/events, and validate detail schema', () => {
+    expect(getSafeSignedFileUrl('https://storage.example.test/file.pdf?token=1')).toBe(
+      'https://storage.example.test/file.pdf?token=1',
+    );
+    expect(getSafeSignedFileUrl('javascript:alert(1)')).toBeNull();
+    expect(getSafeSignedFileUrl('https://user:pass@example.test/file.pdf')).toBeNull();
+    expect(getSafeSignedFileUrl('data:text/html,<script>alert(1)</script>')).toBeNull();
+    expect(getSafeSignedFileUrl(null)).toBeNull();
+
+    expect(formatFileSizeId(512)).toBe('512 B');
+    expect(formatFileSizeId(2048)).toBe('2.0 KB');
+    expect(formatFileSizeId(1024 * 1024 * 2.5)).toBe('2.5 MB');
+    expect(formatFileSizeId(null)).toBe('Ukuran tidak diketahui');
+
+    expect(formatAuditEventLabel('approval_approved')).toBe('Draf disetujui');
+    expect(formatAuditEventLabel('approval_rejected')).toBe('Draf ditolak');
+    expect(formatAuditEventLabel('approval_retried')).toBe('Eksekusi dijadwalkan ulang');
+    expect(formatAuditEventLabel('custom_event')).toBe('custom event');
+
+    const parsed = actionDraftDetailSchema.safeParse({
+      ...SAMPLE_DRAFT,
+      contact: {
+        id: '33333333-3333-4333-8333-333333333333',
+        name: 'PT Kopi',
+        phone: '0812',
+        email: null,
+        type: 'supplier',
+      },
+      context_file: {
+        id: '44444444-4444-4444-8444-444444444444',
+        file_name: 'nota.pdf',
+        mime_type: 'application/pdf',
+        file_size: 4096,
+        source_type: 'pdf',
+        signed_url: 'https://storage.example.test/nota.pdf',
+      },
+      audit_trail: [
+        {
+          id: 'a-1',
+          event: 'approval_approved',
+          metadata: { decision_note: 'Oke' },
+          created_at: '2026-12-23T01:00:00.000Z',
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+    expect(actionDraftDetailSchema.safeParse(SAMPLE_DRAFT).success).toBe(true);
   });
 });

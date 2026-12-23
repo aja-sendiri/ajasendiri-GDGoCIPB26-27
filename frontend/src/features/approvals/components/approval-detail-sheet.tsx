@@ -22,15 +22,17 @@ import {
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { ApprovalDecision } from '../hooks/useApprovals';
-import type { ActionDraft, ApprovalStatus } from '../types/schema';
+import type { ActionDraft, ActionDraftDetail, ApprovalStatus } from '../types/schema';
 import { formatTimestampId, resolveDraftRiskLevel } from '../utils/approval-formatters';
+import { ApprovalDetailContext } from './approval-detail-context';
 import { ConfidenceMeter, RiskLevelBadge } from './approval-meta-badges';
 import { ApprovalPayloadPreview } from './approval-payload-preview';
 
 export interface ApprovalDetailSheetProps {
   readonly open: boolean;
-  readonly draft: ActionDraft | null;
+  readonly draft: ActionDraftDetail | null;
   readonly isLoading: boolean;
+  readonly isRelationsLoading?: boolean;
   readonly errorMessage: string | null;
   readonly onOpenChange: (open: boolean) => void;
   readonly onRequestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
@@ -51,6 +53,7 @@ export function ApprovalDetailSheet({
   open,
   draft,
   isLoading,
+  isRelationsLoading = false,
   errorMessage,
   onOpenChange,
   onRequestDecision,
@@ -171,31 +174,7 @@ export function ApprovalDetailSheet({
 
               <Separator />
 
-              <section className="flex flex-col gap-2">
-                <h3 className="text-sm font-medium text-foreground">Tautan &amp; Jejak Audit</h3>
-                <DetailGrid>
-                  <DetailItem
-                    label="ID Kontak"
-                    value={draft.contact_id ?? 'Tidak ditautkan'}
-                    mono={draft.contact_id !== null && draft.contact_id !== undefined}
-                  />
-                  <DetailItem
-                    label="ID Berkas Konteks"
-                    value={draft.context_file_id ?? 'Tidak ditautkan'}
-                    mono={draft.context_file_id !== null && draft.context_file_id !== undefined}
-                  />
-                  <DetailItem
-                    label="ID Run Agen"
-                    value={draft.agent_run_id ?? 'Tidak ditautkan'}
-                    mono={draft.agent_run_id !== null && draft.agent_run_id !== undefined}
-                    fullWidth
-                  />
-                </DetailGrid>
-                <p className="text-xs text-muted-foreground">
-                  Ringkasan kontak, tautan unduhan berkas bertanda tangan, dan log audit lengkap
-                  akan dimuat pada pembaruan berikutnya.
-                </p>
-              </section>
+              <ApprovalDetailContext draft={draft} isDetailLoading={isRelationsLoading} />
             </div>
           )}
         </div>

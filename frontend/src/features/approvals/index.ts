@@ -6,6 +6,13 @@ export { getApprovalById } from './api/getApprovalById';
 export { retryApproval } from './api/retryApproval';
 export { ApprovalCard } from './components/approval-card';
 export type { ApprovalCardProps } from './components/approval-card';
+export { ApprovalDetailContext } from './components/approval-detail-context';
+export type { ApprovalDetailContextProps } from './components/approval-detail-context';
+export {
+  formatAuditEventLabel,
+  formatFileSizeId,
+  getSafeSignedFileUrl,
+} from './utils/approval-detail-helpers';
 export { ApprovalDetailSheet } from './components/approval-detail-sheet';
 export type { ApprovalDetailSheetProps } from './components/approval-detail-sheet';
 export { ApprovalList } from './components/approval-list';
@@ -27,8 +34,12 @@ export type {
 } from './hooks/useApprovals';
 export { ApprovalsPage } from './pages/approvals.page';
 export {
+  actionDraftDetailSchema,
   actionDraftSchema,
   approvalActionTypeSchema,
+  approvalAuditTrailItemSchema,
+  approvalContactSummarySchema,
+  approvalContextFileSummarySchema,
   approvalDetailItemSchema,
   approvalRiskLevelSchema,
   approvalsMetaSchema,
@@ -37,11 +48,16 @@ export {
   approvalStatusSchema,
   approvalTabSchema,
   isActionDraft,
+  isActionDraftDetail,
   isApprovalsResponse,
 } from './types/schema';
 export type {
   ActionDraft,
+  ActionDraftDetail,
   ApprovalActionType,
+  ApprovalAuditTrailItem,
+  ApprovalContactSummary,
+  ApprovalContextFileSummary,
   ApprovalDetailItem,
   ApprovalRiskLevel,
   ApprovalsMeta,

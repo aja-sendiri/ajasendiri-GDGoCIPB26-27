@@ -77,6 +77,36 @@ export const actionDraftSchema = z.object({
   payload: z.record(z.string(), z.unknown()).optional(),
 });
 
+export const approvalContactSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+  type: z.enum(['supplier', 'customer']),
+});
+
+export const approvalContextFileSummarySchema = z.object({
+  id: z.string(),
+  file_name: z.string(),
+  mime_type: z.string().nullable(),
+  file_size: z.number().nullable(),
+  source_type: z.string(),
+  signed_url: z.string().nullable(),
+});
+
+export const approvalAuditTrailItemSchema = z.object({
+  id: z.string(),
+  event: z.string(),
+  metadata: z.record(z.string(), z.unknown()),
+  created_at: z.string(),
+});
+
+export const actionDraftDetailSchema = actionDraftSchema.extend({
+  contact: approvalContactSummarySchema.nullable().optional(),
+  context_file: approvalContextFileSummarySchema.nullable().optional(),
+  audit_trail: z.array(approvalAuditTrailItemSchema).optional(),
+});
+
 export const approvalsResponseSchema = z.object({
   items: z.array(actionDraftSchema),
   meta: approvalsMetaSchema.optional(),
@@ -90,10 +120,18 @@ export type ApprovalDetailItem = z.infer<typeof approvalDetailItemSchema>;
 export type ApprovalStatusCounts = z.infer<typeof approvalStatusCountsSchema>;
 export type ApprovalsMeta = z.infer<typeof approvalsMetaSchema>;
 export type ActionDraft = z.infer<typeof actionDraftSchema>;
+export type ApprovalContactSummary = z.infer<typeof approvalContactSummarySchema>;
+export type ApprovalContextFileSummary = z.infer<typeof approvalContextFileSummarySchema>;
+export type ApprovalAuditTrailItem = z.infer<typeof approvalAuditTrailItemSchema>;
+export type ActionDraftDetail = z.infer<typeof actionDraftDetailSchema>;
 export type ApprovalsResponse = z.infer<typeof approvalsResponseSchema>;
 
 export function isActionDraft(value: unknown): value is ActionDraft {
   return actionDraftSchema.safeParse(value).success;
+}
+
+export function isActionDraftDetail(value: unknown): value is ActionDraftDetail {
+  return actionDraftDetailSchema.safeParse(value).success;
 }
 
 export function isApprovalsResponse(value: unknown): value is ApprovalsResponse {

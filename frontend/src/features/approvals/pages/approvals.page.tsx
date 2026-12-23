@@ -8,7 +8,7 @@ import { getApprovalById } from '../api/getApprovalById';
 import { ApprovalDetailSheet } from '../components/approval-detail-sheet';
 import { ApprovalList } from '../components/approval-list';
 import type { UseApprovalsResult } from '../hooks/useApprovals';
-import type { ActionDraft } from '../types/schema';
+import type { ActionDraft, ActionDraftDetail } from '../types/schema';
 import { isValidDraftUuid } from '../utils/approval-formatters';
 
 export interface ApprovalsPageProps {
@@ -18,8 +18,7 @@ export interface ApprovalsPageProps {
 interface RemoteDraftState {
   readonly workspaceId: string | null;
   readonly draftId: string;
-  readonly draft: ActionDraft | null;
-  readonly isLoading: boolean;
+  readonly draft: ActionDraftDetail | null;
   readonly errorMessage: string | null;
 }
 
@@ -35,11 +34,7 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
       : null;
 
   useEffect(() => {
-    if (
-      validDraftId === null ||
-      cachedDraft !== null ||
-      approvals.activeWorkspaceId === null
-    ) {
+    if (validDraftId === null || approvals.activeWorkspaceId === null) {
       return;
     }
 
@@ -61,7 +56,6 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
           workspaceId: targetWorkspaceId,
           draftId: targetDraftId,
           draft: fetched,
-          isLoading: false,
           errorMessage: null,
         });
       } catch (error: unknown) {
@@ -76,7 +70,6 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
           workspaceId: targetWorkspaceId,
           draftId: targetDraftId,
           draft: null,
-          isLoading: false,
           errorMessage: message,
         });
       }
@@ -85,7 +78,7 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
     return () => {
       controller.abort();
     };
-  }, [validDraftId, cachedDraft, approvals.activeWorkspaceId]);
+  }, [validDraftId, approvals.activeWorkspaceId, cachedDraft?.status, cachedDraft?.retry_count]);
 
   const handleSelectDraft = useCallback(
     (draft: ActionDraft) => {
@@ -125,17 +118,24 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
       ? remoteState
       : null;
 
-  const activeDetailDraft = cachedDraft ?? matchedRemote?.draft ?? null;
-  const isDetailLoading =
+  const activeDetailDraft: ActionDraftDetail | null =
+    matchedRemote?.draft ?? cachedDraft ?? null;
+  const isInitialLoading =
     validDraftId !== null &&
     cachedDraft === null &&
     approvals.activeWorkspaceId !== null &&
-    (matchedRemote === null || matchedRemote.isLoading);
+    matchedRemote === null;
+  const isRelationsLoading =
+    validDraftId !== null &&
+    approvals.activeWorkspaceId !== null &&
+    matchedRemote === null;
   const detailErrorMessage = !hasDraftParam
     ? null
     : validDraftId === null
       ? 'ID draf pada tautan tidak valid.'
-      : (matchedRemote?.errorMessage ?? null);
+      : cachedDraft !== null
+        ? null
+        : (matchedRemote?.errorMessage ?? null);
 
   return (
     <div className="flex flex-col gap-6">
@@ -175,7 +175,8 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
       <ApprovalDetailSheet
         open={hasDraftParam}
         draft={activeDetailDraft}
-        isLoading={isDetailLoading}
+        isLoading={isInitialLoading}
+        isRelationsLoading={isRelationsLoading}
         errorMessage={detailErrorMessage}
         onOpenChange={handleSheetOpenChange}
         onRequestDecision={approvals.requestDecision}

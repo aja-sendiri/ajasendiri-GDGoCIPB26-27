@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import type {
+  ApprovalAuditTrailItemDto,
+  ApprovalContactSummaryDto,
+  ApprovalContextFileSummaryDto,
+  ApprovalDetailRelationsDto,
+} from './approvals.detail.js';
+import type {
   ActionDraftRowDto,
   ApprovalActionType,
   ApprovalDetailItemDto,
@@ -31,6 +37,12 @@ export interface ActionDraftResource {
   readonly agent_run_id: string | null;
   readonly risk_level: ApprovalRiskLevel;
   readonly payload: Record<string, unknown>;
+}
+
+export interface ActionDraftDetailResource extends ActionDraftResource {
+  readonly contact: ApprovalContactSummaryDto | null;
+  readonly context_file: ApprovalContextFileSummaryDto | null;
+  readonly audit_trail: ApprovalAuditTrailItemDto[];
 }
 
 export interface ApprovalsListMetaResource {
@@ -227,6 +239,18 @@ export function toApprovalResource(row: ActionDraftRowDto): ActionDraftResource 
       row.duplicate_warning,
     ),
     payload: sanitizePublicPayload(row.payload),
+  };
+}
+
+export function toApprovalDetailResource(
+  row: ActionDraftRowDto,
+  relations: ApprovalDetailRelationsDto,
+): ActionDraftDetailResource {
+  return {
+    ...toApprovalResource(row),
+    contact: relations.contact,
+    context_file: relations.context_file,
+    audit_trail: relations.audit_trail,
   };
 }
 

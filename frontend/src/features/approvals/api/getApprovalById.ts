@@ -1,13 +1,13 @@
 import { apiRequest } from '@/lib/api-client';
-import { isActionDraft } from '../types/schema';
-import type { ActionDraft } from '../types/schema';
+import { isActionDraftDetail } from '../types/schema';
+import type { ActionDraftDetail } from '../types/schema';
 
 export async function getApprovalById(
   id: string,
   signal?: AbortSignal,
   workspaceId?: string | null,
-): Promise<ActionDraft> {
-  return apiRequest(`/api/approvals/${encodeURIComponent(id)}`, isActionDraft, {
+): Promise<ActionDraftDetail> {
+  return apiRequest(`/api/approvals/${encodeURIComponent(id)}`, isActionDraftDetail, {
     ...(signal !== undefined ? { signal } : {}),
     ...(workspaceId !== undefined ? { workspaceId } : {}),
   });

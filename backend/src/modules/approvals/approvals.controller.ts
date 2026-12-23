@@ -1,13 +1,18 @@
 import type { Context } from 'hono';
 import { successResponse } from '../../helpers/response.js';
 import type { WorkspaceVariables } from '../../middleware/workspace.js';
+import { resolveApprovalDetailRelations } from './approvals.detail.js';
 import {
   parseApprovalDecisionRequest,
   parseApprovalIdParam,
   parseCreateApprovalRequest,
   parseListApprovalsRequest,
 } from './approvals.request.js';
-import { toApprovalResource, toApprovalsListWithMetaResource } from './approvals.resource.js';
+import {
+  toApprovalDetailResource,
+  toApprovalResource,
+  toApprovalsListWithMetaResource,
+} from './approvals.resource.js';
 import {
   createApproval,
   decideApproval,
@@ -32,9 +37,13 @@ export async function handleShowApproval(
 ): Promise<Response> {
   const user = c.get('user');
   const workspaceId = c.get('workspaceId');
+  const workspace = c.get('workspace');
   const { id } = parseApprovalIdParam(c);
   const row = await findApprovalById(id, user.id, workspaceId);
-  return successResponse(c, toApprovalResource(row));
+  const relations = await resolveApprovalDetailRelations(row, user.id, workspaceId, {
+    isDefaultWorkspace: workspace.is_default,
+  });
+  return successResponse(c, toApprovalDetailResource(row, relations));
 }
 
 export async function handleCreateApproval(
