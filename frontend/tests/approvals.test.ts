@@ -8,6 +8,7 @@ import {
   buildApprovalsQueryString,
   getApprovals,
 } from '../src/features/approvals/api/getApprovals';
+import { retryApproval } from '../src/features/approvals/api/retryApproval';
 import { applyDraftTransitionToSnapshot } from '../src/features/approvals/hooks/approval-actions';
 import {
   resolveApprovalTabCounts,
@@ -259,5 +260,59 @@ describe('approvals workspace scoping', () => {
     expect(next.meta?.counts.pending_review).toBe(6);
     expect(next.meta?.counts.rejected).toBe(2);
     expect(next.items[0]?.status).toBe('rejected');
+  });
+
+  test('retryApproval posts to /retry with workspace header and updates failed counts', async () => {
+    let capturedUrl = '';
+    let capturedMethod = '';
+    let capturedWs: string | null = null;
+    globalThis.fetch = async (input, init) => {
+      capturedUrl = String(input);
+      capturedMethod = init?.method ?? 'GET';
+      capturedWs = new Headers(init?.headers).get(WORKSPACE_HEADER_NAME);
+      return new Response(
+        JSON.stringify({
+          success: true,
+          message: 'OK',
+          data: {
+            ...SAMPLE_DRAFT,
+            status: 'approved',
+            execution_error: null,
+            retry_count: 1,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const failedDraft: ActionDraft = {
+      ...SAMPLE_DRAFT,
+      status: 'failed',
+      execution_error: 'Stok habis',
+      retry_count: 0,
+    };
+    const retried = await retryApproval(failedDraft.id, undefined, WS_A);
+    expect(capturedMethod).toBe('POST');
+    expect(capturedUrl).toContain(`/api/approvals/${failedDraft.id}/retry`);
+    expect(capturedWs).toBe(WS_A);
+    expect(retried.status).toBe('approved');
+    expect(retried.execution_error).toBeNull();
+    expect(retried.retry_count).toBe(1);
+
+    const next = applyDraftTransitionToSnapshot(
+      {
+        workspaceId: WS_A,
+        status: 'success',
+        items: [failedDraft],
+        meta: SAMPLE_META,
+        errorMessage: null,
+        isRefreshing: false,
+      },
+      WS_A,
+      'failed',
+      retried,
+    );
+    expect(next.meta?.counts.failed).toBe(2);
+    expect(next.meta?.counts.approved).toBe(3);
   });
 });

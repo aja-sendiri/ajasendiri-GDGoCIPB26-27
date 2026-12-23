@@ -1,0 +1,136 @@
+import { useCallback, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { ApiError } from '@/lib/api-client';
+import { decideApproval } from '../api/decideApproval';
+import type { ActionDraft } from '../types/schema';
+
+export type ApprovalDecision = 'approve' | 'reject';
+
+export interface PendingDecision {
+  readonly draft: ActionDraft;
+  readonly decision: ApprovalDecision;
+}
+
+interface ScopedPendingDecision {
+  readonly workspaceId: string | null;
+  readonly pending: PendingDecision | null;
+}
+
+export interface UseApprovalDecisionOptions {
+  readonly activeWorkspaceId: string | null;
+  readonly activeWorkspaceIdRef: { readonly current: string | null };
+  readonly onDecisionSuccess: (
+    targetWorkspaceId: string,
+    previousDraft: ActionDraft,
+    updatedDraft: ActionDraft,
+  ) => void;
+}
+
+export interface UseApprovalDecisionResult {
+  readonly pendingDecision: PendingDecision | null;
+  readonly isSubmittingDecision: boolean;
+  readonly requestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
+  readonly cancelDecision: () => void;
+  readonly confirmDecision: (decisionNote?: string) => void;
+}
+
+export function useApprovalDecision({
+  activeWorkspaceId,
+  activeWorkspaceIdRef,
+  onDecisionSuccess,
+}: UseApprovalDecisionOptions): UseApprovalDecisionResult {
+  const [pendingDecisionState, setPendingDecisionState] = useState<ScopedPendingDecision>({
+    workspaceId: null,
+    pending: null,
+  });
+  const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
+  const isSubmittingRef = useRef(false);
+
+  const pendingDecision =
+    pendingDecisionState.workspaceId === activeWorkspaceId
+      ? pendingDecisionState.pending
+      : null;
+
+  const requestDecision = useCallback(
+    (draft: ActionDraft, decision: ApprovalDecision) => {
+      setPendingDecisionState({
+        workspaceId: activeWorkspaceId,
+        pending: { draft, decision },
+      });
+    },
+    [activeWorkspaceId],
+  );
+
+  const cancelDecision = useCallback(() => {
+    setPendingDecisionState({ workspaceId: activeWorkspaceId, pending: null });
+  }, [activeWorkspaceId]);
+
+  const confirmDecision = useCallback(
+    (decisionNote?: string) => {
+      if (
+        pendingDecision === null ||
+        activeWorkspaceId === null ||
+        isSubmittingRef.current
+      ) {
+        return;
+      }
+
+      const { draft, decision } = pendingDecision;
+      const targetWorkspaceId = activeWorkspaceId;
+      isSubmittingRef.current = true;
+      setIsSubmittingDecision(true);
+      setPendingDecisionState({ workspaceId: targetWorkspaceId, pending: null });
+
+      void (async () => {
+        try {
+          const updatedDraft = await decideApproval(
+            draft.id,
+            decision,
+            undefined,
+            targetWorkspaceId,
+            decisionNote,
+          );
+          if (activeWorkspaceIdRef.current !== targetWorkspaceId) {
+            return;
+          }
+
+          onDecisionSuccess(targetWorkspaceId, draft, updatedDraft);
+
+          if (decision === 'approve') {
+            toast.success('Usulan disetujui dan masuk antrean eksekusi', {
+              description: updatedDraft.title,
+            });
+            return;
+          }
+
+          toast('Usulan ditolak', {
+            description: updatedDraft.title,
+          });
+        } catch (error: unknown) {
+          if (activeWorkspaceIdRef.current !== targetWorkspaceId) {
+            return;
+          }
+          const message =
+            error instanceof ApiError && error.message.trim() !== ''
+              ? error.message
+              : 'Gagal menyimpan keputusan. Silakan coba lagi.';
+          toast.error(message, {
+            description: draft.title,
+          });
+        } finally {
+          isSubmittingRef.current = false;
+          setIsSubmittingDecision(false);
+        }
+      })();
+    },
+    [pendingDecision, activeWorkspaceId, activeWorkspaceIdRef, onDecisionSuccess],
+  );
+
+  return {
+    pendingDecision,
+    isSubmittingDecision,
+    requestDecision,
+    cancelDecision,
+    confirmDecision,
+  };
+}

@@ -20,7 +20,10 @@ import {
   countApprovalsByStatusFromSupabase,
   listApprovalsWithMetaFromSupabase,
 } from './approvals.queries.js';
-import { decideApprovalWithOutbox } from './approvals.transactions.js';
+import {
+  decideApprovalWithOutbox,
+  retryFailedApprovalWithOutbox,
+} from './approvals.transactions.js';
 
 export { throwSanitizedApprovalsDbError } from './approvals.mapper.js';
 
@@ -224,6 +227,8 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
   },
 
   decideWithOutbox: decideApprovalWithOutbox,
+
+  retryFailedWithOutbox: retryFailedApprovalWithOutbox,
 
   async deleteById(id: string, userId: string, workspaceId: string): Promise<boolean> {
     const supabase = getSupabaseAdmin();

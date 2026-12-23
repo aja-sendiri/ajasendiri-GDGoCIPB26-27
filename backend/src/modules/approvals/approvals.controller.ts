@@ -14,6 +14,7 @@ import {
   deleteApproval,
   findApprovalById,
   listApprovalsWithMeta,
+  retryFailedApproval,
 } from './approvals.service.js';
 
 export async function handleListApprovals(
@@ -57,6 +58,16 @@ export async function handleDecideApproval(
   const message =
     input.decision === 'approve' ? 'Approval draft approved' : 'Approval draft rejected';
   return successResponse(c, toApprovalResource(row), message);
+}
+
+export async function handleRetryApproval(
+  c: Context<{ Variables: WorkspaceVariables }>,
+): Promise<Response> {
+  const user = c.get('user');
+  const workspaceId = c.get('workspaceId');
+  const { id } = parseApprovalIdParam(c);
+  const row = await retryFailedApproval(id, user.id, workspaceId);
+  return successResponse(c, toApprovalResource(row), 'Approval draft queued for retry');
 }
 
 export async function handleDeleteApproval(

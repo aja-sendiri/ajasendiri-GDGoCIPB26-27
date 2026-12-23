@@ -2,6 +2,7 @@ export { decideApproval } from './api/decideApproval';
 export type { ApprovalDecisionPayload } from './api/decideApproval';
 export { buildApprovalsQueryString, getApprovals } from './api/getApprovals';
 export type { GetApprovalsParams } from './api/getApprovals';
+export { retryApproval } from './api/retryApproval';
 export { ApprovalCard } from './components/approval-card';
 export type { ApprovalCardProps } from './components/approval-card';
 export { ApprovalList } from './components/approval-list';

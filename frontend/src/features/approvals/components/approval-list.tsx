@@ -50,6 +50,8 @@ export interface ApprovalListProps {
   readonly onCancelDecision: () => void;
   readonly onConfirmDecision: (decisionNote?: string) => void;
   readonly isSubmittingDecision?: boolean;
+  readonly retryingDraftId?: string | null | undefined;
+  readonly onRetryDraft?: ((draft: ActionDraft) => void) | undefined;
   readonly onRefresh: () => void;
 }
 
@@ -103,6 +105,8 @@ export function ApprovalList({
   onCancelDecision,
   onConfirmDecision,
   isSubmittingDecision = false,
+  retryingDraftId = null,
+  onRetryDraft,
   onRefresh,
 }: ApprovalListProps) {
   const isBusy = status === 'loading' || isRefreshing;
@@ -225,6 +229,8 @@ export function ApprovalList({
             key={draft.id}
             draft={draft}
             onRequestDecision={onRequestDecision}
+            onRetryDraft={onRetryDraft}
+            isRetrying={retryingDraftId === draft.id}
           />
         ))}
       </div>

@@ -2,6 +2,7 @@ import {
   AlertCircleIcon,
   CheckIcon,
   Loader2Icon,
+  RotateCcwIcon,
   TriangleAlertIcon,
   XIcon,
 } from 'lucide-react';
@@ -25,6 +26,8 @@ import type { ActionDraft, ApprovalStatus } from '../types/schema';
 export interface ApprovalCardProps {
   readonly draft: ActionDraft;
   readonly onRequestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
+  readonly onRetryDraft?: ((draft: ActionDraft) => void) | undefined;
+  readonly isRetrying?: boolean | undefined;
 }
 
 const STATUS_TO_SEMANTIC: Record<ApprovalStatus, SemanticStatus> = {
@@ -48,9 +51,15 @@ function formatTimestamp(value: string): string {
   }).format(date);
 }
 
-export function ApprovalCard({ draft, onRequestDecision }: ApprovalCardProps) {
+export function ApprovalCard({
+  draft,
+  onRequestDecision,
+  onRetryDraft,
+  isRetrying = false,
+}: ApprovalCardProps) {
   const isPending = draft.status === 'pending_review';
   const isExecuting = draft.status === 'executing';
+  const isFailed = draft.status === 'failed';
   const executionError =
     draft.status === 'failed' && draft.execution_error !== undefined && draft.execution_error !== null
       ? draft.execution_error
@@ -160,7 +169,25 @@ export function ApprovalCard({ draft, onRequestDecision }: ApprovalCardProps) {
                   }
                 : {})}
             />
-            <span className="font-mono text-xs text-muted-foreground">{draft.action_type}</span>
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+              {isFailed && onRetryDraft !== undefined && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isRetrying}
+                  onClick={() => onRetryDraft(draft)}
+                  className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
+                >
+                  {isRetrying ? (
+                    <Loader2Icon data-icon="inline-start" className="animate-spin" />
+                  ) : (
+                    <RotateCcwIcon data-icon="inline-start" />
+                  )}
+                  {isRetrying ? 'Menjadwalkan ulang' : 'Coba Lagi'}
+                </Button>
+              )}
+              <span className="font-mono text-xs text-muted-foreground">{draft.action_type}</span>
+            </div>
           </>
         )}
       </CardFooter>

@@ -32,7 +32,9 @@ import {
   findApprovalById,
   listApprovals,
   listApprovalsWithMeta,
+  retryFailedApproval,
 } from '../../src/modules/approvals/approvals.service.js';
+import { buildRetryJobIdempotencyKey } from '../../src/modules/approvals/approvals.transactions.js';
 
 const OWNER_ID = '22222222-2222-4222-8222-222222222222';
 const OTHER_USER_ID = '44444444-4444-4444-8444-444444444444';
@@ -249,6 +251,52 @@ function createFakeRepo(
             workspace_id: updated.workspace_id,
           },
           { idempotencyKey: `exec:${updated.id}` },
+        );
+      }
+      return updated;
+    },
+    async retryFailedWithOutbox(id, reviewedAt, userId, workspaceId, jobQueue) {
+      const index = rows.findIndex(
+        (row) =>
+          row.id === id &&
+          row.status === 'failed' &&
+          row.user_id === userId &&
+          row.workspace_id === workspaceId,
+      );
+      const current = rows[index];
+      if (index === -1 || current === undefined) {
+        return null;
+      }
+      const nextRetryCount = (current.retry_count ?? 0) + 1;
+      const updated: ActionDraftRowDto = {
+        ...current,
+        status: 'approved',
+        execution_error: null,
+        retry_count: nextRetryCount,
+        reviewed_at: reviewedAt,
+      };
+      rows[index] = updated;
+      auditLogs.push({
+        user_id: userId,
+        workspace_id: workspaceId,
+        entity_type: 'action_draft',
+        entity_id: updated.id,
+        event: 'approval_retried',
+        metadata: {
+          retry_count: nextRetryCount,
+          previous_status: 'failed',
+          new_status: 'approved',
+          reviewed_at: reviewedAt,
+        },
+      });
+      if (jobQueue !== undefined) {
+        await jobQueue.enqueueApprovedAction(
+          {
+            draft_id: updated.id,
+            user_id: updated.user_id,
+            workspace_id: updated.workspace_id,
+          },
+          { idempotencyKey: buildRetryJobIdempotencyKey(updated.id, nextRetryCount) },
         );
       }
       return updated;
@@ -470,6 +518,7 @@ describe('approvals module', () => {
       { path: `/api/approvals/${DRAFT_ID}`, method: 'GET' },
       { path: '/api/approvals', method: 'POST' },
       { path: `/api/approvals/${DRAFT_ID}/decision`, method: 'PATCH' },
+      { path: `/api/approvals/${DRAFT_ID}/retry`, method: 'POST' },
       { path: `/api/approvals/${DRAFT_ID}`, method: 'DELETE' },
     ];
 
@@ -765,5 +814,70 @@ describe('approvals module', () => {
         })
       ).status,
     ).toBe(400);
+  });
+
+  test('retryFailedApproval transitions failed to approved with versioned job key and strict guards', async () => {
+    const { repo, rows, auditLogs } = createFakeRepo([
+      makeDraftRow({
+        status: 'failed',
+        execution_error: 'Stok habis',
+        retry_count: 0,
+      }),
+      makeDraftRow({
+        id: '55555555-5555-4555-8555-555555555555',
+        status: 'pending_review',
+      }),
+      makeDraftRow({
+        id: '66666666-6666-4666-8666-666666666666',
+        status: 'executed',
+      }),
+    ]);
+    const { queue, enqueued } = createFakeQueue();
+
+    const firstRetry = await retryFailedApproval(DRAFT_ID, OWNER_ID, WORKSPACE_A, repo, queue);
+    expect(firstRetry.status).toBe('approved');
+    expect(firstRetry.execution_error).toBeNull();
+    expect(firstRetry.retry_count).toBe(1);
+    expect(enqueued[0]?.idempotencyKey).toBe(`exec:${DRAFT_ID}:retry:1`);
+    expect(auditLogs[0]?.event).toBe('approval_retried');
+    expect(auditLogs[0]?.metadata.retry_count).toBe(1);
+
+    await expect(
+      retryFailedApproval(DRAFT_ID, OWNER_ID, WORKSPACE_A, repo, queue),
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    const target = rows[0];
+    if (target !== undefined) {
+      rows[0] = { ...target, status: 'failed', execution_error: 'Stok masih kurang' };
+    }
+    const secondRetry = await retryFailedApproval(DRAFT_ID, OWNER_ID, WORKSPACE_A, repo, queue);
+    expect(secondRetry.retry_count).toBe(2);
+    expect(enqueued[1]?.idempotencyKey).toBe(`exec:${DRAFT_ID}:retry:2`);
+
+    for (const badId of [
+      '55555555-5555-4555-8555-555555555555',
+      '66666666-6666-4666-8666-666666666666',
+    ]) {
+      await expect(
+        retryFailedApproval(badId, OWNER_ID, WORKSPACE_A, repo, queue),
+      ).rejects.toMatchObject({ statusCode: 409 });
+    }
+
+    await expect(
+      retryFailedApproval(DRAFT_ID, OTHER_USER_ID, WORKSPACE_A, repo, queue),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    await expect(
+      retryFailedApproval(DRAFT_ID, OWNER_ID, WORKSPACE_B, repo, queue),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    const { readFile } = await import('node:fs/promises');
+    const txSource = await readFile(
+      new URL('../../src/modules/approvals/approvals.transactions.ts', import.meta.url),
+      'utf8',
+    );
+    expect(txSource).toContain("and status = 'failed'");
+    expect(txSource).toContain('retry_count = retry_count + 1');
+    expect(txSource).toContain('execution_error = null');
+    expect(txSource).toContain('buildRetryJobIdempotencyKey');
   });
 });

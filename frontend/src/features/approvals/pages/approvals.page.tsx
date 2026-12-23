@@ -39,6 +39,8 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
         onCancelDecision={approvals.cancelDecision}
         onConfirmDecision={approvals.confirmDecision}
         isSubmittingDecision={approvals.isSubmittingDecision}
+        retryingDraftId={approvals.retryingDraftId}
+        onRetryDraft={approvals.retryDraft}
         onRefresh={approvals.refresh}
       />
     </div>

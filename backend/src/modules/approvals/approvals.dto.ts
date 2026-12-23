@@ -176,6 +176,13 @@ export interface ApprovalsRepository {
     jobQueue?: JobQueue,
     rejectionReason?: string | null,
   ): Promise<ActionDraftRowDto | null>;
+  retryFailedWithOutbox?(
+    id: string,
+    reviewedAt: string,
+    userId: string,
+    workspaceId: string,
+    jobQueue?: JobQueue,
+  ): Promise<ActionDraftRowDto | null>;
   deleteById(id: string, userId: string, workspaceId: string): Promise<boolean>;
   recordAuditLog(entry: AuditLogInputDto): Promise<void>;
 }
