@@ -1,5 +1,7 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { useQueryState } from 'nuqs';
+import { useOptimisticSearchParams } from 'nuqs/adapters/react-router/v8';
 import { AlertCircleIcon, MoonIcon, ShieldCheckIcon, SunIcon } from 'lucide-react';
 import { SupabaseConfigNotice } from '@/components/auth/SupabaseConfigNotice';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -11,60 +13,61 @@ import type { ThemeMode } from '@/hooks/useTheme';
 import { sendEmailOtp, signInWithGoogle, verifyEmailOtp } from '@/lib/auth-actions';
 import { getSafeRedirectPath } from '@/lib/auth-redirect';
 import { supabase } from '@/lib/supabase';
+import {
+  OTP_SESSION_EXPIRED_NOTICE,
+  authStepParser,
+  clearPendingOtp,
+  readPendingOtp,
+  resolveAuthStepState,
+  savePendingOtp,
+  type PendingOtpEntry,
+} from '@/lib/url-state/pending-otp-storage';
 import authHero from '@/assets/auth-hero.jpg';
 import { AuthOtpStep } from '../components/auth-otp-step';
 import { AuthVisualPanel } from '../components/auth-visual-panel';
-
-type AuthStep = 'email' | 'otp';
+import { GoogleMark } from '../components/google-mark';
 
 export interface AuthPageProps {
   readonly theme?: ThemeMode;
   readonly onToggleTheme?: () => void;
 }
 
-function GoogleMark() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-4 shrink-0" aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09Z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23Z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.84 14.09A6.97 6.97 0 0 1 5.48 12c0-.72.13-1.43.36-2.09V7.07H2.18A11 11 0 0 0 1 12c0 1.78.43 3.45 1.18 4.93l3.66-2.84Z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38Z"
-      />
-    </svg>
-  );
-}
-
 export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
   const { isConfigured } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const [urlStep, setUrlStep] = useQueryState('step', authStepParser);
+  const optimisticSearchParams = useOptimisticSearchParams();
 
-  const [step, setStep] = useState<AuthStep>('email');
+  const [pendingOtp, setPendingOtp] = useState<PendingOtpEntry | null>(() => readPendingOtp());
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+  const [hasExpiredOtpRedirect] = useState<boolean>(
+    () => urlStep === 'otp' && pendingOtp === null,
+  );
+  const [dismissedExpiredNotice, setDismissedExpiredNotice] = useState(false);
 
+  const queryNext = optimisticSearchParams.get('next');
   const safeNext = useMemo(() => {
     const fromState = getSafeRedirectPath(location.state, '');
     if (fromState !== '') {
       return fromState;
     }
+    if (queryNext !== null) {
+      return getSafeRedirectPath(queryNext, '/');
+    }
+    return pendingOtp !== null ? getSafeRedirectPath(pendingOtp.nextPath, '/') : '/';
+  }, [location.state, pendingOtp, queryNext]);
 
-    const queryNext = new URLSearchParams(location.search).get('next');
-    return getSafeRedirectPath(queryNext, '/');
-  }, [location.search, location.state]);
+  const stepState = resolveAuthStepState(urlStep, pendingOtp, email);
+
+  useEffect(() => {
+    if (stepState.shouldClearStepParam) {
+      void setUrlStep(null, { history: 'replace' });
+    }
+  }, [setUrlStep, stepState.shouldClearStepParam]);
 
   if (!isConfigured || supabase === null) {
     return <SupabaseConfigNotice />;
@@ -72,10 +75,18 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
 
   const isDark = theme === 'dark';
   const normalizedEmail = email.trim();
+  const activeStep = stepState.activeStep;
+  const activeEmail = stepState.activeEmail;
+  const displayedNotice =
+    noticeMessage ??
+    (hasExpiredOtpRedirect && !dismissedExpiredNotice && activeStep === 'email'
+      ? OTP_SESSION_EXPIRED_NOTICE
+      : null);
 
   const handleSendOtp = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitting(true);
+    setDismissedExpiredNotice(true);
     setErrorMessage(null);
     setNoticeMessage(null);
 
@@ -86,7 +97,9 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
         return;
       }
 
-      setStep('otp');
+      setEmail(normalizedEmail);
+      setPendingOtp(savePendingOtp(normalizedEmail, safeNext));
+      void setUrlStep('otp', { history: 'replace' });
     } catch (error: unknown) {
       const fallbackMessage = 'Could not send verification email. Please try again.';
       setErrorMessage(
@@ -103,12 +116,13 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
     setNoticeMessage(null);
 
     try {
-      const { error } = await sendEmailOtp(normalizedEmail, safeNext);
+      const { error } = await sendEmailOtp(activeEmail, safeNext);
       if (error !== null) {
         setErrorMessage(error.message);
         return false;
       }
 
+      setPendingOtp(savePendingOtp(activeEmail, safeNext));
       setNoticeMessage('A new verification code has been sent.');
       return true;
     } catch (error: unknown) {
@@ -128,13 +142,15 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
     setNoticeMessage(null);
 
     try {
-      const { data, error } = await verifyEmailOtp(normalizedEmail, token);
+      const { data, error } = await verifyEmailOtp(activeEmail, token);
       if (error !== null) {
         setErrorMessage(error.message);
         return;
       }
 
       if (data.session !== null) {
+        clearPendingOtp();
+        setPendingOtp(null);
         navigate(safeNext, { replace: true });
         return;
       }
@@ -152,8 +168,14 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
 
   const handleGoogleSignIn = async () => {
     setSubmitting(true);
+    setDismissedExpiredNotice(true);
     setErrorMessage(null);
     setNoticeMessage(null);
+    clearPendingOtp();
+    setPendingOtp(null);
+    if (urlStep === 'otp') {
+      void setUrlStep(null, { history: 'replace' });
+    }
 
     try {
       const { error } = await signInWithGoogle(safeNext);
@@ -175,9 +197,12 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
   };
 
   const handleChangeEmail = () => {
-    setStep('email');
+    clearPendingOtp();
+    setPendingOtp(null);
+    setDismissedExpiredNotice(true);
     setErrorMessage(null);
     setNoticeMessage(null);
+    void setUrlStep(null, { history: 'replace' });
   };
 
   return (
@@ -217,12 +242,12 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
           </div>
 
           <section
-            aria-label={step === 'email' ? 'Sign in form' : 'Email verification form'}
+            aria-label={activeStep === 'email' ? 'Sign in form' : 'Email verification form'}
             className="order-1 flex flex-col items-center justify-center py-6 lg:order-2 lg:py-0"
           >
-            {step === 'otp' ? (
+            {activeStep === 'otp' ? (
               <AuthOtpStep
-                email={normalizedEmail}
+                email={activeEmail}
                 submitting={submitting}
                 errorMessage={errorMessage}
                 noticeMessage={noticeMessage}
@@ -249,9 +274,9 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
                   </Alert>
                 ) : null}
 
-                {noticeMessage !== null ? (
+                {displayedNotice !== null ? (
                   <Alert role="status" aria-live="polite">
-                    <AlertDescription>{noticeMessage}</AlertDescription>
+                    <AlertDescription>{displayedNotice}</AlertDescription>
                   </Alert>
                 ) : null}
 
