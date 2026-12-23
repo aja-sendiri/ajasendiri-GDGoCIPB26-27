@@ -5,6 +5,7 @@ import type {
   ListNotificationsQueryDto,
   NotificationRowDto,
   NotificationsListDto,
+  NotificationsPageDto,
   NotificationsRepository,
 } from './notifications.dto.js';
 import { notificationChannelSchema } from './notifications.request.js';
@@ -29,34 +30,70 @@ const notificationRowsSchema = z.array(notificationRowSchema);
 function parseRows(raw: unknown): NotificationRowDto[] {
   const parsed = notificationRowsSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new AppException(500, 'Database rows for notifications failed validation');
+    throw new AppException(500, 'Data notifikasi dari server tidak valid.');
   }
   return parsed.data;
 }
 
-function failQuery(action: string, message: string): never {
-  console.error(`Failed to ${action}:`, message);
-  throw new AppException(500, 'Terjadi kesalahan pada server. Silakan coba lagi.');
+function resolveOffset(query: ListNotificationsQueryDto): number {
+  return query.offset ?? 0;
+}
+
+export function throwSanitizedNotificationsDbError(
+  operation: string,
+  error: { readonly code?: string | undefined; readonly message: string },
+  publicMessage: string,
+): never {
+  console.error(
+    JSON.stringify({
+      scope: 'notifications_repository',
+      operation,
+      code: error.code ?? null,
+    }),
+  );
+  throw new AppException(500, publicMessage);
+}
+
+async function fetchNotificationsPage(
+  query: ListNotificationsQueryDto,
+  userId: string,
+  workspaceId: string,
+): Promise<NotificationsPageDto> {
+  const offset = resolveOffset(query);
+  let builder = getSupabaseAdmin()
+    .from('notifications')
+    .select(NOTIFICATION_COLUMNS, { count: 'exact' })
+    .eq('user_id', userId)
+    .eq('workspace_id', workspaceId)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false });
+
+  if (query.is_read !== undefined) {
+    builder = builder.eq('is_read', query.is_read);
+  }
+
+  const { data, count, error } = await builder.range(offset, offset + query.limit - 1);
+  if (error !== null) {
+    throwSanitizedNotificationsDbError(
+      'listPage',
+      error,
+      'Gagal memuat notifikasi. Silakan coba lagi.',
+    );
+  }
+  const rows = parseRows(data ?? []);
+  return {
+    rows,
+    total: count ?? rows.length,
+  };
 }
 
 export const supabaseNotificationsRepository: NotificationsRepository = {
   async list(query, userId, workspaceId) {
-    let builder = getSupabaseAdmin()
-      .from('notifications')
-      .select(NOTIFICATION_COLUMNS)
-      .eq('user_id', userId)
-      .eq('workspace_id', workspaceId)
-      .order('created_at', { ascending: false })
-      .limit(query.limit);
-
-    if (query.is_read !== undefined) {
-      builder = builder.eq('is_read', query.is_read);
-    }
-
-    const { data, error } = await builder;
-    if (error !== null) failQuery('list notifications', error.message);
-    return parseRows(data ?? []);
+    const page = await fetchNotificationsPage(query, userId, workspaceId);
+    return [...page.rows];
   },
+
+  listPage: fetchNotificationsPage,
 
   async countUnread(userId, workspaceId) {
     const { count, error } = await getSupabaseAdmin()
@@ -66,7 +103,13 @@ export const supabaseNotificationsRepository: NotificationsRepository = {
       .eq('workspace_id', workspaceId)
       .eq('is_read', false);
 
-    if (error !== null) failQuery('count unread notifications', error.message);
+    if (error !== null) {
+      throwSanitizedNotificationsDbError(
+        'countUnread',
+        error,
+        'Gagal menghitung notifikasi belum dibaca. Silakan coba lagi.',
+      );
+    }
     return count ?? 0;
   },
 
@@ -79,7 +122,13 @@ export const supabaseNotificationsRepository: NotificationsRepository = {
       .eq('workspace_id', workspaceId)
       .select(NOTIFICATION_COLUMNS);
 
-    if (error !== null) failQuery('mark notification as read', error.message);
+    if (error !== null) {
+      throwSanitizedNotificationsDbError(
+        'markRead',
+        error,
+        'Gagal menandai notifikasi sebagai sudah dibaca. Silakan coba lagi.',
+      );
+    }
     return parseRows(data ?? [])[0] ?? null;
   },
 
@@ -92,7 +141,13 @@ export const supabaseNotificationsRepository: NotificationsRepository = {
       .eq('is_read', false)
       .select('id');
 
-    if (error !== null) failQuery('mark all notifications as read', error.message);
+    if (error !== null) {
+      throwSanitizedNotificationsDbError(
+        'markAllRead',
+        error,
+        'Gagal menandai semua notifikasi sebagai sudah dibaca. Silakan coba lagi.',
+      );
+    }
     return Array.isArray(data) ? data.length : 0;
   },
 };
@@ -103,11 +158,22 @@ export async function listNotifications(
   workspaceId: string,
   repo: NotificationsRepository = supabaseNotificationsRepository,
 ): Promise<NotificationsListDto> {
-  const [rows, unreadCount] = await Promise.all([
-    repo.list(query, userId, workspaceId),
+  const offset = resolveOffset(query);
+  const [page, unreadCount] = await Promise.all([
+    repo.listPage !== undefined
+      ? repo.listPage(query, userId, workspaceId)
+      : repo.list(query, userId, workspaceId).then((rows) => ({ rows, total: rows.length })),
     repo.countUnread(userId, workspaceId),
   ]);
-  return { rows, unreadCount };
+  return {
+    rows: page.rows,
+    unreadCount,
+    meta: {
+      total: page.total,
+      limit: query.limit,
+      offset,
+    },
+  };
 }
 
 export async function markNotificationRead(
@@ -118,7 +184,7 @@ export async function markNotificationRead(
 ): Promise<NotificationRowDto> {
   const row = await repo.markRead(id, userId, workspaceId);
   if (row === null) {
-    throw new AppException(404, 'Notification not found');
+    throw new AppException(404, 'Notifikasi tidak ditemukan.');
   }
   return row;
 }
