@@ -37,7 +37,7 @@ export function MainLayout({
             <Separator orientation="vertical" className="h-4 data-vertical:self-center" />
             <span className="truncate text-sm font-medium text-muted-foreground">{pageTitle}</span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-2">
             {notificationsSlot}
             <Button
               type="button"

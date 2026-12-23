@@ -78,7 +78,7 @@ export function NotificationBellPopover({ notifications }: NotificationBellPopov
           {badgeText !== null ? (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute top-1 right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold leading-none text-primary-foreground tabular-nums ring-2 ring-card sm:top-0.5 sm:right-0.5"
+              className="pointer-events-none absolute top-0 right-0 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground tabular-nums ring-2 ring-card sm:-top-1 sm:-right-1"
             >
               {badgeText}
             </span>
@@ -89,13 +89,14 @@ export function NotificationBellPopover({ notifications }: NotificationBellPopov
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="flex max-h-[min(32rem,70vh)] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-96"
+        collisionPadding={16}
+        className="flex max-h-[min(32rem,70vh)] w-[calc(100vw-2rem)] max-w-(--radix-popover-content-available-width) flex-col gap-0 overflow-hidden p-0 sm:w-96"
       >
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
             <h2 className="truncate text-sm font-semibold text-foreground">Notifikasi</h2>
             {unreadCount > 0 ? (
-              <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 font-mono text-[11px] font-medium text-accent-foreground tabular-nums">
+              <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground tabular-nums">
                 {unreadCount} baru
               </span>
             ) : null}
