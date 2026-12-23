@@ -61,9 +61,9 @@ Verified against live manifest versions (`@supabase/supabase-js ^2.120.1`, `reac
 - [x] `CP2`: End-to-end review flow verified via focused unit tests and build
 
 ### Phase 3: Enriched Relations, Realtime Status, and Final Verification
-- [ ] `T7`: Enrich `GET /api/approvals/:id` with concise `contact`, `context_file` metadata + signed URL helper, and `action_draft` audit trail summary
-- [ ] `T8`: `useApprovalsRealtime` hook (`postgres_changes` filtered by `workspace_id` + cleanup) + fallback polling for `approved`/`executing` items + mobile/a11y/theme pass
-- [ ] `CP3`: Full verification suite clean and attribution updated in `docs/competition.md` if any new shadcn UI primitive is added
+- [x] `T7`: Enrich `GET /api/approvals/:id` with concise `contact`, `context_file` metadata + signed URL helper, and `action_draft` audit trail summary
+- [x] `T8`: `useApprovalsRealtime` hook (`postgres_changes` filtered by `workspace_id` + cleanup) + fallback polling for `approved`/`executing` items + mobile/a11y/theme pass
+- [x] `CP3`: Full verification suite clean and attribution updated in `docs/competition.md` if any new shadcn UI primitive is added
 
 ## Risks and Mitigations
 

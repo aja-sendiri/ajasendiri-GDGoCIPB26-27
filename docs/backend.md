@@ -52,10 +52,11 @@ Routes mount under `/api` in [backend/src/app.ts](../backend/src/app.ts) (`corsM
   - `PATCH /api/workspaces/:id/default` (`requireAuth`)
   - `DELETE /api/workspaces/:id` (`requireAuthStrict`, blocks deleting default or last workspace with `409`; direct PostgREST `DELETE` is revoked from `authenticated` and storage cleanup runs best-effort with structured logging)
 - `/api/approvals` ([approvals.route.ts](../backend/src/modules/approvals/approvals.route.ts), requires `requireAuth` + `requireWorkspace`):
-  - `GET /api/approvals`
-  - `GET /api/approvals/:id`
+  - `GET /api/approvals` (supports `status`, `action_type`, escaped search `q`, `limit`, `offset`, returning `{ items, meta: { total, limit, offset, counts } }` with cross-status `counts` scoped to `(user_id, workspace_id)`)
+  - `GET /api/approvals/:id` (returns enriched detail including concise `contact`, `context_file` metadata with 5-minute `signed_url` guarded by `isDeletableContextStoragePath` and omitting raw `storage_path`, plus sanitized `audit_trail`)
   - `POST /api/approvals` (validates `contact_id` and `context_file_id` inside active workspace)
-  - `PATCH /api/approvals/:id/decision` (`requireAuthStrict`, atomic outbox enqueue with `workspace_id` on approve)
+  - `PATCH /api/approvals/:id/decision` (`requireAuthStrict`, optional `decision_note` max 500 persisted as `rejection_reason` on reject, atomic outbox enqueue with `workspace_id` on approve)
+  - `POST /api/approvals/:id/retry` (`requireAuthStrict`, atomic `failed -> approved` transition clearing `execution_error`, incrementing `retry_count`, logging `approval_retried`, and enqueueing with versioned `exec:<id>:retry:<retry_count>`)
   - `DELETE /api/approvals/:id`
 - `/api/chat` ([chat.route.ts](../backend/src/modules/chat/chat.route.ts), requires `requireAuth` + `requireWorkspace`):
   - `POST /api/chat/conversations`

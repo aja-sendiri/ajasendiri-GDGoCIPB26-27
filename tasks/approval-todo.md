@@ -93,7 +93,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 
 ## Phase 3: Enriched Relations, Realtime Status, and Final Verification
 
-### [ ] T7: Enrich `GET /api/approvals/:id` with contact, context file signed URL, and audit trail
+### [x] T7: Enrich `GET /api/approvals/:id` with contact, context file signed URL, and audit trail
 - **Description:** Return concise owned `contact` info, `context_file` metadata plus short-lived signed URL (via storage helper), and `action_draft` audit log summary scoped to `(user_id, workspace_id)` in `GET /api/approvals/:id`, then display them inside `ApprovalDetailSheet`.
 - **Acceptance criteria:**
   1. Signed URLs are generated only for storage paths owned by the active `(user_id, workspace_id)`.
@@ -104,7 +104,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 - **Files likely touched:** `backend/src/modules/approvals/approvals.detail.ts`, `backend/src/modules/approvals/approvals.controller.ts`, `backend/src/modules/approvals/approvals.resource.ts`, `frontend/src/features/approvals/api/getApprovalDetail.ts`, `frontend/src/features/approvals/components/approval-detail-sheet.tsx`
 - **Estimated scope:** `M`
 
-### [ ] T8: Realtime `action_drafts` subscription and fallback polling
+### [x] T8: Realtime `action_drafts` subscription and fallback polling
 - **Description:** Add `useApprovalsRealtime` subscribing to `postgres_changes` on `public.action_drafts` filtered by `workspace_id=eq.<wsId>` with proper React 19 `useEffect` cleanup (`unsubscribe` + `removeChannel`), plus short fallback polling only while items are in `approved` or `executing`.
 - **Acceptance criteria:**
   1. Switching workspaces tears down the previous channel before subscribing to the next one.
@@ -115,7 +115,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 - **Files likely touched:** `frontend/src/features/approvals/hooks/useApprovalsRealtime.ts`, `frontend/src/features/approvals/hooks/useApprovals.ts`, `frontend/tests/approvals.test.ts`
 - **Estimated scope:** `S`
 
-### [ ] CP3: Checkpoint Complete
+### [x] CP3: Checkpoint Complete
 - **Verification:**
   - `cd backend && bun run routes:sync && bun run check:file-size && bun run test && bun run typecheck && bun run build`
   - `cd frontend && bun install --frozen-lockfile && bun run lint && bun run build && bun run test`
