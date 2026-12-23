@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Loader2Icon } from 'lucide-react';
+import { AlertCircleIcon, Loader2Icon } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -11,20 +12,23 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { resolveShouldClearRejectReason } from '../hooks/approval-actions';
 
 export const MAX_REJECTION_REASON_LENGTH = 500;
 
 export interface ApprovalRejectDialogProps {
   readonly open: boolean;
   readonly draftTitle: string;
+  readonly errorMessage?: string | null;
   readonly isSubmitting?: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onConfirm: (reason: string) => void;
+  readonly onConfirm: (reason: string) => Promise<boolean> | boolean;
 }
 
 export function ApprovalRejectDialog({
   open,
   draftTitle,
+  errorMessage = null,
   isSubmitting = false,
   onOpenChange,
   onConfirm,
@@ -32,16 +36,21 @@ export function ApprovalRejectDialog({
   const [reason, setReason] = useState('');
 
   function handleOpenChange(nextOpen: boolean): void {
+    if (isSubmitting && !nextOpen) {
+      return;
+    }
     if (!nextOpen) {
       setReason('');
     }
     onOpenChange(nextOpen);
   }
 
-  function handleSubmit(): void {
+  async function handleSubmit(): Promise<void> {
     const trimmed = reason.trim();
-    setReason('');
-    onConfirm(trimmed);
+    const succeeded = await onConfirm(trimmed);
+    if (resolveShouldClearRejectReason(succeeded)) {
+      setReason('');
+    }
   }
 
   return (
@@ -55,6 +64,13 @@ export function ApprovalRejectDialog({
               : 'Usulan ini akan ditolak dan tidak dijalankan oleh sistem.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
+
+        {errorMessage !== null && errorMessage.trim() !== '' && (
+          <Alert variant="destructive" role="alert">
+            <AlertCircleIcon />
+            <AlertDescription>{errorMessage}</AlertDescription>
+          </Alert>
+        )}
 
         <div className="flex flex-col gap-2">
           <label
@@ -92,7 +108,9 @@ export function ApprovalRejectDialog({
             type="button"
             variant="destructive"
             disabled={isSubmitting}
-            onClick={handleSubmit}
+            onClick={() => {
+              void handleSubmit();
+            }}
             className="min-h-11 cursor-pointer sm:min-h-9"
           >
             {isSubmitting && <Loader2Icon data-icon="inline-start" className="animate-spin" />}

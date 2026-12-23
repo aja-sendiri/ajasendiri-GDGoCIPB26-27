@@ -39,8 +39,8 @@ export function ApprovalToolbar({
   }
 
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-      <div className="relative flex-1">
+    <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="relative min-w-0 flex-1">
         <SearchIcon
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -51,7 +51,7 @@ export function ApprovalToolbar({
           onChange={(event) => onSearchQueryChange(event.target.value)}
           placeholder="Cari judul atau ringkasan draf..."
           aria-label="Cari draf persetujuan"
-          className="min-h-11 pr-10 pl-9 sm:min-h-9"
+          className="min-h-11 pr-11 pl-9 sm:min-h-9 sm:pr-9"
         />
         {searchQuery !== '' && (
           <Button
@@ -60,7 +60,7 @@ export function ApprovalToolbar({
             size="icon"
             onClick={() => onSearchQueryChange('')}
             aria-label="Bersihkan pencarian"
-            className="absolute top-1/2 right-1 size-9 -translate-y-1/2 sm:size-7"
+            className="absolute top-1/2 right-0 size-11 -translate-y-1/2 cursor-pointer sm:right-1 sm:size-7"
           >
             <XIcon className="size-4" />
           </Button>

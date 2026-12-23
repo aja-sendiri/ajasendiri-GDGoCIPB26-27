@@ -46,10 +46,11 @@ export interface ApprovalListProps {
   readonly errorMessage: string | null;
   readonly isRefreshing: boolean;
   readonly pendingDecision: PendingDecision | null;
+  readonly decisionError?: string | null;
   readonly onRequestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
   readonly onSelectDraft?: ((draft: ActionDraft) => void) | undefined;
   readonly onCancelDecision: () => void;
-  readonly onConfirmDecision: (decisionNote?: string) => void;
+  readonly onConfirmDecision: (decisionNote?: string) => Promise<boolean> | boolean;
   readonly isSubmittingDecision?: boolean;
   readonly retryingDraftId?: string | null | undefined;
   readonly onRetryDraft?: ((draft: ActionDraft) => void) | undefined;
@@ -102,6 +103,7 @@ export function ApprovalList({
   errorMessage,
   isRefreshing,
   pendingDecision,
+  decisionError = null,
   onRequestDecision,
   onSelectDraft,
   onCancelDecision,
@@ -189,7 +191,7 @@ export function ApprovalList({
                     : empty.description}
                 </EmptyDescription>
               </EmptyHeader>
-              <EmptyContent className="flex flex-col gap-2 sm:flex-row">
+              <EmptyContent className="gap-2 sm:flex-row sm:justify-center">
                 {hasActiveFilter && (
                   <Button
                     type="button"
@@ -241,7 +243,7 @@ export function ApprovalList({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4">
       <ApprovalToolbar
         actionTypeFilter={actionTypeFilter}
         onActionTypeFilterChange={onActionTypeFilterChange}
@@ -268,12 +270,16 @@ export function ApprovalList({
         }
         confirmLabel="Ya, Setujui & Jalankan"
         variant="default"
-        onConfirm={() => onConfirmDecision()}
+        onConfirm={() => {
+          void onConfirmDecision();
+        }}
       />
 
       <ApprovalRejectDialog
+        key={isRejectOpen ? (pendingDecision?.draft.id ?? 'none') : 'closed'}
         open={isRejectOpen}
         draftTitle={pendingDecision?.draft.title ?? ''}
+        errorMessage={decisionError}
         isSubmitting={isSubmittingDecision}
         onOpenChange={(open) => {
           if (!open) {

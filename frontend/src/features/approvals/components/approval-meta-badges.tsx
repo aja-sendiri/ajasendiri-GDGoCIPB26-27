@@ -25,7 +25,7 @@ export function ConfidenceMeter({ score }: ConfidenceMeterProps) {
     clamped >= 85
       ? 'bg-emerald-600 dark:bg-emerald-400'
       : clamped >= 60
-        ? 'bg-amber-600 dark:bg-amber-400'
+        ? 'bg-amber-700 dark:bg-amber-400'
         : 'bg-destructive';
 
   return (

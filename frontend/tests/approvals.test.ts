@@ -20,7 +20,11 @@ import {
   createDebouncedNotifier,
   shouldPollApprovals,
 } from '../src/features/approvals/hooks/useApprovalsRealtime';
-import { applyDraftTransitionToSnapshot } from '../src/features/approvals/hooks/approval-actions';
+import {
+  applyDraftTransitionToSnapshot,
+  resolveDecisionSubmitBehavior,
+  resolveShouldClearRejectReason,
+} from '../src/features/approvals/hooks/approval-actions';
 import {
   resolveApprovalTabCounts,
   resolveApprovalsForWorkspace,
@@ -459,5 +463,30 @@ describe('approvals workspace scoping', () => {
     notifier.cancel();
     await new Promise((resolve) => setTimeout(resolve, 45));
     expect(callCount).toBe(1);
+  });
+
+  test('reject dialog helpers preserve typed reason and keep dialog open with inline error on failure', () => {
+    expect(resolveShouldClearRejectReason(true)).toBe(true);
+    expect(resolveShouldClearRejectReason(false)).toBe(false);
+    expect(resolveDecisionSubmitBehavior('reject', false)).toEqual({
+      keepDialogOpen: true,
+      showInlineError: true,
+      showErrorToast: false,
+    });
+    expect(resolveDecisionSubmitBehavior('reject', true)).toEqual({
+      keepDialogOpen: false,
+      showInlineError: false,
+      showErrorToast: false,
+    });
+    expect(resolveDecisionSubmitBehavior('approve', false)).toEqual({
+      keepDialogOpen: false,
+      showInlineError: false,
+      showErrorToast: true,
+    });
+    expect(resolveDecisionSubmitBehavior('approve', true)).toEqual({
+      keepDialogOpen: false,
+      showInlineError: false,
+      showErrorToast: false,
+    });
   });
 });

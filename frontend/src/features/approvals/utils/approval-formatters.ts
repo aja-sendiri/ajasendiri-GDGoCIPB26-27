@@ -76,7 +76,7 @@ export const RISK_BADGE_CONFIG: Record<
   high: {
     label: 'Risiko Tinggi',
     className:
-      'border-destructive/30 bg-destructive/10 text-destructive dark:border-destructive/40 dark:bg-destructive/15',
+      'border-red-600/30 bg-red-500/10 text-red-800 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-200',
   },
 };
 

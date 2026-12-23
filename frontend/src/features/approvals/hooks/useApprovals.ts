@@ -44,9 +44,10 @@ export interface UseApprovalsResult {
   readonly errorMessage: string | null;
   readonly isRefreshing: boolean;
   readonly pendingDecision: PendingDecision | null;
+  readonly decisionError: string | null;
   readonly requestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
   readonly cancelDecision: () => void;
-  readonly confirmDecision: (decisionNote?: string) => void;
+  readonly confirmDecision: (decisionNote?: string) => Promise<boolean>;
   readonly isSubmittingDecision: boolean;
   readonly retryingDraftId: string | null;
   readonly retryDraft: (draft: ActionDraft) => void;
@@ -279,6 +280,7 @@ export function useApprovals(
     errorMessage: resolved.errorMessage,
     isRefreshing: resolved.isRefreshing,
     pendingDecision: decision.pendingDecision,
+    decisionError: decision.decisionError,
     requestDecision: decision.requestDecision,
     cancelDecision: decision.cancelDecision,
     confirmDecision: decision.confirmDecision,

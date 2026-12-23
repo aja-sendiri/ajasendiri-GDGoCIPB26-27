@@ -1,6 +1,32 @@
 import type { ActionDraft, ApprovalStatus } from '../types/schema';
 import type { ScopedApprovalsSnapshot } from './approvals-state';
 
+export function resolveShouldClearRejectReason(succeeded: boolean): boolean {
+  return succeeded;
+}
+
+export function resolveDecisionSubmitBehavior(
+  decision: 'approve' | 'reject',
+  succeeded: boolean,
+): {
+  readonly keepDialogOpen: boolean;
+  readonly showInlineError: boolean;
+  readonly showErrorToast: boolean;
+} {
+  if (succeeded || decision === 'approve') {
+    return {
+      keepDialogOpen: false,
+      showInlineError: false,
+      showErrorToast: !succeeded,
+    };
+  }
+  return {
+    keepDialogOpen: true,
+    showInlineError: true,
+    showErrorToast: false,
+  };
+}
+
 export function applyDraftTransitionToSnapshot(
   previous: ScopedApprovalsSnapshot,
   targetWorkspaceId: string,
