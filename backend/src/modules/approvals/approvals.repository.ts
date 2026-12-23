@@ -18,6 +18,11 @@ import {
   parseActionDraftRows,
   throwSanitizedApprovalsDbError,
 } from './approvals.mapper.js';
+import {
+  buildApprovalsSearchOrFilter,
+  countApprovalsByStatusFromSupabase,
+  listApprovalsWithMetaFromSupabase,
+} from './approvals.queries.js';
 
 export { throwSanitizedApprovalsDbError } from './approvals.mapper.js';
 
@@ -38,6 +43,15 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
     if (query.status !== undefined) {
       builder = builder.eq('status', query.status);
     }
+    if (query.action_type !== undefined) {
+      builder = builder.eq('action_type', query.action_type);
+    }
+    if (query.q !== undefined) {
+      const orFilter = buildApprovalsSearchOrFilter(query.q);
+      if (orFilter !== null) {
+        builder = builder.or(orFilter);
+      }
+    }
 
     const { data, error } = await builder;
     if (error !== null) {
@@ -46,6 +60,10 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
 
     return parseActionDraftRows(data ?? []);
   },
+
+  listWithMeta: listApprovalsWithMetaFromSupabase,
+
+  countByStatus: countApprovalsByStatusFromSupabase,
 
   async findById(
     id: string,

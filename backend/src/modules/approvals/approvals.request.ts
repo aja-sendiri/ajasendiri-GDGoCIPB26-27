@@ -30,8 +30,26 @@ const approvalIdParamSchema = z.object({
   id: z.uuid('Parameter "id" must be a valid UUID'),
 });
 
+export const DEFAULT_APPROVALS_LIMIT = 50;
+export const MAX_APPROVALS_LIMIT = 100;
+export const MAX_APPROVALS_OFFSET = 10_000;
+
 const listApprovalsQuerySchema = z.object({
   status: approvalStatusSchema.optional(),
+  action_type: approvalActionTypeSchema.optional(),
+  q: z.string().trim().max(100, 'Query "q" must be at most 100 characters').optional(),
+  limit: z.coerce
+    .number('Query "limit" must be a number')
+    .int('Query "limit" must be an integer')
+    .min(1, 'Query "limit" must be at least 1')
+    .max(MAX_APPROVALS_LIMIT, `Query "limit" must be at most ${MAX_APPROVALS_LIMIT}`)
+    .default(DEFAULT_APPROVALS_LIMIT),
+  offset: z.coerce
+    .number('Query "offset" must be a number')
+    .int('Query "offset" must be an integer')
+    .min(0, 'Query "offset" must be at least 0')
+    .max(MAX_APPROVALS_OFFSET, `Query "offset" must be at most ${MAX_APPROVALS_OFFSET}`)
+    .default(0),
 });
 
 const createApprovalBodySchema = z.object({
@@ -73,10 +91,30 @@ export function parseApprovalIdParam(c: Context): ApprovalIdParamDto {
   return parsed.data;
 }
 
+function normalizeOptionalFilter(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (trimmed === '' || trimmed.toLowerCase() === 'all') {
+    return undefined;
+  }
+  return trimmed;
+}
+
 export function parseListApprovalsRequest(c: Context): ListApprovalsQueryDto {
-  const rawStatus = c.req.query('status');
+  const rawQuery = c.req.query('q');
+  const trimmedQuery = rawQuery === undefined ? undefined : rawQuery.trim();
   const parsed = listApprovalsQuerySchema.safeParse({
-    status: rawStatus === undefined || rawStatus.trim() === '' ? undefined : rawStatus.trim(),
+    status: normalizeOptionalFilter(c.req.query('status')),
+    action_type: normalizeOptionalFilter(c.req.query('action_type')),
+    q: trimmedQuery === undefined || trimmedQuery === '' ? undefined : trimmedQuery,
+    limit: c.req.query('limit') === undefined || c.req.query('limit')?.trim() === ''
+      ? undefined
+      : c.req.query('limit')?.trim(),
+    offset: c.req.query('offset') === undefined || c.req.query('offset')?.trim() === ''
+      ? undefined
+      : c.req.query('offset')?.trim(),
   });
   if (!parsed.success) {
     throw new AppException(400, formatValidationMessage(parsed.error));

@@ -3,11 +3,17 @@ import type { JobQueue } from '../../jobs/job-queue.dto.js';
 import type {
   ActionDraftRowDto,
   ApprovalDecisionDto,
+  ApprovalsListWithMetaDto,
   ApprovalsRepository,
   AuditLogInputDto,
   CreateApprovalDto,
   ListApprovalsQueryDto,
 } from './approvals.dto.js';
+import {
+  computeStatusCounts,
+  filterApprovalRowsInMemory,
+  resolvePagination,
+} from './approvals.queries.js';
 import { supabaseApprovalsRepository } from './approvals.repository.js';
 
 export { supabaseApprovalsRepository } from './approvals.repository.js';
@@ -19,6 +25,36 @@ export async function listApprovals(
   repo: ApprovalsRepository = supabaseApprovalsRepository,
 ): Promise<ActionDraftRowDto[]> {
   return repo.list(query, userId, workspaceId);
+}
+
+export async function listApprovalsWithMeta(
+  query: ListApprovalsQueryDto,
+  userId: string,
+  workspaceId: string,
+  repo: ApprovalsRepository = supabaseApprovalsRepository,
+): Promise<ApprovalsListWithMetaDto> {
+  if (repo.listWithMeta !== undefined) {
+    return repo.listWithMeta(query, userId, workspaceId);
+  }
+
+  const { limit, offset } = resolvePagination(query);
+  const allRows = await repo.list({}, userId, workspaceId);
+  const counts =
+    repo.countByStatus !== undefined
+      ? await repo.countByStatus(userId, workspaceId)
+      : computeStatusCounts(allRows);
+  const filtered = filterApprovalRowsInMemory(allRows, query);
+  const paged = filtered.slice(offset, offset + limit);
+
+  return {
+    rows: paged,
+    meta: {
+      total: filtered.length,
+      limit,
+      offset,
+      counts,
+    },
+  };
 }
 
 export async function findApprovalById(

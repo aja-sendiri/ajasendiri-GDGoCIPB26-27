@@ -18,6 +18,30 @@ export type ApprovalActionType =
 
 export type ApprovalDecisionType = 'approve' | 'reject';
 
+export type ApprovalRiskLevel = 'low' | 'medium' | 'high';
+
+export interface ApprovalStatusCountsDto {
+  readonly pending_review: number;
+  readonly approved: number;
+  readonly executing: number;
+  readonly executed: number;
+  readonly failed: number;
+  readonly rejected: number;
+  readonly total: number;
+}
+
+export interface ApprovalsListMetaDto {
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+  readonly counts: ApprovalStatusCountsDto;
+}
+
+export interface ApprovalsListWithMetaDto {
+  readonly rows: ActionDraftRowDto[];
+  readonly meta: ApprovalsListMetaDto;
+}
+
 export interface ApprovalDetailItemDto {
   readonly label: string;
   readonly value: string;
@@ -31,6 +55,10 @@ export interface ApprovalIdParamDto {
 
 export interface ListApprovalsQueryDto {
   readonly status?: ApprovalStatus | undefined;
+  readonly action_type?: ApprovalActionType | undefined;
+  readonly q?: string | undefined;
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
 }
 
 export interface CreateApprovalDto {
@@ -95,6 +123,15 @@ export interface ApprovalsRepository {
     userId: string,
     workspaceId: string,
   ): Promise<ActionDraftRowDto[]>;
+  listWithMeta?(
+    query: ListApprovalsQueryDto,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ApprovalsListWithMetaDto>;
+  countByStatus?(
+    userId: string,
+    workspaceId: string,
+  ): Promise<ApprovalStatusCountsDto>;
   findById(
     id: string,
     userId: string,

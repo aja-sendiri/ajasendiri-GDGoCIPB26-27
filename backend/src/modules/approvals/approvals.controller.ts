@@ -7,13 +7,13 @@ import {
   parseCreateApprovalRequest,
   parseListApprovalsRequest,
 } from './approvals.request.js';
-import { toApprovalResource, toApprovalsListResource } from './approvals.resource.js';
+import { toApprovalResource, toApprovalsListWithMetaResource } from './approvals.resource.js';
 import {
   createApproval,
   decideApproval,
   deleteApproval,
   findApprovalById,
-  listApprovals,
+  listApprovalsWithMeta,
 } from './approvals.service.js';
 
 export async function handleListApprovals(
@@ -22,8 +22,8 @@ export async function handleListApprovals(
   const user = c.get('user');
   const workspaceId = c.get('workspaceId');
   const query = parseListApprovalsRequest(c);
-  const rows = await listApprovals(query, user.id, workspaceId);
-  return successResponse(c, toApprovalsListResource(rows));
+  const result = await listApprovalsWithMeta(query, user.id, workspaceId);
+  return successResponse(c, toApprovalsListWithMetaResource(result));
 }
 
 export async function handleShowApproval(

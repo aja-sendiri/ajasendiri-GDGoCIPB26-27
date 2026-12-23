@@ -3,7 +3,10 @@ import type {
   ActionDraftRowDto,
   ApprovalActionType,
   ApprovalDetailItemDto,
+  ApprovalRiskLevel,
   ApprovalStatus,
+  ApprovalStatusCountsDto,
+  ApprovalsListWithMetaDto,
 } from './approvals.dto.js';
 
 export interface ActionDraftResource {
@@ -18,11 +21,49 @@ export interface ActionDraftResource {
   readonly status: ApprovalStatus;
   readonly duplicate_warning: string | null;
   readonly created_at: string;
+  readonly reviewed_at: string | null;
+  readonly executed_at: string | null;
+  readonly rejection_reason: string | null;
+  readonly execution_error: string | null;
+  readonly retry_count: number;
+  readonly contact_id: string | null;
+  readonly context_file_id: string | null;
+  readonly agent_run_id: string | null;
+  readonly risk_level: ApprovalRiskLevel;
+  readonly payload: Record<string, unknown>;
+}
+
+export interface ApprovalsListMetaResource {
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+  readonly counts: ApprovalStatusCountsDto;
 }
 
 export interface ApprovalsListResource {
   readonly items: ActionDraftResource[];
+  readonly meta?: ApprovalsListMetaResource | undefined;
 }
+
+const FORBIDDEN_PUBLIC_PAYLOAD_KEYS = new Set([
+  'user_id',
+  'workspace_id',
+  'idempotency_key',
+  'agent_run_id',
+  'session_id',
+  'message_id',
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+const HIGH_RISK_AMOUNT = 10_000_000;
+const MEDIUM_RISK_AMOUNT = 1_000_000;
+const MUTATING_LEDGER_TYPES: ReadonlySet<ApprovalActionType> = new Set([
+  'record_purchase',
+  'record_sale',
+  'stock_adjustment',
+]);
 
 const ACTION_TYPE_LABELS: Record<ApprovalActionType, string> = {
   record_purchase: 'Catat pembelian',
@@ -100,8 +141,63 @@ function extractPayloadPresentation(
   };
 }
 
+function sanitizePublicValue(value: unknown, depth = 0): unknown {
+  if (depth > 8) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizePublicValue(item, depth + 1));
+  }
+  if (typeof value === 'object' && value !== null) {
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      return sanitizePublicPayload(value as Record<string, unknown>, depth + 1);
+    }
+    return null;
+  }
+  return value;
+}
+
+function sanitizePublicPayload(
+  payload: Record<string, unknown>,
+  depth = 0,
+): Record<string, unknown> {
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (FORBIDDEN_PUBLIC_PAYLOAD_KEYS.has(key)) {
+      continue;
+    }
+    sanitized[key] = sanitizePublicValue(value, depth);
+  }
+  return sanitized;
+}
+
+export function computeRiskLevel(
+  actionType: ApprovalActionType,
+  confidenceScore: number,
+  totalAmount: number | null,
+  duplicateWarning: string | null,
+): ApprovalRiskLevel {
+  if (
+    duplicateWarning !== null ||
+    confidenceScore < 60 ||
+    (totalAmount !== null && totalAmount >= HIGH_RISK_AMOUNT)
+  ) {
+    return 'high';
+  }
+  if (
+    confidenceScore < 85 ||
+    MUTATING_LEDGER_TYPES.has(actionType) ||
+    (totalAmount !== null && totalAmount >= MEDIUM_RISK_AMOUNT)
+  ) {
+    return 'medium';
+  }
+  return 'low';
+}
+
 export function toApprovalResource(row: ActionDraftRowDto): ActionDraftResource {
   const totalAmount = parseNumeric(row.total_amount);
+  const confidenceScore = clampConfidence(row.confidence_score);
   const { actionLabel, details } = extractPayloadPresentation(row, totalAmount);
 
   return {
@@ -110,12 +206,27 @@ export function toApprovalResource(row: ActionDraftRowDto): ActionDraftResource 
     action_label: actionLabel,
     title: row.title,
     summary: row.summary,
-    confidence_score: clampConfidence(row.confidence_score),
+    confidence_score: confidenceScore,
     total_amount: totalAmount,
     details,
     status: row.status,
     duplicate_warning: row.duplicate_warning,
     created_at: row.created_at,
+    reviewed_at: row.reviewed_at,
+    executed_at: row.executed_at,
+    rejection_reason: row.rejection_reason ?? null,
+    execution_error: row.execution_error ?? null,
+    retry_count: row.retry_count ?? 0,
+    contact_id: row.contact_id ?? null,
+    context_file_id: row.context_file_id ?? null,
+    agent_run_id: row.agent_run_id ?? null,
+    risk_level: computeRiskLevel(
+      row.action_type,
+      confidenceScore,
+      totalAmount,
+      row.duplicate_warning,
+    ),
+    payload: sanitizePublicPayload(row.payload),
   };
 }
 
@@ -124,5 +235,14 @@ export function toApprovalsListResource(
 ): ApprovalsListResource {
   return {
     items: rows.map(toApprovalResource),
+  };
+}
+
+export function toApprovalsListWithMetaResource(
+  result: ApprovalsListWithMetaDto,
+): ApprovalsListResource {
+  return {
+    items: result.rows.map(toApprovalResource),
+    meta: result.meta,
   };
 }
