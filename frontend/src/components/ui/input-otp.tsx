@@ -77,11 +77,11 @@ function InputOTPSlot({ index, className, ...props }: InputOTPSlotProps) {
       data-invalid={isInvalid ? 'true' : undefined}
       data-disabled={isDisabled ? 'true' : undefined}
       className={cn(
-        'relative flex size-12 items-center justify-center rounded-xl border border-input bg-card font-mono text-lg font-semibold text-foreground shadow-xs transition-[border-color,box-shadow,background-color] tabular-nums select-none sm:size-13 dark:bg-input/30',
+        'relative flex size-12 cursor-default items-center justify-center rounded-xl border border-input bg-card font-mono text-lg font-semibold text-foreground shadow-xs transition-[border-color,box-shadow,background-color] tabular-nums select-none sm:size-13 dark:bg-input/30',
         isFilled ? 'border-primary/45' : null,
-        isActive ? 'z-10 border-ring ring-3 ring-ring/50' : null,
+        isActive ? 'z-10 border-ring ring-1 ring-ring/40' : null,
         isInvalid
-          ? 'border-destructive ring-3 ring-destructive/20 dark:border-destructive dark:ring-destructive/40'
+          ? 'border-destructive ring-1 ring-destructive/20 dark:border-destructive dark:ring-destructive/40'
           : null,
         isDisabled ? 'cursor-not-allowed' : null,
         className,

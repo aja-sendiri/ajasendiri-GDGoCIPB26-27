@@ -1,7 +1,8 @@
-import type { ComposerValue } from '@mirayavandiepen/bricka';
+import type { Attachment, ComposerValue } from '@mirayavandiepen/bricka';
 import { ChatComposerPrimitive } from '@/components/custom/chat-composer-primitive';
 import { cn } from '@/lib/utils';
 import {
+  CHAT_ACCEPTED_FILE_TYPES,
   CHAT_MAX_MESSAGE_LENGTH,
   CHAT_SLASH_COMMANDS,
 } from '../utils/chat-commands';
@@ -9,6 +10,9 @@ import {
 export interface ChatComposerMobileProps {
   readonly value: ComposerValue;
   readonly onValueChange: (value: ComposerValue) => void;
+  readonly attachments: Attachment[];
+  readonly onAttachmentsChange: (attachments: Attachment[]) => void;
+  readonly onFiles: (files: File[]) => void;
   readonly charCount: number;
   readonly isOverLimit: boolean;
   readonly isSubmitting: boolean;
@@ -25,6 +29,9 @@ const NEAR_LIMIT_THRESHOLD = 3600;
 export function ChatComposerMobile({
   value,
   onValueChange,
+  attachments,
+  onAttachmentsChange,
+  onFiles,
   charCount,
   isOverLimit,
   isSubmitting,
@@ -38,7 +45,7 @@ export function ChatComposerMobile({
   const showCounter = charCount >= NEAR_LIMIT_THRESHOLD;
 
   return (
-    <div className="shrink-0 border-t border-border bg-background px-3 pt-2 pb-safe">
+    <div className="shrink-0 bg-transparent px-3 pt-2 pb-safe">
       <div className="flex w-full flex-col gap-1.5">
         {submitError !== null ? (
           <p role="alert" className="text-xs font-medium text-destructive">
@@ -54,6 +61,10 @@ export function ChatComposerMobile({
           submitDisabled={isOverLimit || isSubmitting}
           value={value}
           onValueChange={onValueChange}
+          attachments={attachments}
+          onAttachmentsChange={onAttachmentsChange}
+          acceptFiles={CHAT_ACCEPTED_FILE_TYPES}
+          onFiles={onFiles}
           onSubmitText={onSubmitText}
           onStop={onStop}
           touchFriendly
@@ -62,17 +73,13 @@ export function ChatComposerMobile({
             showCounter ? (
               <span
                 className={cn(
-                  'text-xs tabular-nums',
+                  'shrink-0 text-xs tabular-nums',
                   isOverLimit ? 'font-medium text-destructive' : 'text-muted-foreground',
                 )}
               >
                 {charCount}/{CHAT_MAX_MESSAGE_LENGTH}
               </span>
-            ) : (
-              <span className="truncate text-xs text-muted-foreground">
-                Perubahan selalu lewat Persetujuan
-              </span>
-            )
+            ) : undefined
           }
         />
       </div>

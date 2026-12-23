@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { enqueueMessage } from '../api/enqueueMessage';
 import { getConversationById } from '../api/getConversationById';
+import { uploadContextFile } from '../api/uploadContextFile';
 import type {
   AgentRunStatus,
   ChatDraftSummary,
@@ -158,6 +159,9 @@ export function useChat({
     [conversationsState],
   );
 
+  const { upsertItem } = conversationsState;
+  const { clearConversationId } = urlState;
+
   const stream = useChatStream({
     activeWorkspaceId,
     onDraftCreated,
@@ -170,25 +174,26 @@ export function useChat({
       });
     },
   });
+  const { resetStream, loadRunSnapshot } = stream;
 
   useEffect(() => {
-    loadRunSnapshotRef.current = stream.loadRunSnapshot;
-  }, [stream.loadRunSnapshot]);
+    loadRunSnapshotRef.current = loadRunSnapshot;
+  }, [loadRunSnapshot]);
 
   useEffect(() => {
     if (prevWorkspaceRef.current === activeWorkspaceId) {
       return;
     }
     prevWorkspaceRef.current = activeWorkspaceId;
-    urlState.clearConversationId(true);
-    stream.resetStream();
-  }, [activeWorkspaceId, stream, urlState]);
+    clearConversationId(true);
+    resetStream();
+  }, [activeWorkspaceId, clearConversationId, resetStream]);
 
   useEffect(() => {
     const conversationId = urlState.conversationId;
     if (activeWorkspaceId === null || conversationId === null) {
       if (conversationId === null) {
-        stream.resetStream();
+        resetStream();
       }
       return;
     }
@@ -213,7 +218,7 @@ export function useChat({
         setActiveConversation(detail.conversation);
         setMessages(detail.messages);
         setDetailError(null);
-        conversationsState.upsertItem(detail.conversation);
+        upsertItem(detail.conversation);
         if (detail.latest_run !== null && loadRunSnapshotRef.current !== null) {
           await loadRunSnapshotRef.current(detail.latest_run, controller.signal);
         }
@@ -236,7 +241,7 @@ export function useChat({
       active = false;
       controller.abort();
     };
-  }, [activeWorkspaceId, conversationsState, stream, urlState.conversationId]);
+  }, [activeWorkspaceId, resetStream, upsertItem, urlState.conversationId]);
 
   const handleSendMessage = useCallback(
     async (content: string, idempotencyKey: string) => {
@@ -275,9 +280,23 @@ export function useChat({
     [activeWorkspaceId, conversationsState, stream, urlState],
   );
 
+  const handleUploadFile = useCallback(
+    async (file: File) => {
+      if (activeWorkspaceId === null) {
+        throw new Error('Workspace aktif belum tersedia.');
+      }
+      return uploadContextFile({
+        file,
+        workspaceId: activeWorkspaceId,
+      });
+    },
+    [activeWorkspaceId],
+  );
+
   const composer = useChatComposer({
     isStreaming: stream.isStreaming,
     onSendMessage: handleSendMessage,
+    onUploadFile: handleUploadFile,
   });
 
   const toggleRail = useCallback(() => {

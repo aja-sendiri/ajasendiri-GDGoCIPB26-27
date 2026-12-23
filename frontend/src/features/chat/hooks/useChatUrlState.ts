@@ -35,13 +35,13 @@ export function useChatUrlState(): UseChatUrlStateResult {
         void setConversationId(null, { history: 'replace', shallow: true });
         return;
       }
-      void setConversationId(normalized, { history: 'push', shallow: true });
+      void setConversationId(normalized, { history: 'replace', shallow: true });
     },
     [setConversationId],
   );
 
   const clearConversationId = useCallback(
-    (replace = false) => {
+    (replace = true) => {
       void setConversationId(null, {
         history: replace ? 'replace' : 'push',
         shallow: true,

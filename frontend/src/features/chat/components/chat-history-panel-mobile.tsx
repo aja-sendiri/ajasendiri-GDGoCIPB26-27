@@ -1,3 +1,4 @@
+import { useState, type FormEvent } from 'react';
 import { SearchIcon, SquarePenIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -41,8 +42,20 @@ export function ChatHistoryPanelMobile({
   onSelectConversation,
   onNewConversation,
 }: ChatHistoryPanelMobileProps) {
+  const [draftQuery, setDraftQuery] = useState(searchQuery);
   const grouped = groupConversationsByDate(conversations);
   const isFiltered = searchQuery.trim() !== '';
+  const hasInputValue = draftQuery !== '' || searchQuery !== '';
+
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    onSearchChange(draftQuery);
+  }
+
+  function handleClearSearch(): void {
+    setDraftQuery('');
+    onSearchChange('');
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
@@ -56,31 +69,33 @@ export function ChatHistoryPanelMobile({
           <SquarePenIcon className="size-4" />
           <span>Percakapan Baru</span>
         </Button>
-        <InputGroup className="h-11 bg-background">
-          <InputGroupAddon align="inline-start">
-            <SearchIcon className="size-4 text-muted-foreground" />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            value={searchQuery}
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Cari percakapan..."
-            aria-label="Cari percakapan"
-            className="text-base"
-          />
-          {isFiltered ? (
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton
-                size="icon-sm"
-                onClick={() => onSearchChange('')}
-                aria-label="Hapus pencarian"
-                className="min-h-9 min-w-9"
-              >
-                <XIcon className="size-4" />
-              </InputGroupButton>
+        <form onSubmit={handleSearchSubmit}>
+          <InputGroup className="h-11 rounded-md border-border bg-background shadow-xs">
+            <InputGroupAddon align="inline-start">
+              <SearchIcon className="size-4 text-muted-foreground" />
             </InputGroupAddon>
-          ) : null}
-        </InputGroup>
+            <InputGroupInput
+              type="search"
+              value={draftQuery}
+              onChange={(event) => setDraftQuery(event.target.value)}
+              placeholder="Cari percakapan..."
+              aria-label="Cari percakapan"
+              className="text-base placeholder:text-[13px]"
+            />
+            {hasInputValue ? (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  size="icon-sm"
+                  onClick={handleClearSearch}
+                  aria-label="Hapus pencarian"
+                  className="min-h-9 min-w-9"
+                >
+                  <XIcon className="size-4" />
+                </InputGroupButton>
+              </InputGroupAddon>
+            ) : null}
+          </InputGroup>
+        </form>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 pb-safe">
@@ -97,10 +112,10 @@ export function ChatHistoryPanelMobile({
         ) : (
           grouped.map((group) => (
             <section key={group.label} className="flex flex-col gap-1">
-              <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">
+              <h3 className="px-0.5 py-1 text-xs font-medium text-muted-foreground">
                 {group.label}
               </h3>
-              <ul className="flex flex-col gap-1">
+              <ul className="flex flex-col gap-1 pl-2">
                 {group.items.map((conversation) => {
                   const isActive = conversation.id === activeConversationId;
                   return (
@@ -110,10 +125,10 @@ export function ChatHistoryPanelMobile({
                         onClick={() => onSelectConversation(conversation.id)}
                         aria-current={isActive ? 'true' : undefined}
                         className={cn(
-                          'flex min-h-11 w-full items-center gap-2 rounded-lg border-l-2 px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          'flex min-h-11 w-full items-center gap-2 rounded-sm border px-3 py-1.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                           isActive
-                            ? 'border-l-primary bg-accent font-medium text-accent-foreground'
-                            : 'border-l-transparent text-foreground active:bg-muted/70',
+                            ? 'border-primary bg-primary font-medium text-primary-foreground'
+                            : 'border-transparent text-foreground hover:bg-primary/10 hover:text-primary active:bg-primary/15 dark:hover:bg-primary/15 dark:hover:text-primary',
                         )}
                       >
                         <span className="min-w-0 flex-1 truncate">

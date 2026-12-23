@@ -161,6 +161,38 @@ export function isEnqueueMessageResource(
   return enqueueMessageResourceSchema.safeParse(value).success;
 }
 
+export const contextFileResourceSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().nullable(),
+  file_name: z.string(),
+  source_type: z.enum(['xlsx', 'pdf', 'image', 'zip', 'chat_text']),
+  storage_path: z.string().nullable(),
+  mime_type: z.string().nullable(),
+  file_size: z.number().nullable(),
+  content_hash: z.string(),
+  ai_status: z.enum(['pending', 'processing', 'completed', 'failed']),
+  error_message: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export type ContextFileResource = z.infer<typeof contextFileResourceSchema>;
+
+export const contextCreateResourceSchema = z.object({
+  item: contextFileResourceSchema,
+  is_duplicate: z.boolean(),
+  duplicate_warning: z.string().nullable(),
+  duplicate_of_id: z.string().nullable(),
+});
+
+export type ContextCreateResource = z.infer<typeof contextCreateResourceSchema>;
+
+export function isContextCreateResource(
+  value: unknown,
+): value is ContextCreateResource {
+  return contextCreateResourceSchema.safeParse(value).success;
+}
+
 export function isActiveRunStatus(status: AgentRunStatus | null | undefined): boolean {
   return status === 'queued' || status === 'running';
 }

@@ -25,7 +25,7 @@ export function ChatDraftCard({ draft }: ChatDraftCardProps) {
   return (
     <Item
       variant="outline"
-      className="w-full flex-col items-stretch gap-3 rounded-xl border-border bg-card p-3.5 sm:flex-row sm:items-center"
+      className="w-full flex-col items-stretch gap-3 rounded-xl border-border bg-secondary/50 p-3.5 sm:flex-row sm:items-center"
     >
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <ItemMedia

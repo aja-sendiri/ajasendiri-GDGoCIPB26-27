@@ -1,7 +1,8 @@
-import type { ComposerValue } from '@mirayavandiepen/bricka';
+import type { Attachment, ComposerValue } from '@mirayavandiepen/bricka';
 import { ChatComposerPrimitive } from '@/components/custom/chat-composer-primitive';
 import { cn } from '@/lib/utils';
 import {
+  CHAT_ACCEPTED_FILE_TYPES,
   CHAT_MAX_MESSAGE_LENGTH,
   CHAT_SLASH_COMMANDS,
 } from '../utils/chat-commands';
@@ -9,6 +10,9 @@ import {
 export interface ChatComposerProps {
   readonly value: ComposerValue;
   readonly onValueChange: (value: ComposerValue) => void;
+  readonly attachments: Attachment[];
+  readonly onAttachmentsChange: (attachments: Attachment[]) => void;
+  readonly onFiles: (files: File[]) => void;
   readonly charCount: number;
   readonly isOverLimit: boolean;
   readonly isSubmitting: boolean;
@@ -25,6 +29,9 @@ const NEAR_LIMIT_THRESHOLD = 3600;
 export function ChatComposer({
   value,
   onValueChange,
+  attachments,
+  onAttachmentsChange,
+  onFiles,
   charCount,
   isOverLimit,
   isSubmitting,
@@ -38,8 +45,8 @@ export function ChatComposer({
   const showCounter = charCount >= NEAR_LIMIT_THRESHOLD;
 
   return (
-    <div className="shrink-0 bg-background px-4 pt-2 pb-4">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+    <div className="shrink-0 bg-transparent px-4 pt-2 pb-3.5">
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
         {submitError !== null ? (
           <p role="alert" className="text-xs font-medium text-destructive">
             {submitError}
@@ -54,31 +61,25 @@ export function ChatComposer({
           submitDisabled={isOverLimit || isSubmitting}
           value={value}
           onValueChange={onValueChange}
+          attachments={attachments}
+          onAttachmentsChange={onAttachmentsChange}
+          acceptFiles={CHAT_ACCEPTED_FILE_TYPES}
+          onFiles={onFiles}
           onSubmitText={onSubmitText}
           onStop={onStop}
           footerStart={
-            <div className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
-              <span className="truncate">
-                Ketik <kbd className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">/</kbd>{' '}
-                untuk perintah operasional
+            showCounter ? (
+              <span
+                className={cn(
+                  'text-xs tabular-nums',
+                  isOverLimit ? 'font-medium text-destructive' : 'text-muted-foreground',
+                )}
+              >
+                {charCount}/{CHAT_MAX_MESSAGE_LENGTH}
               </span>
-              {showCounter ? (
-                <span
-                  className={cn(
-                    'shrink-0 tabular-nums',
-                    isOverLimit ? 'font-medium text-destructive' : 'text-muted-foreground',
-                  )}
-                >
-                  {charCount}/{CHAT_MAX_MESSAGE_LENGTH}
-                </span>
-              ) : null}
-            </div>
+            ) : undefined
           }
         />
-        <p className="text-center text-xs text-muted-foreground">
-          Setiap perubahan data selalu disusun sebagai draf dan wajib ditinjau di halaman
-          Persetujuan.
-        </p>
       </div>
     </div>
   );

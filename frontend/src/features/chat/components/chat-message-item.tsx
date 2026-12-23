@@ -58,13 +58,17 @@ export function ChatMessageItem({
     <Message align={isUser ? 'end' : 'start'} className="w-full">
       <MessageContent className={cn('gap-1.5', isUser ? 'items-end' : 'items-start')}>
         <Bubble
-          variant={isUser ? 'muted' : 'ghost'}
+          variant={isUser ? 'default' : 'ghost'}
           align={isUser ? 'end' : 'start'}
           className={cn(isUser ? 'max-w-[85%] md:max-w-[75%]' : 'w-full max-w-full')}
         >
-          <BubbleContent className={cn(isUser ? 'px-4 py-2.5 text-foreground' : 'w-full')}>
+          <BubbleContent
+            className={cn(
+              isUser ? 'px-4 py-2.5 text-primary-foreground' : 'w-full',
+            )}
+          >
             {isUser ? (
-              <p className="text-sm leading-relaxed wrap-break-word whitespace-pre-wrap text-foreground">
+              <p className="text-sm leading-relaxed wrap-break-word whitespace-pre-wrap">
                 {message.content}
               </p>
             ) : (

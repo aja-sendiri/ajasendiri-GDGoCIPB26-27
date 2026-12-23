@@ -1,5 +1,5 @@
 import { CHAT_AUTO_TITLE_MAX_LENGTH } from './chat-commands';
-import type { ConversationResource } from '../types/schema';
+import type { ChatMessageResource, ConversationResource } from '../types/schema';
 
 export type ConversationDateGroup = 'Hari Ini' | 'Kemarin' | 'Sebelumnya';
 
@@ -30,6 +30,34 @@ export function truncateAutoTitle(
 export function getConversationDisplayTitle(conversation: ConversationResource): string {
   const title = conversation.title?.trim() ?? '';
   return title !== '' ? title : 'Percakapan baru';
+}
+
+export function resolveFullChatTitle(
+  conversation: ConversationResource,
+  messages: readonly ChatMessageResource[],
+): string {
+  const displayTitle = getConversationDisplayTitle(conversation);
+  const ellipsis = displayTitle.endsWith('...')
+    ? '...'
+    : displayTitle.endsWith('\u2026')
+      ? '\u2026'
+      : null;
+  if (ellipsis === null) {
+    return displayTitle;
+  }
+  const prefix = displayTitle.slice(0, -ellipsis.length).trimEnd();
+  if (prefix === '') {
+    return displayTitle;
+  }
+  const firstUserMessage = messages.find((message) => message.role === 'user');
+  if (firstUserMessage === undefined) {
+    return displayTitle;
+  }
+  const collapsed = firstUserMessage.content.replace(/\s+/g, ' ').trim();
+  if (collapsed.length > displayTitle.length && collapsed.startsWith(prefix)) {
+    return collapsed;
+  }
+  return displayTitle;
 }
 
 function getLocalDayKey(date: Date): string {
@@ -127,4 +155,18 @@ export function formatDayDividerLabel(
     month: 'long',
     year: parsed.getFullYear() === now.getFullYear() ? undefined : 'numeric',
   }).format(parsed);
+}
+
+export function getTimeGreeting(now: Date = new Date()): string {
+  const hour = now.getHours();
+  if (hour >= 4 && hour < 11) {
+    return 'Hai, selamat pagi';
+  }
+  if (hour >= 11 && hour < 15) {
+    return 'Hai, selamat siang';
+  }
+  if (hour >= 15 && hour < 18) {
+    return 'Hai, selamat sore';
+  }
+  return 'Hai, selamat malam';
 }

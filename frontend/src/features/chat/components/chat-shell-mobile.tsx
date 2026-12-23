@@ -38,9 +38,10 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
     !chat.detailLoading;
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background">
+    <div className="bg-artha-welcome-wash flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
       <ChatHeaderMobile
         activeConversation={chat.activeConversation}
+        messages={chat.messages}
         runStatus={chat.runStatus}
         isHistoryOpen={chat.isHistorySheetOpen}
         onOpenHistory={() => chat.setHistorySheetOpen(true)}
@@ -58,10 +59,7 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
 
       {showWelcome ? (
         <div className="flex min-h-0 flex-1 overflow-y-auto">
-          <ChatWelcomeMobile
-            onSelectSuggestion={handleSubmitText}
-            disabled={composer.isSubmitting || chat.isStreaming}
-          />
+          <ChatWelcomeMobile />
         </div>
       ) : (
         <ChatThreadMobile
@@ -79,6 +77,9 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
       <ChatComposerMobile
         value={composer.value}
         onValueChange={composer.setValue}
+        attachments={composer.attachments}
+        onAttachmentsChange={composer.setAttachments}
+        onFiles={composer.handleFiles}
         charCount={composer.charCount}
         isOverLimit={composer.isOverLimit}
         isSubmitting={composer.isSubmitting}

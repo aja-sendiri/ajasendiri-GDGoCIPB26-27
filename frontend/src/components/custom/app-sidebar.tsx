@@ -87,7 +87,7 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
                       </Link>
                     </SidebarMenuButton>
                     {badgeCount > 0 ? (
-                      <SidebarMenuBadge className="tabular-nums peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2">
+                      <SidebarMenuBadge className="bg-terracotta-soft text-terracotta-soft-foreground tabular-nums peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2">
                         {badgeCount}
                       </SidebarMenuBadge>
                     ) : null}

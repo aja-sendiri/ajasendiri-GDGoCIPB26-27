@@ -3,11 +3,17 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatMarkdown } from '@/components/custom/chat-markdown';
 import {
+  CHAT_ACCEPTED_FILE_TYPES,
   CHAT_AUTO_TITLE_MAX_LENGTH,
   CHAT_MAX_MESSAGE_LENGTH,
+  CHAT_MAX_UPLOAD_BYTES,
   CHAT_SLASH_COMMANDS,
-  CHAT_WELCOME_SUGGESTIONS,
+  validateChatUploadFile,
 } from '@/features/chat/utils/chat-commands';
+import type {
+  ChatMessageResource,
+  ConversationResource,
+} from '@/features/chat/types/schema';
 import {
   formatDayDividerLabel,
   formatLatencyMs,
@@ -15,14 +21,15 @@ import {
   getConversationDisplayTitle,
   getDateGroupLabel,
   getDayDividerKey,
+  getTimeGreeting,
   groupConversationsByDate,
+  resolveFullChatTitle,
   truncateAutoTitle,
 } from '@/features/chat/utils/chat-formatters';
-import type { ConversationResource } from '@/features/chat/types/schema';
 
 describe('chat auto-title truncation and formatters', () => {
-  test('enforces 60 character auto-title cap and 4000 character message cap', () => {
-    expect(CHAT_AUTO_TITLE_MAX_LENGTH).toBe(60);
+  test('enforces 200 character auto-title cap and 4000 character message cap', () => {
+    expect(CHAT_AUTO_TITLE_MAX_LENGTH).toBe(200);
     expect(CHAT_MAX_MESSAGE_LENGTH).toBe(4000);
   });
 
@@ -31,20 +38,43 @@ describe('chat auto-title truncation and formatters', () => {
     expect(truncateAutoTitle('   \n\t  ')).toBe('Percakapan baru');
     expect(truncateAutoTitle('  Cek   stok\nkopi  ')).toBe('Cek stok kopi');
 
-    const exact60 = 'a'.repeat(60);
-    expect(truncateAutoTitle(exact60)).toBe(exact60);
+    const exact200 = 'a'.repeat(200);
+    expect(truncateAutoTitle(exact200)).toBe(exact200);
 
-    const longSentence =
-      'Tolong periksa semua produk biji kopi arabika yang stoknya mulai menipis minggu ini';
+    const longSentence = `${'kata '.repeat(42)}ujung`;
     const truncated = truncateAutoTitle(longSentence);
     expect(truncated.endsWith('...')).toBe(true);
-    expect(truncated.length).toBeLessThanOrEqual(60);
-    expect(truncated).toBe('Tolong periksa semua produk biji kopi arabika yang...');
+    expect(truncated.length).toBeLessThanOrEqual(200);
 
-    const singleLongWord = 'x'.repeat(80);
-    expect(truncateAutoTitle(singleLongWord)).toBe(`${'x'.repeat(57)}...`);
+    const singleLongWord = 'x'.repeat(220);
+    expect(truncateAutoTitle(singleLongWord)).toBe(`${'x'.repeat(197)}...`);
 
     expect(truncateAutoTitle('Satu dua tiga empat lima enam', 16)).toBe('Satu dua...');
+  });
+
+  test('resolves full chat title from first user message when stored title was truncated', () => {
+    const base: ConversationResource = {
+      id: 'c-1',
+      title: 'Tampilkan ringkasan riwayat draf persetujuan terbaru dan...',
+      status: 'active',
+      created_at: '2026-12-23T08:00:00.000Z',
+      updated_at: '2026-12-23T08:00:00.000Z',
+    };
+    const messages: ChatMessageResource[] = [
+      {
+        id: 'm-1',
+        conversation_id: 'c-1',
+        role: 'user',
+        content: 'Tampilkan ringkasan riwayat draf persetujuan terbaru dan statusnya.',
+        created_at: '2026-12-23T08:00:00.000Z',
+      },
+    ];
+    expect(resolveFullChatTitle(base, messages)).toBe(
+      'Tampilkan ringkasan riwayat draf persetujuan terbaru dan statusnya.',
+    );
+    expect(resolveFullChatTitle(base, [])).toBe(
+      'Tampilkan ringkasan riwayat draf persetujuan terbaru dan...',
+    );
   });
 
   test('displays fallback conversation title and formats latency safely', () => {
@@ -127,20 +157,12 @@ describe('chat operational slash commands and welcome suggestions', () => {
     }
   });
 
-  test('exposes exactly 4 welcome action suggestions with non-empty prompts', () => {
-    expect(CHAT_WELCOME_SUGGESTIONS).toHaveLength(4);
-    expect(CHAT_WELCOME_SUGGESTIONS.map((item) => item.id)).toEqual([
-      'cek-stok-rendah',
-      'ringkasan-kontak',
-      'riwayat-persetujuan',
-      'draf-po',
-    ]);
-    for (const suggestion of CHAT_WELCOME_SUGGESTIONS) {
-      expect(suggestion.title.trim().length).toBeGreaterThan(0);
-      expect(suggestion.description.trim().length).toBeGreaterThan(0);
-      expect(suggestion.prompt.trim().length).toBeGreaterThan(0);
-      expect(suggestion.prompt.length).toBeLessThanOrEqual(CHAT_MAX_MESSAGE_LENGTH);
-    }
+  test('returns time-of-day Indonesian greeting based on local hour', () => {
+    expect(getTimeGreeting(new Date(2026, 11, 24, 6, 0))).toBe('Hai, selamat pagi');
+    expect(getTimeGreeting(new Date(2026, 11, 24, 12, 30))).toBe('Hai, selamat siang');
+    expect(getTimeGreeting(new Date(2026, 11, 24, 16, 0))).toBe('Hai, selamat sore');
+    expect(getTimeGreeting(new Date(2026, 11, 24, 21, 0))).toBe('Hai, selamat malam');
+    expect(getTimeGreeting(new Date(2026, 11, 24, 1, 30))).toBe('Hai, selamat malam');
   });
 });
 
@@ -171,5 +193,30 @@ describe('ChatMarkdown safe rendering', () => {
     expect(html).not.toContain('//evil.example/x');
     expect(html).toContain('Bahaya');
     expect(html).toContain('Protokol');
+  });
+});
+
+describe('chat file upload validation', () => {
+  test('accepts Excel, PDF, and image files within 15 MB and rejects invalid files', () => {
+    expect(CHAT_ACCEPTED_FILE_TYPES).toContain('.xlsx');
+    expect(CHAT_ACCEPTED_FILE_TYPES).toContain('.pdf');
+    expect(CHAT_ACCEPTED_FILE_TYPES).toContain('image/png');
+
+    const pdf = new File(['%PDF-1.4'], 'laporan.pdf', { type: 'application/pdf' });
+    const xlsx = new File(['pk'], 'stok.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const png = new File(['png'], 'nota.png', { type: 'image/png' });
+    const exe = new File(['mz'], 'malware.exe', { type: 'application/x-msdownload' });
+    const empty = new File([], 'kosong.pdf', { type: 'application/pdf' });
+    const oversized = new File(['x'], 'besar.pdf', { type: 'application/pdf' });
+    Object.defineProperty(oversized, 'size', { value: CHAT_MAX_UPLOAD_BYTES + 1 });
+
+    expect(validateChatUploadFile(pdf)).toBeNull();
+    expect(validateChatUploadFile(xlsx)).toBeNull();
+    expect(validateChatUploadFile(png)).toBeNull();
+    expect(validateChatUploadFile(exe)).toContain('tidak didukung');
+    expect(validateChatUploadFile(empty)).toContain('kosong');
+    expect(validateChatUploadFile(oversized)).toContain('15 MB');
   });
 });

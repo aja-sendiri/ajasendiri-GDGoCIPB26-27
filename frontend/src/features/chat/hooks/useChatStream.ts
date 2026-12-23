@@ -79,7 +79,7 @@ export function useChatStream({
     draftNotifiedIdsRef.current.clear();
     setActiveRun(null);
     setRunStatus(null);
-    setTraceSteps([]);
+    setTraceSteps((prev) => (prev.length === 0 ? prev : []));
     setIsCancelling(false);
     setStreamError(null);
   }, [abortActiveStream]);

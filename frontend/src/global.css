@@ -22,6 +22,10 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-terracotta: var(--terracotta);
+  --color-terracotta-foreground: var(--terracotta-foreground);
+  --color-terracotta-soft: var(--terracotta-soft);
+  --color-terracotta-soft-foreground: var(--terracotta-soft-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -93,11 +97,15 @@
   --accent-foreground: oklch(0.4318 0.0865 166.9128);
   --destructive: oklch(0.5771 0.2152 27.3250);
   --destructive-foreground: oklch(1.0000 0 0);
+  --terracotta: oklch(0.553 0.195 38.402);
+  --terracotta-foreground: oklch(1.0000 0 0);
+  --terracotta-soft: oklch(0.98 0.016 73.684);
+  --terracotta-soft-foreground: oklch(0.47 0.157 37.304);
   --border: oklch(0.9288 0.0126 255.5078);
   --input: oklch(0.9288 0.0126 255.5078);
   --ring: oklch(0.508 0.118 165.612);
   --chart-1: oklch(0.508 0.118 165.612);
-  --chart-2: oklch(0.6959 0.1491 162.4796);
+  --chart-2: var(--terracotta);
   --chart-3: oklch(0.4318 0.0865 166.9128);
   --chart-4: oklch(0.5544 0.0407 257.4166);
   --chart-5: oklch(0.7107 0.0351 256.7878);
@@ -170,11 +178,15 @@
   --accent-foreground: oklch(0.9793 0.0207 166.1129);
   --destructive: oklch(0.6368 0.2078 25.3313);
   --destructive-foreground: oklch(0.1448 0 0);
+  --terracotta: oklch(0.75 0.183 55.934);
+  --terracotta-foreground: oklch(0.266 0.079 36.259);
+  --terracotta-soft: oklch(0.266 0.079 36.259);
+  --terracotta-soft-foreground: oklch(0.837 0.128 66.29);
   --border: oklch(0.2686 0 0);
   --input: oklch(0.3012 0 0);
   --ring: oklch(0.6959 0.1491 162.4796);
   --chart-1: oklch(0.6959 0.1491 162.4796);
-  --chart-2: oklch(0.508 0.118 165.612);
+  --chart-2: var(--terracotta);
   --chart-3: oklch(0.85 0.09 165);
   --chart-4: oklch(0.7155 0 0);
   --chart-5: oklch(0.45 0 0);
@@ -376,6 +388,44 @@ html[data-theme-transition="to-light"]::view-transition-new(theme-emerald-sweep)
 
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+@keyframes navbar-title-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.navbar-title-enter {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: navbar-title-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+.bg-artha-welcome-wash {
+  background-color: var(--card);
+  background-image:
+    radial-gradient(
+      ellipse 70% 58% at 16% 14%,
+      color-mix(in oklch, var(--primary) 16%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 68% 56% at 86% 84%,
+      color-mix(in oklch, var(--primary) 13%, transparent),
+      transparent 74%
+    ),
+    linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--primary) 4%, transparent) 0%,
+      transparent 48%,
+      color-mix(in oklch, var(--primary) 5%, transparent) 100%
+    );
 }
 
 .bricka-composer {
