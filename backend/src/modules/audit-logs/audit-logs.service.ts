@@ -17,12 +17,18 @@ const auditLogRowsSchema = z.array(
   }),
 );
 
+function failQuery(action: string, message: string): never {
+  console.error(`Failed to ${action}:`, message);
+  throw new AppException(500, 'Terjadi kesalahan pada server. Silakan coba lagi.');
+}
+
 export const supabaseAuditLogsRepository: AuditLogsRepository = {
-  async list(query, userId) {
+  async list(query, userId, workspaceId) {
     let builder = getSupabaseAdmin()
       .from('audit_logs')
       .select(AUDIT_LOG_COLUMNS)
       .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
       .order('created_at', { ascending: false })
       .limit(query.limit);
 
@@ -31,9 +37,7 @@ export const supabaseAuditLogsRepository: AuditLogsRepository = {
     }
 
     const { data, error } = await builder;
-    if (error !== null) {
-      throw new AppException(500, error.message);
-    }
+    if (error !== null) failQuery('list audit logs', error.message);
 
     const parsed = auditLogRowsSchema.safeParse(data ?? []);
     if (!parsed.success) {
@@ -46,7 +50,8 @@ export const supabaseAuditLogsRepository: AuditLogsRepository = {
 export async function listAuditLogs(
   query: ListAuditLogsQueryDto,
   userId: string,
+  workspaceId: string,
   repo: AuditLogsRepository = supabaseAuditLogsRepository,
 ): Promise<AuditLogRowDto[]> {
-  return repo.list(query, userId);
+  return repo.list(query, userId, workspaceId);
 }

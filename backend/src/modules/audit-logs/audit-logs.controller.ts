@@ -1,14 +1,14 @@
 import type { Context } from 'hono';
 import { successResponse } from '../../helpers/response.js';
-import type { AuthVariables } from '../../middleware/auth.js';
+import type { WorkspaceVariables } from '../../middleware/workspace.js';
 import { parseListAuditLogsRequest } from './audit-logs.request.js';
 import { toAuditLogsListResource } from './audit-logs.resource.js';
 import { listAuditLogs } from './audit-logs.service.js';
 
 export async function handleListAuditLogs(
-  c: Context<{ Variables: AuthVariables }>,
+  c: Context<{ Variables: WorkspaceVariables }>,
 ): Promise<Response> {
   const query = parseListAuditLogsRequest(c);
-  const rows = await listAuditLogs(query, c.get('user').id);
+  const rows = await listAuditLogs(query, c.get('user').id, c.get('workspaceId'));
   return successResponse(c, toAuditLogsListResource(rows));
 }

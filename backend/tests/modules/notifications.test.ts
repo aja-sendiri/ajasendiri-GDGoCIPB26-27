@@ -30,50 +30,55 @@ function makeRow(id: string, userId: string, isRead: boolean): NotificationRowDt
   };
 }
 
-function createMockRepository(): { repo: NotificationsRepository; rows: NotificationRowDto[] } {
-  const rows = [
-    makeRow('10000000-0000-4000-8000-000000000001', USER_A, false),
-    makeRow('10000000-0000-4000-8000-000000000002', USER_A, true),
-    makeRow('10000000-0000-4000-8000-000000000003', USER_B, false),
+const WS_1 = '30000000-0000-4000-8000-000000000001';
+const WS_2 = '30000000-0000-4000-8000-000000000002';
+
+interface StoredNotification {
+  readonly workspaceId: string;
+  row: NotificationRowDto;
+}
+
+function createMockRepository(): { repo: NotificationsRepository; stored: StoredNotification[] } {
+  const stored: StoredNotification[] = [
+    { workspaceId: WS_1, row: makeRow('10000000-0000-4000-8000-000000000001', USER_A, false) },
+    { workspaceId: WS_1, row: makeRow('10000000-0000-4000-8000-000000000002', USER_A, true) },
+    { workspaceId: WS_1, row: makeRow('10000000-0000-4000-8000-000000000003', USER_B, false) },
+    { workspaceId: WS_2, row: makeRow('10000000-0000-4000-8000-000000000004', USER_A, false) },
   ];
 
+  const owned = (userId: string, workspaceId: string) =>
+    stored.filter((item) => item.row.user_id === userId && item.workspaceId === workspaceId);
+
   const repo: NotificationsRepository = {
-    async list(query, userId) {
-      return rows
-        .filter((row) => row.user_id === userId)
+    async list(query, userId, workspaceId) {
+      return owned(userId, workspaceId)
+        .map((item) => item.row)
         .filter((row) => query.is_read === undefined || row.is_read === query.is_read)
         .slice(0, query.limit);
     },
-    async countUnread(userId) {
-      return rows.filter((row) => row.user_id === userId && !row.is_read).length;
+    async countUnread(userId, workspaceId) {
+      return owned(userId, workspaceId).filter((item) => !item.row.is_read).length;
     },
-    async markRead(id, userId) {
-      const index = rows.findIndex((row) => row.id === id && row.user_id === userId);
-      const current = rows[index];
-      if (current === undefined) return null;
-      const updated = { ...current, is_read: true };
-      rows[index] = updated;
-      return updated;
+    async markRead(id, userId, workspaceId) {
+      const item = owned(userId, workspaceId).find((entry) => entry.row.id === id);
+      if (item === undefined) return null;
+      item.row = { ...item.row, is_read: true };
+      return item.row;
     },
-    async markAllRead(userId) {
-      let count = 0;
-      rows.forEach((row, index) => {
-        if (row.user_id === userId && !row.is_read) {
-          rows[index] = { ...row, is_read: true };
-          count += 1;
-        }
-      });
-      return count;
+    async markAllRead(userId, workspaceId) {
+      const unread = owned(userId, workspaceId).filter((item) => !item.row.is_read);
+      for (const item of unread) item.row = { ...item.row, is_read: true };
+      return unread.length;
     },
   };
 
-  return { repo, rows };
+  return { repo, stored };
 }
 
 describe('notifications.service', () => {
-  test('lists only the owner notifications with an unread count', async () => {
+  test('lists only the owner notifications in the active workspace with an unread count', async () => {
     const { repo } = createMockRepository();
-    const result = await listNotifications({ limit: 50 }, USER_A, repo);
+    const result = await listNotifications({ limit: 50 }, USER_A, WS_1, repo);
     const resource = toNotificationsListResource(result);
 
     expect(resource.items).toHaveLength(2);
@@ -83,28 +88,37 @@ describe('notifications.service', () => {
 
   test('filters by is_read', async () => {
     const { repo } = createMockRepository();
-    const result = await listNotifications({ is_read: false, limit: 50 }, USER_A, repo);
+    const result = await listNotifications({ is_read: false, limit: 50 }, USER_A, WS_1, repo);
     expect(result.rows.map((row) => row.is_read)).toEqual([false]);
   });
 
   test('marks a notification as read', async () => {
     const { repo } = createMockRepository();
-    const row = await markNotificationRead('10000000-0000-4000-8000-000000000001', USER_A, repo);
+    const row = await markNotificationRead('10000000-0000-4000-8000-000000000001', USER_A, WS_1, repo);
     expect(row.is_read).toBe(true);
   });
 
   test('refuses to mark another user notification as read', async () => {
-    const { repo, rows } = createMockRepository();
+    const { repo, stored } = createMockRepository();
     await expect(
-      markNotificationRead('10000000-0000-4000-8000-000000000003', USER_A, repo),
+      markNotificationRead('10000000-0000-4000-8000-000000000003', USER_A, WS_1, repo),
     ).rejects.toThrow('Notification not found');
-    expect(rows[2]?.is_read).toBe(false);
+    expect(stored[2]?.row.is_read).toBe(false);
   });
 
-  test('marks all of the owner notifications as read only', async () => {
-    const { repo, rows } = createMockRepository();
-    expect(await markAllNotificationsRead(USER_A, repo)).toBe(1);
-    expect(rows[2]?.is_read).toBe(false);
+  test('refuses to mark a notification from another workspace as read', async () => {
+    const { repo, stored } = createMockRepository();
+    await expect(
+      markNotificationRead('10000000-0000-4000-8000-000000000004', USER_A, WS_1, repo),
+    ).rejects.toThrow('Notification not found');
+    expect(stored[3]?.row.is_read).toBe(false);
+  });
+
+  test('read-all only touches the owner notifications in the active workspace', async () => {
+    const { repo, stored } = createMockRepository();
+    expect(await markAllNotificationsRead(USER_A, WS_1, repo)).toBe(1);
+    expect(stored[2]?.row.is_read).toBe(false);
+    expect(stored[3]?.row.is_read).toBe(false);
   });
 });
 
@@ -133,7 +147,7 @@ describe('notifications.request', () => {
 });
 
 describe('notifications.route', () => {
-  test('requires a login token', async () => {
+  test('requires a login token before the workspace header', async () => {
     expect((await app.request('/api/notifications')).status).toBe(401);
     expect((await app.request('/api/notifications/read-all', { method: 'PATCH' })).status).toBe(401);
   });

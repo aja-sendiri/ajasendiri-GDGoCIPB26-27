@@ -14,5 +14,5 @@ export interface AuditLogRowDto {
 }
 
 export interface AuditLogsRepository {
-  list(query: ListAuditLogsQueryDto, userId: string): Promise<AuditLogRowDto[]>;
+  list(query: ListAuditLogsQueryDto, userId: string, workspaceId: string): Promise<AuditLogRowDto[]>;
 }

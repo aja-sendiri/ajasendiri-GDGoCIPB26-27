@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
-import { requireAuth, type AuthVariables } from '../../middleware/auth.js';
+import { requireAuth } from '../../middleware/auth.js';
+import { requireWorkspace, type WorkspaceVariables } from '../../middleware/workspace.js';
 import { handleListAuditLogs } from './audit-logs.controller.js';
 
-export const auditLogsRoute = new Hono<{ Variables: AuthVariables }>();
+export const auditLogsRoute = new Hono<{ Variables: WorkspaceVariables }>();
 
-auditLogsRoute.use('*', requireAuth);
+auditLogsRoute.use('*', requireAuth, requireWorkspace);
 
 auditLogsRoute.get('/', handleListAuditLogs);

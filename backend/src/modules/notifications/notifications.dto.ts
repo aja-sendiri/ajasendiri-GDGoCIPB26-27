@@ -27,8 +27,12 @@ export interface NotificationsListDto {
 }
 
 export interface NotificationsRepository {
-  list(query: ListNotificationsQueryDto, userId: string): Promise<NotificationRowDto[]>;
-  countUnread(userId: string): Promise<number>;
-  markRead(id: string, userId: string): Promise<NotificationRowDto | null>;
-  markAllRead(userId: string): Promise<number>;
+  list(
+    query: ListNotificationsQueryDto,
+    userId: string,
+    workspaceId: string,
+  ): Promise<NotificationRowDto[]>;
+  countUnread(userId: string, workspaceId: string): Promise<number>;
+  markRead(id: string, userId: string, workspaceId: string): Promise<NotificationRowDto | null>;
+  markAllRead(userId: string, workspaceId: string): Promise<number>;
 }
