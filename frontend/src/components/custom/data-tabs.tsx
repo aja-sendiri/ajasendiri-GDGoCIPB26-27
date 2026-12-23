@@ -116,27 +116,36 @@ export function DataTabs<T extends string>({
             data-animated="false"
             className="pointer-events-none absolute top-0 left-0 z-0 transform-gpu rounded-md border border-transparent bg-background opacity-0 shadow-sm transition-none data-[animated=true]:transition-[transform,width,height] data-[animated=true]:duration-250 data-[animated=true]:ease-[cubic-bezier(0.22,1,0.36,1)] data-[animated=true]:motion-reduce:transition-none data-[animated=true]:motion-reduce:duration-0 dark:border-input dark:bg-input/30"
           />
-          {tabs.map((tab) => (
-            <TabsTrigger
-              key={tab.value}
-              value={tab.value}
-              ref={(node) => {
-                if (node !== null) {
-                  itemsRef.current.set(tab.value, node);
-                } else {
-                  itemsRef.current.delete(tab.value);
-                }
-              }}
-              className="relative z-10 min-h-10 shrink-0 bg-transparent px-3 transition-colors duration-150 group-data-[variant=default]/tabs-list:data-active:shadow-none data-active:bg-transparent motion-reduce:transition-none sm:min-h-8 dark:data-active:border-transparent dark:data-active:bg-transparent"
-            >
-              <span>{tab.label}</span>
-              {tab.count !== undefined && (
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {tab.count}
-                </span>
-              )}
-            </TabsTrigger>
-          ))}
+          {tabs.map((tab) => {
+            const isActive = tab.value === value;
+            return (
+              <TabsTrigger
+                key={tab.value}
+                value={tab.value}
+                ref={(node) => {
+                  if (node !== null) {
+                    itemsRef.current.set(tab.value, node);
+                  } else {
+                    itemsRef.current.delete(tab.value);
+                  }
+                }}
+                className="relative z-10 min-h-10 shrink-0 bg-transparent px-3 transition-colors duration-150 group-data-[variant=default]/tabs-list:data-active:shadow-none data-active:bg-transparent motion-reduce:transition-none sm:min-h-8 dark:data-active:border-transparent dark:data-active:bg-transparent"
+              >
+                <span>{tab.label}</span>
+                {tab.count !== undefined && (
+                  <span
+                    className={
+                      isActive
+                        ? 'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-medium leading-none text-foreground/85 tabular-nums transition-colors duration-150 motion-reduce:transition-none dark:bg-foreground/15 dark:text-foreground'
+                        : 'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-background/80 px-1.5 text-[11px] font-medium leading-none text-muted-foreground tabular-nums transition-colors duration-150 motion-reduce:transition-none dark:bg-background/40 dark:text-muted-foreground'
+                    }
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </TabsTrigger>
+            );
+          })}
         </TabsList>
       </div>
       <TabsContent value={value} className="min-w-0">

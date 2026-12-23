@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import {
+  getNextTheme,
+  runThemeTransition,
+  type ThemeMode,
+} from '@/hooks/theme-transition';
 
-export type ThemeMode = 'light' | 'dark';
+export type { ThemeMode };
 
 export interface UseThemeResult {
   readonly theme: ThemeMode;
@@ -24,8 +30,10 @@ function readInitialTheme(): ThemeMode {
 
 export function useTheme(): UseThemeResult {
   const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
+  const themeRef = useRef<ThemeMode>(theme);
 
   useEffect(() => {
+    themeRef.current = theme;
     document.documentElement.classList.toggle('dark', theme === 'dark');
     try {
       window.localStorage.setItem(STORAGE_KEY, theme);
@@ -35,7 +43,16 @@ export function useTheme(): UseThemeResult {
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
-    setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
+    const nextTheme = getNextTheme(themeRef.current);
+    themeRef.current = nextTheme;
+    runThemeTransition({
+      nextTheme,
+      applyReactState: (resolvedTheme) => {
+        flushSync(() => {
+          setTheme(resolvedTheme);
+        });
+      },
+    });
   }, []);
 
   return { theme, toggleTheme };

@@ -5,7 +5,7 @@ import { ApprovalsPage, type UseApprovalsResult } from '@/features/approvals';
 import { ChatPage } from '@/features/chat';
 import { DashboardPage } from '@/features/dashboard';
 import { FilesPage } from '@/features/files';
-import { NotificationsPage } from '@/features/notifications';
+import { NotificationsPage, type UseNotificationsResult } from '@/features/notifications';
 import { SettingsPage } from '@/features/settings';
 
 export interface FeatureRouteEntry {
@@ -16,21 +16,25 @@ export interface FeatureRouteEntry {
 const FEATURE_ROUTES: readonly FeatureRouteEntry[] = [
   { path: '/chat', Component: ChatPage },
   { path: '/files', Component: FilesPage },
-  { path: '/notifications', Component: NotificationsPage },
   { path: '/settings', Component: SettingsPage },
 ];
 
 export interface AppRoutesProps {
   readonly approvals: UseApprovalsResult;
+  readonly notifications: UseNotificationsResult;
 }
 
-export function AppRoutes({ approvals }: AppRoutesProps) {
+export function AppRoutes({ approvals, notifications }: AppRoutesProps) {
   const defaultPath = getDefaultRoutePath();
 
   return (
     <Routes>
       <Route path="/" element={<DashboardPage />} />
       <Route path="/approvals" element={<ApprovalsPage approvals={approvals} />} />
+      <Route
+        path="/notifications"
+        element={<NotificationsPage notifications={notifications} />}
+      />
       {FEATURE_ROUTES.map(({ path, Component }) => (
         <Route key={path} path={path} element={<Component />} />
       ))}

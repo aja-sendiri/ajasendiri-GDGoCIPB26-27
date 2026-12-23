@@ -2,6 +2,7 @@ import type {
   NotificationChannel,
   NotificationRowDto,
   NotificationsListDto,
+  NotificationsListMetaDto,
 } from './notifications.dto.js';
 
 export interface NotificationResource {
@@ -18,6 +19,7 @@ export interface NotificationResource {
 export interface NotificationsListResource {
   readonly items: NotificationResource[];
   readonly unread_count: number;
+  readonly meta: NotificationsListMetaDto;
 }
 
 export function toNotificationResource(row: NotificationRowDto): NotificationResource {
@@ -37,5 +39,10 @@ export function toNotificationsListResource(dto: NotificationsListDto): Notifica
   return {
     items: dto.rows.map(toNotificationResource),
     unread_count: dto.unreadCount,
+    meta: {
+      total: dto.meta.total,
+      limit: dto.meta.limit,
+      offset: dto.meta.offset,
+    },
   };
 }

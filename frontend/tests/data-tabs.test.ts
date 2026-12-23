@@ -41,5 +41,12 @@ describe('DataTabs SSR rendering', () => {
     expect(html).toContain('Gagal');
     expect(html).toContain('0');
     expect(html).toContain('Isi panel');
+    expect(html).not.toContain('font-mono');
+    expect(html).toContain('rounded-full');
+    expect(html).toContain('tabular-nums');
+    expect(html).toContain('bg-muted');
+    expect(html).toContain('text-foreground/85');
+    expect(html).toContain('bg-background/80');
+    expect(html).toContain('text-muted-foreground');
   });
 });

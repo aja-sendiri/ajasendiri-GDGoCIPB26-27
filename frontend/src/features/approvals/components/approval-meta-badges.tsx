@@ -43,7 +43,7 @@ export function ConfidenceMeter({ score }: ConfidenceMeterProps) {
           style={{ width: `${clamped}%` }}
         />
       </div>
-      <span className="font-mono text-xs text-muted-foreground tabular-nums">
+      <span className="text-xs text-muted-foreground tabular-nums">
         Keyakinan {clamped}%
       </span>
     </div>

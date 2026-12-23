@@ -44,10 +44,10 @@ export function DashboardDraftList({ items }: DashboardDraftListProps) {
               </p>
             </div>
             <div className="flex shrink-0 items-center justify-between gap-2 text-xs sm:flex-col sm:items-end sm:gap-1">
-              <span className="font-mono font-medium text-foreground tabular-nums">
+              <span className="font-medium text-foreground tabular-nums">
                 {item.amountIdr !== null ? formatIdrCurrency(item.amountIdr) : 'Non-nominal'}
               </span>
-              <span className="font-mono text-muted-foreground tabular-nums">
+              <span className="text-muted-foreground tabular-nums">
                 Keyakinan {item.confidenceScore}%
               </span>
             </div>

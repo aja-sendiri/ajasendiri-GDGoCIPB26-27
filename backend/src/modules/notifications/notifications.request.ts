@@ -3,23 +3,33 @@ import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
 import type { ListNotificationsQueryDto, NotificationIdParamDto } from './notifications.dto.js';
 
+export const DEFAULT_NOTIFICATIONS_LIMIT = 50;
+export const MAX_NOTIFICATIONS_LIMIT = 100;
+export const MAX_NOTIFICATIONS_OFFSET = 10_000;
+
 export const notificationChannelSchema = z.enum(['in_app', 'email', 'both']);
 
 const listNotificationsQuerySchema = z.object({
   is_read: z
-    .enum(['true', 'false'], 'Query "is_read" must be "true" or "false"')
+    .enum(['true', 'false'], 'Parameter "is_read" harus bernilai "true" atau "false".')
     .transform((value) => value === 'true')
     .optional(),
   limit: z.coerce
-    .number('Query "limit" must be a number')
-    .int('Query "limit" must be an integer')
-    .min(1, 'Query "limit" must be at least 1')
-    .max(100, 'Query "limit" must be at most 100')
-    .default(50),
+    .number('Parameter "limit" harus berupa angka.')
+    .int('Parameter "limit" harus berupa bilangan bulat.')
+    .min(1, 'Parameter "limit" minimal 1.')
+    .max(MAX_NOTIFICATIONS_LIMIT, `Parameter "limit" maksimal ${MAX_NOTIFICATIONS_LIMIT}.`)
+    .default(DEFAULT_NOTIFICATIONS_LIMIT),
+  offset: z.coerce
+    .number('Parameter "offset" harus berupa angka.')
+    .int('Parameter "offset" harus berupa bilangan bulat.')
+    .min(0, 'Parameter "offset" minimal 0.')
+    .max(MAX_NOTIFICATIONS_OFFSET, `Parameter "offset" maksimal ${MAX_NOTIFICATIONS_OFFSET}.`)
+    .default(0),
 });
 
 const notificationIdParamSchema = z.object({
-  id: z.uuid('Parameter "id" must be a valid UUID'),
+  id: z.uuid('Parameter "id" harus berupa UUID yang valid.'),
 });
 
 function emptyToUndefined(value: string | undefined): string | undefined {
@@ -27,13 +37,14 @@ function emptyToUndefined(value: string | undefined): string | undefined {
 }
 
 function firstIssueMessage(error: z.ZodError): string {
-  return error.issues[0]?.message ?? 'Validation failed';
+  return error.issues[0]?.message ?? 'Validasi parameter gagal.';
 }
 
 export function parseListNotificationsRequest(c: Context): ListNotificationsQueryDto {
   const parsed = listNotificationsQuerySchema.safeParse({
     is_read: emptyToUndefined(c.req.query('is_read')),
     limit: emptyToUndefined(c.req.query('limit')),
+    offset: emptyToUndefined(c.req.query('offset')),
   });
   if (!parsed.success) {
     throw new AppException(400, firstIssueMessage(parsed.error));
