@@ -54,9 +54,10 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader>
+      <SidebarHeader className="h-[55px] shrink-0 justify-center py-0">
         <WorkspaceSwitcher />
       </SidebarHeader>
+      <SidebarSeparator className="mx-0" />
 
       <SidebarContent>
         <SidebarGroup>
@@ -86,7 +87,7 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
                       </Link>
                     </SidebarMenuButton>
                     {badgeCount > 0 ? (
-                      <SidebarMenuBadge className="font-mono tabular-nums peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2">
+                      <SidebarMenuBadge className="tabular-nums peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2">
                         {badgeCount}
                       </SidebarMenuBadge>
                     ) : null}
