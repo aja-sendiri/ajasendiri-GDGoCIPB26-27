@@ -4,6 +4,9 @@ const AUDIT_EVENT_LABELS: Record<string, string> = {
   approval_retried: 'Eksekusi dijadwalkan ulang',
   approval_executed: 'Aksi berhasil dieksekusi',
   approval_failed: 'Eksekusi gagal',
+  email_sent: 'Email terkirim',
+  email_skipped: 'Email tidak terkirim',
+  email_failed: 'Email gagal terkirim',
 };
 
 export function getSafeSignedFileUrl(rawUrl: string | null | undefined): string | null {
