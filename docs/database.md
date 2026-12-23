@@ -45,7 +45,7 @@ Every timestamped migration uses explicit markers:
 - `public.action_drafts` (`workspace_id NOT NULL` FK, unique constraint `uq_action_drafts_workspace_idempotency` on `(workspace_id, idempotency_key)`, `context_file_id` FK)
 - `public.transactions` (`workspace_id NOT NULL` FK)
 - `public.stock_movements` (`workspace_id NOT NULL` FK)
-- `public.notifications` (`workspace_id NOT NULL` FK)
+- `public.notifications` (`workspace_id NOT NULL` FK; `channel` is `in_app`, `email`, or `both` and `telegram_message_id` is renamed to `email_message_id` in `2026-12-22_230521_switch_notifications_channel_to_email.sql`)
 - `public.audit_logs` (`workspace_id NOT NULL` FK)
 - `public.conversations`, `public.chat_messages` (`uq_chat_messages_workspace_idempotency`), `public.agent_runs` (`uq_agent_runs_workspace_idempotency`), `public.agent_run_events`, `public.tool_calls` (all `workspace_id NOT NULL` FKs)
 - `public.job_queue` (nullable `workspace_id` FK with partial index `idx_job_queue_workspace_id`)
