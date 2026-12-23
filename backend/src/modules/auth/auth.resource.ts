@@ -7,7 +7,8 @@ export function toProfileResource(row: ProfileRowDto): ProfileResource {
     full_name: row.full_name,
     business_name: row.business_name,
     avatar_url: row.avatar_url,
-    telegram_chat_id: row.telegram_chat_id,
+    notify_in_app: row.notify_in_app,
+    notify_email: row.notify_email,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };

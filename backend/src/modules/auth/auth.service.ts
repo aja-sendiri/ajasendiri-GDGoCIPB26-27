@@ -12,14 +12,15 @@ import type {
 } from './auth.dto.js';
 
 const PROFILE_COLUMNS =
-  'id, full_name, business_name, avatar_url, telegram_chat_id, created_at, updated_at';
+  'id, full_name, business_name, avatar_url, notify_in_app, notify_email, created_at, updated_at';
 
 const profileRowSchema = z.object({
   id: z.string(),
   full_name: z.string().nullable(),
   business_name: z.string().nullable(),
   avatar_url: z.string().nullable(),
-  telegram_chat_id: z.string().nullable(),
+  notify_in_app: z.boolean(),
+  notify_email: z.boolean(),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -33,16 +34,12 @@ function parseProfileRow(raw: unknown): ProfileRowDto {
 }
 
 function buildProfileUpdatePayload(input: UpdateProfileDto): ProfileUpdatePayloadDto {
-  const updates: { full_name?: string; business_name?: string } = {};
-
-  if (input.full_name !== undefined) {
-    updates.full_name = input.full_name;
-  }
-  if (input.business_name !== undefined) {
-    updates.business_name = input.business_name;
-  }
-
-  return updates;
+  return {
+    ...(input.full_name !== undefined ? { full_name: input.full_name } : {}),
+    ...(input.business_name !== undefined ? { business_name: input.business_name } : {}),
+    ...(input.notify_in_app !== undefined ? { notify_in_app: input.notify_in_app } : {}),
+    ...(input.notify_email !== undefined ? { notify_email: input.notify_email } : {}),
+  };
 }
 
 export const supabaseAuthRepository: AuthRepository = {
@@ -142,7 +139,7 @@ export async function updateProfile(
   const updates = buildProfileUpdatePayload(input);
   const fields = Object.keys(updates);
   if (fields.length === 0) {
-    throw new AppException(400, 'At least one of "full_name" or "business_name" must be provided');
+    throw new AppException(400, 'At least one profile field must be provided');
   }
 
   const profile = await repo.updateProfileById(userId, updates);
