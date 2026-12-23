@@ -49,10 +49,10 @@ Verified against live manifest versions (`@supabase/supabase-js ^2.120.1`, `reac
 ## Task List
 
 ### Phase 1: Data Integrity, Enriched List API, and Core UI Fixes
-- [ ] `T1`: Additive migration (`rejection_reason`, `execution_error`, `retry_count`), fix `markDraftFailed`/`markDraftExecuted`, sanitize DB errors in `approvals.repository.ts`
-- [ ] `T2`: Expand `GET /api/approvals` (`status`, `action_type`, escaped `q`, `limit`/`offset`, cross-status `counts`) and additive `ActionDraftResource` fields
-- [ ] `T3`: Fix frontend `'executing'` schema bug, separate `failed` tab, bind sidebar `pendingApprovalCount` to `meta.counts`, add filter/search toolbar, align Bahasa Indonesia copy
-- [ ] `CP1`: Backend and frontend verification clean, `check:file-size` passing, zero new comments/em dashes/unsafe casts
+- [x] `T1`: Additive migration (`rejection_reason`, `execution_error`, `retry_count`), fix `markDraftFailed`/`markDraftExecuted`, sanitize DB errors in `approvals.repository.ts`
+- [x] `T2`: Expand `GET /api/approvals` (`status`, `action_type`, escaped `q`, `limit`/`offset`, cross-status `counts`) and additive `ActionDraftResource` fields
+- [x] `T3`: Fix frontend `'executing'` schema bug, separate `failed` tab, bind sidebar `pendingApprovalCount` to `meta.counts`, add filter/search toolbar, align Bahasa Indonesia copy
+- [x] `CP1`: Backend and frontend verification clean, `check:file-size` passing, zero new comments/em dashes/unsafe casts
 
 ### Phase 2: Rejection Reasons, Retries, Action Previews, and Detail Sheet
 - [ ] `T4`: Optional `decision_note` (`rejection_reason`) on reject + dialog with `Textarea`

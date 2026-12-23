@@ -8,7 +8,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 
 ## Phase 1: Data Integrity, Enriched List API, and Core UI Fixes
 
-### [ ] T1: Additive migration, `execution_error` fix, and DB error sanitization
+### [x] T1: Additive migration, `execution_error` fix, and DB error sanitization
 - **Description:** Add `rejection_reason`, `execution_error`, and `retry_count` columns to `public.action_drafts`, update executor failure/success SQL so `summary` is never overwritten by failure reasons and `execution_error` clears when executed, and sanitize all raw Supabase `error.message` throws in `approvals.repository.ts`.
 - **Acceptance criteria:**
   1. Timestamped migration after `2026-12-22_233600` defines `-- @up` and `-- @down` cleanly with zero non-directive comments and static test coverage in `migration-cli.test.ts`.
@@ -19,7 +19,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 - **Files likely touched:** `backend/src/db/migrations/2026-12-23_105000_add_approval_notes_and_execution_error.sql`, `backend/src/jobs/handlers/execute-approval.repository.ts`, `backend/src/modules/approvals/approvals.repository.ts`, `backend/tests/cli/migration-cli.test.ts`, `backend/tests/jobs/execute-approval.test.ts`
 - **Estimated scope:** `M`
 
-### [ ] T2: Expand `GET /api/approvals` filters, pagination, `counts`, and resource fields
+### [x] T2: Expand `GET /api/approvals` filters, pagination, `counts`, and resource fields
 - **Description:** Add `action_type`, wildcard-escaped `q`, `limit` (default 50, max 100), and `offset` (default 0) filters, return cross-status `meta.counts` scoped to `(user_id, workspace_id)` outside the active `status` filter, and additively extend `ActionDraftResource` without removing existing keys.
 - **Acceptance criteria:**
   1. `GET /api/approvals` keeps `{ items, meta: { total, limit, offset, counts } }` with `counts` independent of active `status` filter and `total` reflecting the active query filter.
@@ -30,7 +30,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 - **Files likely touched:** `backend/src/modules/approvals/approvals.dto.ts`, `backend/src/modules/approvals/approvals.request.ts`, `backend/src/modules/approvals/approvals.queries.ts`, `backend/src/modules/approvals/approvals.resource.ts`, `backend/tests/modules/approvals.test.ts`
 - **Estimated scope:** `M`
 
-### [ ] T3: Fix `'executing'` schema bug, separate `failed` tab, wire `counts`, and align copy
+### [x] T3: Fix `'executing'` schema bug, separate `failed` tab, wire `counts`, and align copy
 - **Description:** Add `'executing'` and additive optional fields to frontend `approvalStatusSchema`, split `Gagal` (`failed`) from `Ditolak` (`rejected`), display `executing` state with `Loader2Icon`, bind `App.tsx` sidebar `pendingApprovalCount` to backend `meta.counts.pending_review`, add responsive `action_type` filter and debounced search `q` toolbar, and align copy to Bahasa Indonesia.
 - **Acceptance criteria:**
   1. Responses containing `status: 'executing'` parse cleanly without failing the queue view.
@@ -42,7 +42,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 - **Files likely touched:** `frontend/src/features/approvals/types/schema.ts`, `frontend/src/features/approvals/api/getApprovals.ts`, `frontend/src/features/approvals/hooks/useApprovals.ts`, `frontend/src/features/approvals/components/approval-list.tsx`, `frontend/tests/approvals.test.ts`
 - **Estimated scope:** `M`
 
-### [ ] CP1: Checkpoint Phase 1
+### [x] CP1: Checkpoint Phase 1
 - **Verification:**
   - `cd backend && bun run routes:sync && bun run check:file-size && bun run test && bun run typecheck && bun run build`
   - `cd frontend && bun install --frozen-lockfile && bun run lint && bun run build && bun run test`
