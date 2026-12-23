@@ -13,6 +13,8 @@ const contactEmailRowSchema = z.object({
   contact_name: z.string().nullable(),
   contact_email: z.string().nullable(),
   owner_email: z.string().nullable(),
+  gmail_email: z.string().nullable(),
+  gmail_refresh_token: z.string().nullable(),
   already_handled: z.boolean(),
 });
 
@@ -34,6 +36,8 @@ export function createPostgresSendEmailRepository(): SendEmailRepository {
                 w.name as workspace_name,
                 c.name as contact_name, c.email as contact_email,
                 u.email as owner_email,
+                g.email as gmail_email,
+                g.refresh_token_encrypted as gmail_refresh_token,
                 exists (
                   select 1 from public.audit_logs a
                   where a.user_id = d.user_id
@@ -44,6 +48,7 @@ export function createPostgresSendEmailRepository(): SendEmailRepository {
          from public.action_drafts d
          join public.workspaces w on w.id = d.workspace_id and w.owner_id = d.user_id
          join auth.users u on u.id = d.user_id
+         left join public.gmail_connections g on g.user_id = d.user_id
          left join public.contacts c
            on c.id = d.contact_id and c.user_id = d.user_id and c.workspace_id = d.workspace_id
          where d.id = $1

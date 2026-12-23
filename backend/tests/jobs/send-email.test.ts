@@ -8,6 +8,7 @@ import type {
 } from '../../src/jobs/handlers/send-email.dto.js';
 import { createSendEmailJobHandler } from '../../src/jobs/handlers/send-email.js';
 import type { JobRecord } from '../../src/jobs/job-queue.dto.js';
+import { GmailReconnectError } from '../../src/lib/google-oauth.js';
 import type { OutgoingEmail } from '../../src/lib/mailer.js';
 
 const PAYLOAD = {
@@ -27,6 +28,8 @@ function makeContact(overrides: Partial<ContactEmailContext> = {}): ContactEmail
     contact_name: 'Supplier Contoh',
     contact_email: 'supplier@example.com',
     owner_email: 'owner@example.com',
+    gmail_email: null,
+    gmail_refresh_token: null,
     already_handled: false,
     ...overrides,
   };
@@ -98,6 +101,24 @@ describe('contact email', () => {
     expect(env.sent[0]?.text).toContain('- Kopi: 10 kg x Rp85.000');
     expect(env.progress).toEqual([30, 70]);
     expect(env.results.map((result) => result.event)).toEqual(['email_sent']);
+  });
+
+  test('sends from the connected Gmail of the owner', async () => {
+    const env = setup({
+      contact: makeContact({ gmail_email: 'toko@example.com', gmail_refresh_token: 'encrypted' }),
+    });
+    await env.run();
+    expect(env.sent[0]?.gmail).toEqual({
+      email: 'toko@example.com',
+      refreshTokenEncrypted: 'encrypted',
+    });
+    expect(env.sent[0]?.replyTo).toBeUndefined();
+  });
+
+  test('asks the owner to reconnect when Gmail access was revoked', async () => {
+    const env = setup({ sendError: new GmailReconnectError() });
+    await expect(env.run(PAYLOAD, 3)).rejects.toThrow('Koneksi Gmail terputus');
+    expect(env.results[0]?.body).toContain('Hubungkan ulang Gmail di halaman Pengaturan');
   });
 
   test('skips contacts without a valid email and tells the owner', async () => {

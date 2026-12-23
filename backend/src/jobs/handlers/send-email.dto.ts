@@ -10,6 +10,8 @@ export interface ContactEmailContext {
   readonly contact_name: string | null;
   readonly contact_email: string | null;
   readonly owner_email: string | null;
+  readonly gmail_email: string | null;
+  readonly gmail_refresh_token: string | null;
   readonly already_handled: boolean;
 }
 

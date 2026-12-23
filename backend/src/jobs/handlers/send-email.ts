@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { sendGmail, type OutgoingEmail, type SendEmail } from '../../lib/mailer.js';
+import { GmailReconnectError } from '../../lib/google-oauth.js';
+import { sendEmail, type OutgoingEmail, type SendEmail } from '../../lib/mailer.js';
 import type { SendEmailJobPayload } from '../job-queue.dto.js';
 import { sanitizeJobError } from '../postgres-job-queue.js';
 import type { JobHandler, JobHandlerContext } from '../worker-runner.js';
@@ -56,7 +57,14 @@ async function sendContactEmail(
   const email: OutgoingEmail = {
     to,
     fromName: context.workspace_name,
-    replyTo: parseEmail(context.owner_email),
+    ...(context.gmail_email !== null && context.gmail_refresh_token !== null
+      ? {
+          gmail: {
+            email: context.gmail_email,
+            refreshTokenEncrypted: context.gmail_refresh_token,
+          },
+        }
+      : { replyTo: parseEmail(context.owner_email) }),
     ...content,
     messageKey: job.id,
   };
@@ -72,7 +80,7 @@ async function sendContactEmail(
         event: 'email_failed',
         metadata: { reason: sanitizeJobError(error) },
         title: 'Email gagal terkirim',
-        body: `Email untuk draf "${context.title}" gagal terkirim setelah ${job.attempts} kali percobaan. Draf tetap tersimpan.`,
+        body: `Email untuk draf "${context.title}" gagal terkirim setelah ${job.attempts} kali percobaan. ${error instanceof GmailReconnectError ? error.message : 'Draf tetap tersimpan.'}`,
       });
     }
     throw error;
@@ -112,7 +120,7 @@ async function sendOwnerEmail(
 
 export function createSendEmailJobHandler(
   repo: SendEmailRepository = createPostgresSendEmailRepository(),
-  send: SendEmail = sendGmail,
+  send: SendEmail = sendEmail,
 ): JobHandler {
   return async (context) => {
     const parsed = payloadSchema.safeParse(context.job.payload);
