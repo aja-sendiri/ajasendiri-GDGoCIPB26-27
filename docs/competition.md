@@ -82,7 +82,7 @@ Perbarui bagian ini setiap kali menambah *library*, *template*, aset, atau memak
 
 | Alat AI | Peran / Kegunaan (*brainstorming*, dokumentasi, *debugging*, *refactoring*, dll.) | Cakupan / Modul | Tanggal / Catatan |
 | :--- | :--- | :--- | :--- |
-| Claude Code (Claude Opus 5.5, Anthropic) | Implementasi kode, *code review*, *debugging*, penulisan *unit test*, dan perbaikan keamanan berdasarkan *review* tim | `backend/src/modules/contexts/`, `backend/src/modules/notifications/`, `backend/src/modules/audit-logs/`, preferensi notifikasi di `backend/src/modules/auth/`, migrasi terkait, dan *unit test* modul tersebut | 21-23 Desember 2026; seluruh hasil ditinjau tim lewat *pull request* (PR #25, PR #29, dan PR Issue #17) |
+| Claude Code (Claude Opus 5.5, Anthropic) | Implementasi kode, *code review*, *debugging*, penulisan *unit test*, dan perbaikan keamanan berdasarkan *review* tim | `backend/src/modules/contexts/`, `backend/src/modules/notifications/`, `backend/src/modules/audit-logs/`, preferensi notifikasi di `backend/src/modules/auth/`, migrasi terkait, dan *unit test* modul tersebut | 21-23 Desember 2026; seluruh hasil ditinjau tim lewat *pull request* (PR #25, PR #29, dan PR #32) |
 | `[Isi oleh tim sebelum submission]` | `[contoh: brainstorming, review dokumentasi, debugging]` | `[contoh: docs/, backend/, frontend/]` | `[Wajib jujur & lengkap]` |
 
 ### C. Atribusi *Library*, *Template*, & Aset Pihak Ketiga
