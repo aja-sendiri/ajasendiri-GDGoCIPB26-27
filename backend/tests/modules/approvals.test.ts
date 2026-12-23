@@ -12,6 +12,7 @@ import type {
 import {
   buildApprovalsSearchOrFilter,
   escapeIlikePattern,
+  normalizeSearchQuery,
 } from '../../src/modules/approvals/approvals.queries.js';
 import { throwSanitizedApprovalsDbError } from '../../src/modules/approvals/approvals.repository.js';
 import {
@@ -703,8 +704,13 @@ describe('approvals module', () => {
 
   test('search escaping, query parser filters, and additive resource sanitization work safely', async () => {
     expect(escapeIlikePattern('50%_off\\test*')).toBe('50\\%\\_off\\\\test');
+    expect(normalizeSearchQuery('kopi\r\narabika\u0000')).toBe('kopi arabika');
     expect(buildApprovalsSearchOrFilter('  ')).toBeNull();
     expect(buildApprovalsSearchOrFilter('***')).toBeNull();
+    expect(buildApprovalsSearchOrFilter('\r\n\t\u0000')).toBeNull();
+    expect(buildApprovalsSearchOrFilter('kopi\r\narabika\u0000')).toBe(
+      'title.ilike."%kopi arabika%",summary.ilike."%kopi arabika%"',
+    );
     expect(buildApprovalsSearchOrFilter('50%"a')).toBe(
       'title.ilike."%50\\\\%\\"a%",summary.ilike."%50\\\\%\\"a%"',
     );

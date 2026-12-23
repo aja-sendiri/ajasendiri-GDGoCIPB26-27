@@ -22,6 +22,13 @@ export const ALL_APPROVAL_STATUSES: readonly ApprovalStatus[] = [
   'rejected',
 ];
 
+export function normalizeSearchQuery(rawQuery: string): string {
+  return rawQuery
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function escapeIlikePattern(raw: string): string {
   return raw
     .replace(/\*/g, '')
@@ -31,11 +38,11 @@ export function escapeIlikePattern(raw: string): string {
 }
 
 export function buildApprovalsSearchOrFilter(rawQuery: string): string | null {
-  const trimmed = rawQuery.trim();
-  if (trimmed === '') {
+  const normalized = normalizeSearchQuery(rawQuery);
+  if (normalized === '') {
     return null;
   }
-  const escapedSql = escapeIlikePattern(trimmed);
+  const escapedSql = escapeIlikePattern(normalized);
   if (escapedSql === '') {
     return null;
   }
@@ -81,7 +88,8 @@ export function filterApprovalRowsInMemory(
   rows: readonly ActionDraftRowDto[],
   query: ListApprovalsQueryDto,
 ): ActionDraftRowDto[] {
-  const searchTerm = query.q?.trim().toLowerCase() ?? '';
+  const searchTerm =
+    query.q === undefined ? '' : normalizeSearchQuery(query.q).toLowerCase();
   return rows.filter((row) => {
     if (query.status !== undefined && row.status !== query.status) {
       return false;
