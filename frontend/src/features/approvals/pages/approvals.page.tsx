@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ShieldCheckIcon } from 'lucide-react';
 import { PageHeader } from '@/components/custom/page-header';
-import { StatusBadge } from '@/components/custom/status-badge';
 import { ApiError } from '@/lib/api-client';
 import { getApprovalById } from '../api/getApprovalById';
 import { ApprovalDetailSheet } from '../components/approval-detail-sheet';
@@ -161,13 +159,6 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
       <PageHeader
         title="Persetujuan (Human-in-the-Loop)"
         description="Tinjau setiap usulan aksi AI sebelum dieksekusi ke transaksi dan stok."
-        trailing={
-          <StatusBadge
-            status="active"
-            label="Anti-duplikat aktif"
-            icon={ShieldCheckIcon}
-          />
-        }
       />
       <ApprovalList
         status={approvals.status}
