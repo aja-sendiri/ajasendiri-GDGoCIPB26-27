@@ -1,6 +1,13 @@
 import { SearchIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import type { ApprovalActionType } from '../types/schema';
 
 export type ApprovalActionTypeFilter = ApprovalActionType | 'all';
@@ -31,6 +38,10 @@ export function ApprovalToolbar({
   searchQuery,
   onSearchQueryChange,
 }: ApprovalToolbarProps) {
+  const selectedLabel =
+    ACTION_TYPE_OPTIONS.find((option) => option.value === actionTypeFilter)?.label ??
+    'Semua tipe aksi';
+
   function handleActionTypeChange(nextValue: string): void {
     const matched = ACTION_TYPE_OPTIONS.find((option) => option.value === nextValue);
     if (matched !== undefined) {
@@ -67,18 +78,21 @@ export function ApprovalToolbar({
         )}
       </div>
 
-      <select
-        value={actionTypeFilter}
-        onChange={(event) => handleActionTypeChange(event.target.value)}
-        aria-label="Filter tipe aksi"
-        className="min-h-11 w-full cursor-pointer rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-9 sm:w-56"
-      >
-        {ACTION_TYPE_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <Select value={actionTypeFilter} onValueChange={handleActionTypeChange}>
+        <SelectTrigger
+          aria-label="Filter tipe aksi"
+          className="min-h-11 w-full bg-background data-[size=default]:h-11 sm:min-h-9 sm:w-56 sm:data-[size=default]:h-9"
+        >
+          <SelectValue placeholder="Semua tipe aksi">{selectedLabel}</SelectValue>
+        </SelectTrigger>
+        <SelectContent position="popper" align="end">
+          {ACTION_TYPE_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value} className="min-h-10 sm:min-h-8">
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }

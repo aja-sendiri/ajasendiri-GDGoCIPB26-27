@@ -4,7 +4,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { useQueryState, useQueryStates } from 'nuqs';
 import { withNuqsTestingAdapter } from 'nuqs/adapters/testing';
 import { withPageReset } from '../src/lib/url-state';
+import {
+  buildApprovalsQueryKey,
+  resolveApprovalsViewStatus,
+} from '../src/features/approvals/hooks/approvals-state';
 import { ApprovalPagination } from '../src/features/approvals/components/approval-pagination';
+import { ApprovalToolbar } from '../src/features/approvals/components/approval-toolbar';
 import { ApprovalListOutOfRange } from '../src/features/approvals/components/approval-list-states';
 import {
   APPROVAL_PAGE_LIMITS,
@@ -213,13 +218,31 @@ describe('approvals url-state nuqs hydration & pagination ui', () => {
       }),
     );
     expect(html).toContain('Menampilkan ');
+    expect(html).toContain('whitespace-nowrap');
+    expect(html).toContain('lg:flex-row');
+    expect(html).not.toContain('md:flex-row');
+    expect(html).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
+    expect(html).toContain('data-slot="select-trigger"');
+    expect(html).toContain('role="combobox"');
     expect(html).toContain('1-50');
     expect(html).toContain('120');
-    expect(html).toContain('20 per halaman');
     expect(html).toContain('50 per halaman');
-    expect(html).toContain('100 per halaman');
     expect(html).toContain('Sebelumnya');
     expect(html).toContain('Berikutnya');
+
+    const toolbarHtml = renderToStaticMarkup(
+      createElement(ApprovalToolbar, {
+        actionTypeFilter: 'all',
+        onActionTypeFilterChange: () => {},
+        searchQuery: '',
+        onSearchQueryChange: () => {},
+      }),
+    );
+    expect(toolbarHtml).not.toMatch(/<select(?![^>]*aria-hidden="true")/);
+    expect(toolbarHtml).toContain('data-slot="select-trigger"');
+    expect(toolbarHtml).toContain('role="combobox"');
+    expect(toolbarHtml).toContain('aria-label="Filter tipe aksi"');
+    expect(toolbarHtml).toContain('Semua tipe aksi');
 
     const lastPageCardHtml = renderToStaticMarkup(
       createElement(ApprovalListOutOfRange, {
@@ -232,5 +255,41 @@ describe('approvals url-state nuqs hydration & pagination ui', () => {
     expect(lastPageCardHtml).toContain('Halaman tidak tersedia');
     expect(lastPageCardHtml).toContain('Ke halaman terakhir (3)');
     expect(lastPageCardHtml).toContain('Kembali ke halaman 1');
+  });
+
+  test('returns loading status when active query key changes and preserves status on same-key refresh', () => {
+    const wsId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const pendingKey = buildApprovalsQueryKey(wsId, 'pending_review', 'all', '', 50, 0);
+    const failedKey = buildApprovalsQueryKey(wsId, 'failed', 'all', '', 50, 0);
+    const pageTwoKey = buildApprovalsQueryKey(wsId, 'pending_review', 'all', '', 50, 50);
+
+    expect(buildApprovalsQueryKey(null, 'pending_review', 'all', '', 50, 0)).toBeNull();
+    expect(pendingKey).not.toBe(failedKey);
+    expect(pendingKey).not.toBe(pageTwoKey);
+
+    expect(
+      resolveApprovalsViewStatus('empty', pendingKey, failedKey, false, null, wsId),
+    ).toBe('loading');
+    expect(
+      resolveApprovalsViewStatus('success', pendingKey, pageTwoKey, false, null, wsId),
+    ).toBe('loading');
+    expect(
+      resolveApprovalsViewStatus('success', pendingKey, pendingKey, true, null, wsId),
+    ).toBe('loading');
+    expect(
+      resolveApprovalsViewStatus('success', pendingKey, pendingKey, false, null, wsId),
+    ).toBe('success');
+    expect(
+      resolveApprovalsViewStatus('empty', failedKey, failedKey, false, null, wsId),
+    ).toBe('empty');
+    expect(
+      resolveApprovalsViewStatus('error', failedKey, failedKey, false, null, wsId),
+    ).toBe('error');
+    expect(
+      resolveApprovalsViewStatus('loading', null, null, false, 'Workspace error', null),
+    ).toBe('error');
+    expect(
+      resolveApprovalsViewStatus('loading', null, null, false, null, null),
+    ).toBe('loading');
   });
 });

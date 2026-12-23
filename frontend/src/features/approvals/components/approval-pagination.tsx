@@ -1,6 +1,13 @@
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   APPROVAL_PAGE_LIMITS,
   computeApprovalsRange,
   computeApprovalsReachableTotalPages,
@@ -52,32 +59,44 @@ export function ApprovalPagination({
   return (
     <nav
       aria-label="Navigasi halaman persetujuan"
-      className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground md:flex-row md:items-center md:justify-between"
+      className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground lg:flex-row lg:items-center lg:justify-between"
     >
       <p className="text-muted-foreground tabular-nums">
         Menampilkan{' '}
-        <span className="font-medium text-foreground">
+        <span className="font-medium whitespace-nowrap text-foreground">
           {NUMBER_FORMATTER.format(range.start)}-{NUMBER_FORMATTER.format(range.end)}
         </span>{' '}
         dari{' '}
-        <span className="font-medium text-foreground">{NUMBER_FORMATTER.format(total)}</span>{' '}
+        <span className="font-medium whitespace-nowrap text-foreground">
+          {NUMBER_FORMATTER.format(total)}
+        </span>{' '}
         draf
       </p>
 
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-        <select
-          value={limit}
-          onChange={(event) => handleLimitChange(event.target.value)}
+        <Select
+          value={String(limit)}
+          onValueChange={handleLimitChange}
           disabled={isBusy}
-          aria-label="Jumlah draf per halaman"
-          className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-9 sm:w-44 sm:flex-none"
         >
-          {APPROVAL_PAGE_LIMITS.map((option) => (
-            <option key={option} value={option}>
-              {option} per halaman
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            aria-label="Jumlah draf per halaman"
+            className="min-h-11 min-w-0 flex-1 bg-background data-[size=default]:h-11 sm:min-h-9 sm:w-44 sm:flex-none sm:data-[size=default]:h-9"
+          >
+            <SelectValue>{limit} per halaman</SelectValue>
+          </SelectTrigger>
+          <SelectContent position="popper" align="end">
+            {APPROVAL_PAGE_LIMITS.map((option) => (
+              <SelectItem
+                key={option}
+                value={String(option)}
+                className="min-h-10 sm:min-h-8"
+              >
+                {option} per halaman
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
         <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:text-sm">
           Halaman{' '}
