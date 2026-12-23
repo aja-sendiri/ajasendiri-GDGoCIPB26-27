@@ -25,6 +25,7 @@ import {
   notificationsLimitParser,
   resolveNotificationDraftPath,
   shouldPollNotifications,
+  shouldSkipStaleOffsetFetch,
   type NotificationItem,
   type UseNotificationsResult,
 } from '@/features/notifications';
@@ -158,13 +159,18 @@ describe('notifications URL state and pagination helpers', () => {
     expect(isNotificationsPageOutOfRange(45, 4, 20)).toBe(true);
   });
 
-  test('builds deterministic feed query keys', () => {
+  test('builds deterministic feed query keys and skips stale offset on workspace switch', () => {
     expect(buildNotificationsFeedQueryKey(WS_UUID, 'all', 20, 0)).toBe(
       `${WS_UUID}::all::20::0`,
     );
     expect(buildNotificationsFeedQueryKey(null, 'unread', 50, 50)).toBe(
       'none::unread::50::50',
     );
+    const otherWs = '30000000-0000-4000-8000-000000000002';
+    expect(shouldSkipStaleOffsetFetch(WS_UUID, otherWs, 40)).toBe(true);
+    expect(shouldSkipStaleOffsetFetch(WS_UUID, otherWs, 0)).toBe(false);
+    expect(shouldSkipStaleOffsetFetch(null, WS_UUID, 40)).toBe(false);
+    expect(shouldSkipStaleOffsetFetch(WS_UUID, WS_UUID, 40)).toBe(false);
   });
 });
 
@@ -193,6 +199,7 @@ describe('notifications SSR rendering', () => {
     );
     expect(html).toContain('aria-label="Notifikasi, 12 belum dibaca"');
     expect(html).toContain('9+');
+    expect(html).not.toContain('font-mono');
   });
 
   test('hides bell badge when unread count is zero', () => {

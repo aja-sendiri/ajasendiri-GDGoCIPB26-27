@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { BellIcon, CheckCheckIcon, RefreshCwIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -45,7 +45,7 @@ export function NotificationsPage({ notifications }: NotificationsPageProps) {
     useNotificationsUrlState();
   const previousWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previousWorkspaceId = previousWorkspaceIdRef.current;
     previousWorkspaceIdRef.current = activeWorkspaceId;
     if (

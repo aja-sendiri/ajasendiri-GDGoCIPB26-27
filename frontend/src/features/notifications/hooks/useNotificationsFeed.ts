@@ -70,6 +70,19 @@ export function buildNotificationsFeedQueryKey(
   return `${workspaceId ?? 'none'}::${filter}::${limit}::${offset}`;
 }
 
+export function shouldSkipStaleOffsetFetch(
+  previousWorkspaceId: string | null,
+  activeWorkspaceId: string | null,
+  offset: number,
+): boolean {
+  return (
+    previousWorkspaceId !== null &&
+    activeWorkspaceId !== null &&
+    previousWorkspaceId !== activeWorkspaceId &&
+    offset !== 0
+  );
+}
+
 export function useNotificationsFeed({
   activeWorkspaceId,
   filter,
@@ -81,6 +94,7 @@ export function useNotificationsFeed({
   const [retryCount, setRetryCount] = useState(0);
   const requestSeqRef = useRef(0);
   const activeWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
+  const previousWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
   const queryKey = buildNotificationsFeedQueryKey(activeWorkspaceId, filter, limit, offset);
 
   useEffect(() => {
@@ -89,8 +103,14 @@ export function useNotificationsFeed({
 
   useEffect(() => {
     if (activeWorkspaceId === null) {
+      previousWorkspaceIdRef.current = null;
       return;
     }
+
+    if (shouldSkipStaleOffsetFetch(previousWorkspaceIdRef.current, activeWorkspaceId, offset)) {
+      return;
+    }
+    previousWorkspaceIdRef.current = activeWorkspaceId;
 
     const controller = new AbortController();
     const requestSeq = requestSeqRef.current + 1;

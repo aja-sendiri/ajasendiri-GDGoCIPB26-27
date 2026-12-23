@@ -42,6 +42,7 @@ export type {
 } from '@/features/notifications/hooks/useNotifications';
 export {
   buildNotificationsFeedQueryKey,
+  shouldSkipStaleOffsetFetch,
   useNotificationsFeed,
 } from '@/features/notifications/hooks/useNotificationsFeed';
 export type {

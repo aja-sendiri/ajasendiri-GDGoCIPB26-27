@@ -23,6 +23,7 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
   const urlState = useApprovalsUrlState();
   const [remoteState, setRemoteState] = useState<RemoteDraftState | null>(null);
   const previousWorkspaceIdRef = useRef<string | null>(approvals.activeWorkspaceId);
+  const previousDraftWorkspaceIdRef = useRef<string | null>(approvals.activeWorkspaceId);
   const { syncListQuery, clearListQuery, activeWorkspaceId } = approvals;
   const {
     listQuery,
@@ -42,6 +43,10 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
       activeWorkspaceId !== null &&
       previousWorkspaceId !== activeWorkspaceId;
 
+    if (workspaceSwitched && hasDraftParam) {
+      closeDraft();
+    }
+
     if (workspaceSwitched && urlPage !== 1) {
       setPage(1);
       syncListQuery({ ...listQuery, offset: 0 });
@@ -49,7 +54,7 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
     }
 
     syncListQuery(listQuery);
-  }, [activeWorkspaceId, listQuery, setPage, syncListQuery, urlPage]);
+  }, [activeWorkspaceId, closeDraft, hasDraftParam, listQuery, setPage, syncListQuery, urlPage]);
 
   useEffect(() => {
     return () => {
@@ -63,13 +68,24 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
       : null;
 
   useEffect(() => {
-    if (validDraftId === null || approvals.activeWorkspaceId === null) {
+    const previousDraftWorkspaceId = previousDraftWorkspaceIdRef.current;
+    const targetWorkspaceId = approvals.activeWorkspaceId;
+    if (targetWorkspaceId === null) {
+      previousDraftWorkspaceIdRef.current = null;
+      return;
+    }
+    const draftWorkspaceSwitched =
+      previousDraftWorkspaceId !== null && previousDraftWorkspaceId !== targetWorkspaceId;
+    if (draftWorkspaceSwitched && validDraftId !== null) {
+      return;
+    }
+    previousDraftWorkspaceIdRef.current = targetWorkspaceId;
+    if (validDraftId === null) {
       return;
     }
 
     const controller = new AbortController();
     const targetDraftId = validDraftId;
-    const targetWorkspaceId = approvals.activeWorkspaceId;
 
     void (async () => {
       try {
