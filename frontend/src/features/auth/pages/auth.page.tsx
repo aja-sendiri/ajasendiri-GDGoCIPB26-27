@@ -11,7 +11,7 @@ import { Separator } from '@/components/ui/separator';
 import { useAuth } from '@/context/auth-context';
 import type { ThemeMode } from '@/hooks/useTheme';
 import { sendEmailOtp, signInWithGoogle, verifyEmailOtp } from '@/lib/auth-actions';
-import { getSafeRedirectPath } from '@/lib/auth-redirect';
+import { getSafeRedirectPath, resolvePublicRedirectTarget } from '@/lib/auth-redirect';
 import { supabase } from '@/lib/supabase';
 import {
   OTP_SESSION_EXPIRED_NOTICE,
@@ -44,24 +44,26 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
-  const [hasExpiredOtpRedirect] = useState<boolean>(
+  const [expiredNoticeActive, setExpiredNoticeActive] = useState<boolean>(
     () => urlStep === 'otp' && pendingOtp === null,
   );
-  const [dismissedExpiredNotice, setDismissedExpiredNotice] = useState(false);
+  const [prevUrlStep, setPrevUrlStep] = useState(urlStep);
 
   const queryNext = optimisticSearchParams.get('next');
   const safeNext = useMemo(() => {
-    const fromState = getSafeRedirectPath(location.state, '');
-    if (fromState !== '') {
-      return fromState;
-    }
-    if (queryNext !== null) {
-      return getSafeRedirectPath(queryNext, '/');
-    }
-    return pendingOtp !== null ? getSafeRedirectPath(pendingOtp.nextPath, '/') : '/';
+    const pendingFallback =
+      pendingOtp !== null ? getSafeRedirectPath(pendingOtp.nextPath, '/') : '/';
+    return resolvePublicRedirectTarget(location.state, queryNext, pendingFallback);
   }, [location.state, pendingOtp, queryNext]);
 
   const stepState = resolveAuthStepState(urlStep, pendingOtp, email);
+
+  if (urlStep !== prevUrlStep) {
+    setPrevUrlStep(urlStep);
+    if (stepState.shouldClearStepParam) {
+      setExpiredNoticeActive(true);
+    }
+  }
 
   useEffect(() => {
     if (stepState.shouldClearStepParam) {
@@ -79,14 +81,12 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
   const activeEmail = stepState.activeEmail;
   const displayedNotice =
     noticeMessage ??
-    (hasExpiredOtpRedirect && !dismissedExpiredNotice && activeStep === 'email'
-      ? OTP_SESSION_EXPIRED_NOTICE
-      : null);
+    (expiredNoticeActive && activeStep === 'email' ? OTP_SESSION_EXPIRED_NOTICE : null);
 
   const handleSendOtp = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitting(true);
-    setDismissedExpiredNotice(true);
+    setExpiredNoticeActive(false);
     setErrorMessage(null);
     setNoticeMessage(null);
 
@@ -168,7 +168,7 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
 
   const handleGoogleSignIn = async () => {
     setSubmitting(true);
-    setDismissedExpiredNotice(true);
+    setExpiredNoticeActive(false);
     setErrorMessage(null);
     setNoticeMessage(null);
     clearPendingOtp();
@@ -199,7 +199,7 @@ export function AuthPage({ theme, onToggleTheme }: AuthPageProps) {
   const handleChangeEmail = () => {
     clearPendingOtp();
     setPendingOtp(null);
-    setDismissedExpiredNotice(true);
+    setExpiredNoticeActive(false);
     setErrorMessage(null);
     setNoticeMessage(null);
     void setUrlStep(null, { history: 'replace' });

@@ -134,6 +134,21 @@ export function getSafeRedirectPath(input: unknown, fallback = '/'): string {
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
+export function resolvePublicRedirectTarget(
+  state: unknown,
+  nextParam: string | null,
+  fallback = '/',
+): string {
+  const fromState = getSafeRedirectPath(state, '');
+  if (fromState !== '') {
+    return fromState;
+  }
+  if (nextParam !== null) {
+    return getSafeRedirectPath(nextParam, fallback);
+  }
+  return fallback;
+}
+
 export function buildOAuthCallbackUrl(nextPath?: string): string {
   const safeNext = getSafeRedirectPath(nextPath, '/');
   return `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;

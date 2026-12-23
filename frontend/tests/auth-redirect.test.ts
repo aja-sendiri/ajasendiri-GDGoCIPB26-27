@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { getSafeRedirectPath } from '../src/lib/auth-redirect';
+import { getSafeRedirectPath, resolvePublicRedirectTarget } from '../src/lib/auth-redirect';
 
 describe('getSafeRedirectPath', () => {
   test('allows safe relative paths and preserves query and hash', () => {
@@ -80,5 +80,35 @@ describe('getSafeRedirectPath', () => {
 
   test('resolves safe traversal outside auth routes', () => {
     expect(getSafeRedirectPath('/foo/../approvals')).toBe('/approvals');
+  });
+});
+
+describe('resolvePublicRedirectTarget', () => {
+  test('prefers state.from over nextParam', () => {
+    expect(resolvePublicRedirectTarget({ from: '/settings' }, '/approvals')).toBe('/settings');
+  });
+
+  test('falls back to sanitized nextParam when state is empty or invalid', () => {
+    expect(resolvePublicRedirectTarget(null, '/approvals?tab=approved')).toBe(
+      '/approvals?tab=approved',
+    );
+    expect(resolvePublicRedirectTarget({ other: '/settings' }, '/approvals?tab=approved')).toBe(
+      '/approvals?tab=approved',
+    );
+    expect(resolvePublicRedirectTarget({ from: 'https://evil.example' }, '/approvals')).toBe(
+      '/approvals',
+    );
+  });
+
+  test('rejects dangerous nextParam values and falls back to root', () => {
+    expect(resolvePublicRedirectTarget(null, 'https://evil.example')).toBe('/');
+    expect(resolvePublicRedirectTarget(null, '//evil.example')).toBe('/');
+    expect(resolvePublicRedirectTarget(null, '/auth')).toBe('/');
+    expect(resolvePublicRedirectTarget(null, '/auth/callback')).toBe('/');
+  });
+
+  test('returns fallback when both state and nextParam are empty', () => {
+    expect(resolvePublicRedirectTarget(null, null)).toBe('/');
+    expect(resolvePublicRedirectTarget(undefined, null, '/settings')).toBe('/settings');
   });
 });
