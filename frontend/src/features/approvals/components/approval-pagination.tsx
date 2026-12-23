@@ -1,0 +1,120 @@
+import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  APPROVAL_PAGE_LIMITS,
+  computeApprovalsRange,
+  computeApprovalsReachableTotalPages,
+  computeApprovalsTotalPages,
+  type ApprovalsUrlLimit,
+} from '../hooks/approvals-url-state';
+
+export interface ApprovalPaginationProps {
+  readonly total: number;
+  readonly page: number;
+  readonly limit: ApprovalsUrlLimit;
+  readonly isBusy?: boolean;
+  readonly onPageChange: (nextPage: number) => void;
+  readonly onLimitChange: (nextLimit: ApprovalsUrlLimit) => void;
+}
+
+const NUMBER_FORMATTER = new Intl.NumberFormat('id-ID');
+
+export function ApprovalPagination({
+  total,
+  page,
+  limit,
+  isBusy = false,
+  onPageChange,
+  onLimitChange,
+}: ApprovalPaginationProps) {
+  if (total <= 0) {
+    return null;
+  }
+
+  const range = computeApprovalsRange(total, page, limit);
+  if (range === null) {
+    return null;
+  }
+
+  const totalPages = computeApprovalsTotalPages(total, limit);
+  const maxReachablePage = computeApprovalsReachableTotalPages(total, limit);
+  const canGoPrevious = page > 1 && !isBusy;
+  const canGoNext = page < maxReachablePage && !isBusy;
+
+  function handleLimitChange(rawValue: string): void {
+    const parsed = Number.parseInt(rawValue, 10);
+    const matched = APPROVAL_PAGE_LIMITS.find((item) => item === parsed);
+    if (matched !== undefined) {
+      onLimitChange(matched);
+    }
+  }
+
+  return (
+    <nav
+      aria-label="Navigasi halaman persetujuan"
+      className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground md:flex-row md:items-center md:justify-between"
+    >
+      <p className="text-muted-foreground tabular-nums">
+        Menampilkan{' '}
+        <span className="font-medium text-foreground">
+          {NUMBER_FORMATTER.format(range.start)}-{NUMBER_FORMATTER.format(range.end)}
+        </span>{' '}
+        dari{' '}
+        <span className="font-medium text-foreground">{NUMBER_FORMATTER.format(total)}</span>{' '}
+        draf
+      </p>
+
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <select
+          value={limit}
+          onChange={(event) => handleLimitChange(event.target.value)}
+          disabled={isBusy}
+          aria-label="Jumlah draf per halaman"
+          className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-9 sm:w-44 sm:flex-none"
+        >
+          {APPROVAL_PAGE_LIMITS.map((option) => (
+            <option key={option} value={option}>
+              {option} per halaman
+            </option>
+          ))}
+        </select>
+
+        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:text-sm">
+          Halaman{' '}
+          <span className="font-medium text-foreground">{NUMBER_FORMATTER.format(page)}</span>{' '}
+          dari{' '}
+          <span className="font-medium text-foreground">
+            {NUMBER_FORMATTER.format(totalPages)}
+          </span>
+        </span>
+
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canGoPrevious}
+            onClick={() => onPageChange(page - 1)}
+            aria-label="Halaman sebelumnya"
+            className="min-h-11 flex-1 cursor-pointer disabled:cursor-not-allowed sm:min-h-9 sm:flex-none"
+          >
+            <ChevronLeftIcon data-icon="inline-start" />
+            Sebelumnya
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canGoNext}
+            onClick={() => onPageChange(page + 1)}
+            aria-label="Halaman berikutnya"
+            className="min-h-11 flex-1 cursor-pointer disabled:cursor-not-allowed sm:min-h-9 sm:flex-none"
+          >
+            Berikutnya
+            <ChevronRightIcon data-icon="inline-end" />
+          </Button>
+        </div>
+      </div>
+    </nav>
+  );
+}

@@ -17,6 +17,8 @@ export { ApprovalDetailSheet } from './components/approval-detail-sheet';
 export type { ApprovalDetailSheetProps } from './components/approval-detail-sheet';
 export { ApprovalList } from './components/approval-list';
 export type { ApprovalListProps } from './components/approval-list';
+export { ApprovalPagination } from './components/approval-pagination';
+export type { ApprovalPaginationProps } from './components/approval-pagination';
 export { ApprovalPayloadPreview } from './components/approval-payload-preview';
 export type { ApprovalPayloadPreviewProps } from './components/approval-payload-preview';
 export { ApprovalToolbar } from './components/approval-toolbar';
@@ -25,6 +27,39 @@ export type {
   ApprovalToolbarProps,
 } from './components/approval-toolbar';
 export { useApprovals } from './hooks/useApprovals';
+export { useApprovalsUrlState } from './hooks/useApprovalsUrlState';
+export type { UseApprovalsUrlStateResult } from './hooks/useApprovalsUrlState';
+export {
+  APPROVAL_PAGE_LIMITS,
+  APPROVAL_URL_ACTION_TYPES,
+  APPROVAL_URL_TABS,
+  DEFAULT_APPROVAL_ACTION_TYPE,
+  DEFAULT_APPROVAL_LIMIT,
+  DEFAULT_APPROVAL_STATUS,
+  DEFAULT_APPROVALS_LIST_QUERY,
+  MAX_APPROVALS_OFFSET,
+  approvalsDraftParser,
+  approvalsLimitParser,
+  approvalsListParsers,
+  approvalsStatusParser,
+  approvalsTypeParser,
+  areApprovalsListQueriesEqual,
+  buildResetFiltersPatch,
+  clampApprovalsPage,
+  computeApprovalsOffset,
+  computeApprovalsRange,
+  computeApprovalsReachableTotalPages,
+  computeApprovalsTotalPages,
+  computeMaxApprovalsPage,
+  isApprovalsPageOutOfRange,
+  resolveDraftParamState,
+} from './hooks/approvals-url-state';
+export type {
+  ApprovalsListQueryInput,
+  ApprovalsRange,
+  ApprovalsUrlLimit,
+  DraftParamState,
+} from './hooks/approvals-url-state';
 export {
   APPROVALS_FALLBACK_POLL_MS,
   APPROVALS_REALTIME_DEBOUNCE_MS,

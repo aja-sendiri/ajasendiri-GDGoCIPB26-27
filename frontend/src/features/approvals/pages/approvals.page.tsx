@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ShieldCheckIcon } from 'lucide-react';
 import { PageHeader } from '@/components/custom/page-header';
 import { StatusBadge } from '@/components/custom/status-badge';
@@ -8,8 +7,8 @@ import { getApprovalById } from '../api/getApprovalById';
 import { ApprovalDetailSheet } from '../components/approval-detail-sheet';
 import { ApprovalList } from '../components/approval-list';
 import type { UseApprovalsResult } from '../hooks/useApprovals';
+import { useApprovalsUrlState } from '../hooks/useApprovalsUrlState';
 import type { ActionDraft, ActionDraftDetail } from '../types/schema';
-import { isValidDraftUuid } from '../utils/approval-formatters';
 
 export interface ApprovalsPageProps {
   readonly approvals: UseApprovalsResult;
@@ -23,11 +22,43 @@ interface RemoteDraftState {
 }
 
 export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const urlState = useApprovalsUrlState();
   const [remoteState, setRemoteState] = useState<RemoteDraftState | null>(null);
-  const rawDraftId = searchParams.get('draft');
-  const hasDraftParam = rawDraftId !== null && rawDraftId.trim() !== '';
-  const validDraftId = isValidDraftUuid(rawDraftId) ? rawDraftId.trim() : null;
+  const previousWorkspaceIdRef = useRef<string | null>(approvals.activeWorkspaceId);
+  const { syncListQuery, clearListQuery, activeWorkspaceId } = approvals;
+  const {
+    listQuery,
+    draftState,
+    page: urlPage,
+    setPage,
+    openDraft,
+    closeDraft,
+  } = urlState;
+  const { hasDraftParam, validDraftId, isInvalidDraftParam } = draftState;
+
+  useLayoutEffect(() => {
+    const previousWorkspaceId = previousWorkspaceIdRef.current;
+    previousWorkspaceIdRef.current = activeWorkspaceId;
+    const workspaceSwitched =
+      previousWorkspaceId !== null &&
+      activeWorkspaceId !== null &&
+      previousWorkspaceId !== activeWorkspaceId;
+
+    if (workspaceSwitched && urlPage !== 1) {
+      setPage(1);
+      syncListQuery({ ...listQuery, offset: 0 });
+      return;
+    }
+
+    syncListQuery(listQuery);
+  }, [activeWorkspaceId, listQuery, setPage, syncListQuery, urlPage]);
+
+  useEffect(() => {
+    return () => {
+      clearListQuery();
+    };
+  }, [clearListQuery]);
+
   const cachedDraft =
     validDraftId !== null
       ? approvals.filteredItems.find((item) => item.id === validDraftId) ?? null
@@ -82,16 +113,9 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
 
   const handleSelectDraft = useCallback(
     (draft: ActionDraft) => {
-      setSearchParams(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          next.set('draft', draft.id);
-          return next;
-        },
-        { replace: false },
-      );
+      openDraft(draft.id);
     },
-    [setSearchParams],
+    [openDraft],
   );
 
   const handleSheetOpenChange = useCallback(
@@ -99,16 +123,9 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
       if (open) {
         return;
       }
-      setSearchParams(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          next.delete('draft');
-          return next;
-        },
-        { replace: true },
-      );
+      closeDraft();
     },
-    [setSearchParams],
+    [closeDraft],
   );
 
   const matchedRemote =
@@ -131,11 +148,13 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
     matchedRemote === null;
   const detailErrorMessage = !hasDraftParam
     ? null
-    : validDraftId === null
+    : isInvalidDraftParam
       ? 'ID draf pada tautan tidak valid.'
       : cachedDraft !== null
         ? null
         : (matchedRemote?.errorMessage ?? null);
+  const totalCount =
+    approvals.meta?.total ?? approvals.counts[urlState.status] ?? approvals.filteredItems.length;
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -152,12 +171,18 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
       />
       <ApprovalList
         status={approvals.status}
-        activeTab={approvals.activeTab}
-        onTabChange={approvals.setActiveTab}
-        actionTypeFilter={approvals.actionTypeFilter}
-        onActionTypeFilterChange={approvals.setActionTypeFilter}
-        searchQuery={approvals.searchQuery}
-        onSearchQueryChange={approvals.setSearchQuery}
+        activeTab={urlState.status}
+        onTabChange={urlState.setStatus}
+        actionTypeFilter={urlState.type}
+        onActionTypeFilterChange={urlState.setType}
+        searchQuery={urlState.q}
+        onSearchQueryChange={urlState.setSearchQuery}
+        onResetFilters={urlState.resetFilters}
+        page={urlState.page}
+        limit={urlState.limit}
+        totalCount={totalCount}
+        onPageChange={urlState.setPage}
+        onLimitChange={urlState.setLimit}
         counts={approvals.counts}
         items={approvals.filteredItems}
         errorMessage={approvals.errorMessage}
