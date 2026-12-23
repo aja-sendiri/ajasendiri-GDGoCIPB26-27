@@ -32,7 +32,7 @@ export function MainLayout({
         <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-4">
           <div className="flex min-w-0 items-center gap-2">
             <SidebarTrigger className="size-10 sm:size-7" />
-            <Separator orientation="vertical" className="h-4" />
+            <Separator orientation="vertical" className="h-4 data-vertical:self-center" />
             <span className="truncate text-sm font-medium text-muted-foreground">{pageTitle}</span>
           </div>
           <div className="flex items-center gap-1">
@@ -54,7 +54,7 @@ export function MainLayout({
                 size="icon"
                 onClick={onSignOut}
                 aria-label="Keluar"
-                className="size-10 sm:size-8"
+                className="size-10 hover:bg-destructive/10 hover:text-red-700 focus-visible:border-destructive/50 focus-visible:ring-destructive/30 sm:size-8 dark:hover:bg-destructive/20 dark:hover:text-red-400"
               >
                 <LogOutIcon />
               </Button>
