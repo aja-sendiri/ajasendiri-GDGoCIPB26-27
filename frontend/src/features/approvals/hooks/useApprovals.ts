@@ -10,8 +10,10 @@ import type {
 } from '../types/schema';
 import { applyDraftTransitionToSnapshot } from './approval-actions';
 import {
+  buildApprovalsQueryKey,
   resolveApprovalTabCounts,
   resolveApprovalsForWorkspace,
+  resolveApprovalsViewStatus,
   shouldApplyApprovalsResponse,
   type ApprovalsViewStatus,
   type ScopedApprovalsSnapshot,
@@ -19,11 +21,7 @@ import {
 import { useApprovalDecision, type ApprovalDecision, type PendingDecision } from './useApprovalDecision';
 import { useApprovalRetry } from './useApprovalRetry';
 import { useApprovalsRealtime } from './useApprovalsRealtime';
-
-import {
-  type ApprovalsListQueryInput,
-  type ApprovalsUrlLimit,
-} from './approvals-url-state';
+import { type ApprovalsListQueryInput, type ApprovalsUrlLimit } from './approvals-url-state';
 import { useApprovalsQueryState } from './useApprovalsQueryState';
 
 export type { ApprovalsViewStatus, ApprovalDecision, PendingDecision };
@@ -67,6 +65,7 @@ export interface UseApprovalsResult {
 
 const INITIAL_STATE: ScopedApprovalsSnapshot = {
   workspaceId: null,
+  queryKey: null,
   status: 'loading',
   items: [],
   meta: null,
@@ -119,10 +118,17 @@ export function useApprovals(
   }, [activeWorkspaceId]);
 
   const resolved = resolveApprovalsForWorkspace(state, activeWorkspaceId, workspaceError);
-  const viewStatus: ApprovalsViewStatus =
-    isWaitingInitialSync && workspaceError === null && activeWorkspaceId !== null
-      ? 'loading'
-      : resolved.status;
+  const activeQueryKey = activeQueryReady
+    ? buildApprovalsQueryKey(activeWorkspaceId, activeTab, actionTypeFilter, debouncedQuery, limit, offset)
+    : null;
+  const viewStatus = resolveApprovalsViewStatus(
+    resolved.status,
+    state.queryKey,
+    activeQueryKey,
+    isWaitingInitialSync,
+    workspaceError,
+    activeWorkspaceId,
+  );
 
   const refresh = useCallback(() => {
     if (activeWorkspaceId === null) {
@@ -130,18 +136,22 @@ export function useApprovals(
       return;
     }
     setState((previous) => {
-      const sameWorkspace = previous.workspaceId === activeWorkspaceId;
+      const sameQuery =
+        previous.workspaceId === activeWorkspaceId &&
+        previous.queryKey === activeQueryKey &&
+        previous.status === 'success';
       return {
         workspaceId: activeWorkspaceId,
-        status: sameWorkspace && previous.status === 'success' ? 'success' : 'loading',
-        items: sameWorkspace && previous.status === 'success' ? previous.items : [],
-        meta: sameWorkspace ? previous.meta : null,
+        queryKey: sameQuery ? previous.queryKey : activeQueryKey,
+        status: sameQuery ? 'success' : 'loading',
+        items: sameQuery ? previous.items : [],
+        meta: previous.workspaceId === activeWorkspaceId ? previous.meta : null,
         errorMessage: null,
         isRefreshing: true,
       };
     });
     setRequestCount((count) => count + 1);
-  }, [activeWorkspaceId, onRetryWorkspace]);
+  }, [activeQueryKey, activeWorkspaceId, onRetryWorkspace]);
 
   useEffect(() => {
     if (activeWorkspaceId === null || !activeQueryReady || isSearchPending) {
@@ -150,6 +160,7 @@ export function useApprovals(
 
     const controller = new AbortController();
     const targetWorkspaceId = activeWorkspaceId;
+    const targetQueryKey = activeQueryKey;
     requestSeqRef.current += 1;
     const seq = requestSeqRef.current;
 
@@ -178,6 +189,7 @@ export function useApprovals(
         if (response.items.length === 0) {
           setState({
             workspaceId: targetWorkspaceId,
+            queryKey: targetQueryKey,
             status: 'empty',
             items: [],
             meta: nextMeta,
@@ -189,6 +201,7 @@ export function useApprovals(
 
         setState({
           workspaceId: targetWorkspaceId,
+          queryKey: targetQueryKey,
           status: 'success',
           items: response.items,
           meta: nextMeta,
@@ -211,6 +224,7 @@ export function useApprovals(
 
         setState((previous) => ({
           workspaceId: targetWorkspaceId,
+          queryKey: targetQueryKey,
           status: 'error',
           items: [],
           meta: previous.workspaceId === targetWorkspaceId ? previous.meta : null,
@@ -225,17 +239,7 @@ export function useApprovals(
     return () => {
       controller.abort();
     };
-  }, [
-    activeWorkspaceId,
-    activeQueryReady,
-    isSearchPending,
-    activeTab,
-    actionTypeFilter,
-    debouncedQuery,
-    limit,
-    offset,
-    requestCount,
-  ]);
+  }, [activeWorkspaceId, activeQueryKey, activeQueryReady, isSearchPending, activeTab, actionTypeFilter, debouncedQuery, limit, offset, requestCount]);
 
   const counts = useMemo<ApprovalTabCounts>(
     () => resolveApprovalTabCounts(resolved.items, resolved.meta),

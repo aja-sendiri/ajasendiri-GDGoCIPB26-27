@@ -8,6 +8,7 @@ export type ApprovalsViewStatus = 'loading' | 'empty' | 'error' | 'success';
 
 export interface ScopedApprovalsSnapshot {
   readonly workspaceId: string | null;
+  readonly queryKey?: string | null;
   readonly status: ApprovalsViewStatus;
   readonly items: readonly ActionDraft[];
   readonly meta: ApprovalsMeta | null;
@@ -127,4 +128,35 @@ export function shouldApplyApprovalsResponse(
   aborted: boolean,
 ): boolean {
   return !aborted && requestSeq === latestSeq && requestWorkspaceId === activeWorkspaceId;
+}
+
+export function buildApprovalsQueryKey(
+  workspaceId: string | null,
+  status: string,
+  actionType: string,
+  query: string,
+  limit: number,
+  offset: number,
+): string | null {
+  if (workspaceId === null) {
+    return null;
+  }
+  return JSON.stringify([workspaceId, status, actionType, query, limit, offset]);
+}
+
+export function resolveApprovalsViewStatus(
+  resolvedStatus: ApprovalsViewStatus,
+  snapshotQueryKey: string | null | undefined,
+  activeQueryKey: string | null,
+  isWaitingInitialSync: boolean,
+  workspaceError: string | null,
+  activeWorkspaceId: string | null,
+): ApprovalsViewStatus {
+  if (activeWorkspaceId === null) {
+    return workspaceError !== null ? 'error' : 'loading';
+  }
+  if (isWaitingInitialSync || activeQueryKey === null || snapshotQueryKey !== activeQueryKey) {
+    return 'loading';
+  }
+  return resolvedStatus;
 }

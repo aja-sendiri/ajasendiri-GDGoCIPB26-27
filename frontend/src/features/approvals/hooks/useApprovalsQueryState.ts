@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DEFAULT_SEARCH_DEBOUNCE_MS } from '@/lib/url-state';
 import type { ApprovalActionTypeFilter } from '../components/approval-toolbar';
 import type { ApprovalTab } from '../types/schema';
 import {
@@ -7,8 +8,6 @@ import {
   type ApprovalsListQueryInput,
   type ApprovalsUrlLimit,
 } from './approvals-url-state';
-
-const SEARCH_DEBOUNCE_MS = 250;
 
 export interface UseApprovalsQueryStateResult {
   readonly activeTab: ApprovalTab;
@@ -92,7 +91,7 @@ export function useApprovalsQueryState(
     const trimmed = searchQuery.trim();
     const timer = setTimeout(() => {
       setDebouncedQuery(trimmed);
-    }, trimmed === '' ? 0 : SEARCH_DEBOUNCE_MS);
+    }, trimmed === '' ? 0 : DEFAULT_SEARCH_DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
     };

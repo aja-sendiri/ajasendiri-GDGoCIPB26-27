@@ -104,6 +104,8 @@ export function ApprovalList({
   const totalPages = computeApprovalsTotalPages(totalCount, limit);
   const maxReachablePage = computeApprovalsReachableTotalPages(totalCount, limit);
   const isPageOutOfRange =
+    status !== 'loading' &&
+    status !== 'error' &&
     (status === 'empty' || items.length === 0) &&
     isApprovalsPageOutOfRange(totalCount, page, limit);
   const showPagination =
