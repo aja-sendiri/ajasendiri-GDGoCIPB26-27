@@ -20,6 +20,7 @@ interface AuthenticatedShellProps {
 
 function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
   const { pathname } = useLocation();
+  const isApprovalsRoute = pathname === '/approvals' || pathname === '/approvals/';
   const { user, signOut } = useAuth();
   const {
     activeWorkspaceId,
@@ -28,6 +29,7 @@ function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
     refreshWorkspaces,
   } = useWorkspace();
   const approvals = useApprovals(activeWorkspaceId, {
+    deferListFetch: isApprovalsRoute,
     workspaceError:
       workspaceError ??
       (!workspaceLoading && activeWorkspaceId === null

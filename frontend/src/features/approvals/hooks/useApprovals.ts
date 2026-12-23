@@ -20,12 +20,19 @@ import { useApprovalDecision, type ApprovalDecision, type PendingDecision } from
 import { useApprovalRetry } from './useApprovalRetry';
 import { useApprovalsRealtime } from './useApprovalsRealtime';
 
+import {
+  type ApprovalsListQueryInput,
+  type ApprovalsUrlLimit,
+} from './approvals-url-state';
+import { useApprovalsQueryState } from './useApprovalsQueryState';
+
 export type { ApprovalsViewStatus, ApprovalDecision, PendingDecision };
 export type ApprovalTabCounts = ApprovalStatusCounts;
 
 export interface UseApprovalsOptions {
   readonly workspaceError?: string | null | undefined;
   readonly onRetryWorkspace?: (() => void) | undefined;
+  readonly deferListFetch?: boolean | undefined;
 }
 
 export interface UseApprovalsResult {
@@ -37,6 +44,10 @@ export interface UseApprovalsResult {
   readonly setActionTypeFilter: (value: ApprovalActionTypeFilter) => void;
   readonly searchQuery: string;
   readonly setSearchQuery: (value: string) => void;
+  readonly limit: ApprovalsUrlLimit;
+  readonly offset: number;
+  readonly syncListQuery: (query: ApprovalsListQueryInput) => void;
+  readonly clearListQuery: () => void;
   readonly counts: ApprovalTabCounts;
   readonly pendingCount: number;
   readonly meta: ApprovalsMeta | null;
@@ -53,8 +64,6 @@ export interface UseApprovalsResult {
   readonly retryDraft: (draft: ActionDraft) => void;
   readonly refresh: () => void;
 }
-
-const SEARCH_DEBOUNCE_MS = 250;
 
 const INITIAL_STATE: ScopedApprovalsSnapshot = {
   workspaceId: null,
@@ -83,29 +92,37 @@ export function useApprovals(
 ): UseApprovalsResult {
   const workspaceError = options?.workspaceError ?? null;
   const onRetryWorkspace = options?.onRetryWorkspace;
+  const deferListFetch = options?.deferListFetch ?? false;
   const [state, setState] = useState<ScopedApprovalsSnapshot>(INITIAL_STATE);
-  const [activeTab, setActiveTab] = useState<ApprovalTab>('pending_review');
-  const [actionTypeFilter, setActionTypeFilter] = useState<ApprovalActionTypeFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [requestCount, setRequestCount] = useState(0);
   const activeWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
   const requestSeqRef = useRef(0);
+  const {
+    activeTab,
+    actionTypeFilter,
+    searchQuery,
+    debouncedQuery,
+    limit,
+    offset,
+    activeQueryReady,
+    isSearchPending,
+    isWaitingInitialSync,
+    setActiveTab,
+    setActionTypeFilter,
+    setSearchQuery,
+    syncListQuery,
+    clearListQuery,
+  } = useApprovalsQueryState(deferListFetch);
 
   useEffect(() => {
     activeWorkspaceIdRef.current = activeWorkspaceId;
   }, [activeWorkspaceId]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedQuery(searchQuery.trim());
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [searchQuery]);
-
   const resolved = resolveApprovalsForWorkspace(state, activeWorkspaceId, workspaceError);
+  const viewStatus: ApprovalsViewStatus =
+    isWaitingInitialSync && workspaceError === null && activeWorkspaceId !== null
+      ? 'loading'
+      : resolved.status;
 
   const refresh = useCallback(() => {
     if (activeWorkspaceId === null) {
@@ -127,7 +144,7 @@ export function useApprovals(
   }, [activeWorkspaceId, onRetryWorkspace]);
 
   useEffect(() => {
-    if (activeWorkspaceId === null) {
+    if (activeWorkspaceId === null || !activeQueryReady || isSearchPending) {
       return;
     }
 
@@ -142,6 +159,8 @@ export function useApprovals(
           status: activeTab,
           ...(actionTypeFilter !== 'all' ? { action_type: actionTypeFilter } : {}),
           ...(debouncedQuery !== '' ? { q: debouncedQuery } : {}),
+          limit,
+          offset,
         });
         if (
           !shouldApplyApprovalsResponse(
@@ -206,7 +225,17 @@ export function useApprovals(
     return () => {
       controller.abort();
     };
-  }, [activeWorkspaceId, activeTab, actionTypeFilter, debouncedQuery, requestCount]);
+  }, [
+    activeWorkspaceId,
+    activeQueryReady,
+    isSearchPending,
+    activeTab,
+    actionTypeFilter,
+    debouncedQuery,
+    limit,
+    offset,
+    requestCount,
+  ]);
 
   const counts = useMemo<ApprovalTabCounts>(
     () => resolveApprovalTabCounts(resolved.items, resolved.meta),
@@ -266,13 +295,17 @@ export function useApprovals(
 
   return {
     activeWorkspaceId,
-    status: resolved.status,
+    status: viewStatus,
     activeTab,
     setActiveTab,
     actionTypeFilter,
     setActionTypeFilter,
     searchQuery,
     setSearchQuery,
+    limit,
+    offset,
+    syncListQuery,
+    clearListQuery,
     counts,
     pendingCount: counts.pending_review,
     meta: resolved.meta,
