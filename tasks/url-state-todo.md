@@ -46,7 +46,9 @@ Branch: `feat/url-state` (base `origin/main` @ `e142356`). Do not push or open a
 
 ## Phase 3: Deferred Route Integrations (Waiting for PR #30 Merge)
 
-- [ ] **T-U5** Wire `ApprovalsPage` (`/approvals`) to `useListQueryState` / `nuqs` after PR #30 (`feat/approval`) merges into `main`.
-  - Keep URL state strictly inside `ApprovalsPage` (never inside `AuthenticatedShell` or global `useApprovals`).
-  - Sync safe params (`tab`, `q`, `page`, `limit`, `sort`, `order`, optional `status`/`type`/`selected` UUID).
+- [x] **T-U5** Wire `ApprovalsPage` (`/approvals`) to `nuqs` after PR #30 (`feat/approval`) merges into `main`.
+  - Keep URL state strictly inside `ApprovalsPage` via `useApprovalsUrlState` (never inside `AuthenticatedShell` or global `useApprovals`).
+  - Sync safe params (`status`, `type`, `q`, `page`, `limit`, `draft` UUID; `sort`/`order` deferred because `GET /api/approvals` does not support them yet).
+  - Add responsive Indonesian pagination UI (`page`/`limit` mapped to backend `offset`/`limit`, default `limit=50`, options `[20, 50, 100]`, max offset `10_000`) and atomic reset `{ type: 'all', q: '', page: 1 }`.
+  - Preserve `history: 'push'` for opening `?draft=<uuid>` (close uses `replace: true`), `history: 'replace'` for filters/pagination, and invalid `?draft=` error alert via `useOptimisticSearchParams()`.
 - [ ] **T-U6** Wire `FilesPage` (`/files`) and `NotificationsPage` (`/notifications`) to `useListQueryState` when their UIs are implemented (after PR #29 merges for notifications).
