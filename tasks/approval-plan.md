@@ -55,10 +55,10 @@ Verified against live manifest versions (`@supabase/supabase-js ^2.120.1`, `reac
 - [x] `CP1`: Backend and frontend verification clean, `check:file-size` passing, zero new comments/em dashes/unsafe casts
 
 ### Phase 2: Rejection Reasons, Retries, Action Previews, and Detail Sheet
-- [ ] `T4`: Optional `decision_note` (`rejection_reason`) on reject + dialog with `Textarea`
-- [ ] `T5`: `POST /api/approvals/:id/retry` (`failed` -> `approved`, versioned job key) + UI retry button
-- [ ] `T6`: Specific previews for all 6 `action_type` values + right `Sheet` detail drawer + `?draft=<uuid>` deep-link + `confidence_score`/`risk_level` visuals
-- [ ] `CP2`: End-to-end review flow verified via focused unit tests and build
+- [x] `T4`: Optional `decision_note` (`rejection_reason`) on reject + dialog with `Textarea`
+- [x] `T5`: `POST /api/approvals/:id/retry` (`failed` -> `approved`, versioned job key) + UI retry button
+- [x] `T6`: Specific previews for all 6 `action_type` values + right `Sheet` detail drawer + `?draft=<uuid>` deep-link + `confidence_score`/`risk_level` visuals
+- [x] `CP2`: End-to-end review flow verified via focused unit tests and build
 
 ### Phase 3: Enriched Relations, Realtime Status, and Final Verification
 - [ ] `T7`: Enrich `GET /api/approvals/:id` with concise `contact`, `context_file` metadata + signed URL helper, and `action_draft` audit trail summary

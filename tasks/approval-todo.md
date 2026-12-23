@@ -52,7 +52,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 
 ## Phase 2: Rejection Reasons, Retries, Action Previews, and Detail Sheet
 
-### [ ] T4: Rejection reason (`decision_note`) on reject decision
+### [x] T4: Rejection reason (`decision_note`) on reject decision
 - **Description:** Accept optional `decision_note` (max 500 chars) on `PATCH /api/approvals/:id/decision`, persist `rejection_reason` and include it in audit metadata, and replace the plain reject confirm dialog with a focused reject dialog using `textarea` UI primitive.
 - **Acceptance criteria:**
   1. `PATCH /api/approvals/:id/decision` persists `rejection_reason` when `decision === 'reject'` and rejects invalid length with `400`.
@@ -63,7 +63,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 - **Files likely touched:** `backend/src/modules/approvals/approvals.request.ts`, `backend/src/modules/approvals/approvals.service.ts`, `frontend/src/components/ui/textarea.tsx`, `frontend/src/features/approvals/components/approval-reject-dialog.tsx`, `frontend/src/features/approvals/api/decideApproval.ts`
 - **Estimated scope:** `M`
 
-### [ ] T5: Retry failed drafts with versioned job idempotency key
+### [x] T5: Retry failed drafts with versioned job idempotency key
 - **Description:** Add `POST /api/approvals/:id/retry` (`requireAuthStrict`, `requireWorkspace`) transitioning `failed` -> `approved` atomically, incrementing `retry_count`, recording `approval_retried` in `audit_logs`, and enqueueing `execute_approved_action` with `exec:${id}:retry:${nextRetryCount}`. Add retry button and confirmation UI.
 - **Acceptance criteria:**
   1. Non-`failed` drafts return `409`; missing/cross-workspace drafts return `404`.
@@ -74,7 +74,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 - **Files likely touched:** `backend/src/modules/approvals/approvals.route.ts`, `backend/src/modules/approvals/approvals.controller.ts`, `backend/src/modules/approvals/approvals.service.ts`, `frontend/src/features/approvals/api/retryApproval.ts`, `frontend/src/features/approvals/components/approval-card.tsx`
 - **Estimated scope:** `M`
 
-### [ ] T6: Action-specific previews, right `Sheet` detail drawer, and `?draft=<uuid>` deep-link
+### [x] T6: Action-specific previews, right `Sheet` detail drawer, and `?draft=<uuid>` deep-link
 - **Description:** Render tailored previews for all 6 `action_type` values from validated `payload`, add visual `confidence_score` and `risk_level` indicators, and open draft details in a right-side `Sheet` synchronized with `?draft=<uuid>` via `useSearchParams`.
 - **Acceptance criteria:**
   1. All 6 `action_type` values show tailored structured previews (items table/list, reference number, message body) with safe fallback for partial payloads.
@@ -85,7 +85,7 @@ Rules: Max 5 files per task, scopes strictly `S`/`M`, atomic Conventional Commit
 - **Files likely touched:** `frontend/src/features/approvals/components/approval-payload-preview.tsx`, `frontend/src/features/approvals/components/approval-detail-sheet.tsx`, `frontend/src/features/approvals/components/approval-card.tsx`, `frontend/src/features/approvals/pages/approvals.page.tsx`, `frontend/tests/approvals.test.ts`
 - **Estimated scope:** `M`
 
-### [ ] CP2: Checkpoint Phase 2
+### [x] CP2: Checkpoint Phase 2
 - **Verification:**
   - Deep-link `?draft=<uuid>`, tailored 6-type previews, reject reason persistence, and failed retry flow pass unit tests and builds cleanly.
 
