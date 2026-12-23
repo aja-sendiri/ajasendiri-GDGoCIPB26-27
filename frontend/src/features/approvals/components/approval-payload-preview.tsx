@@ -42,7 +42,7 @@ function renderStockItems(items: readonly ParsedPayloadItem[]) {
                 <p className="text-xs text-muted-foreground">Alasan: {item.reason}</p>
               )}
             </div>
-            <span className="shrink-0 font-mono text-xs font-medium text-foreground tabular-nums">
+            <span className="shrink-0 text-xs font-medium text-foreground tabular-nums">
               {deltaLabel}
             </span>
           </li>
@@ -75,7 +75,7 @@ function renderLineItems(items: readonly ParsedPayloadItem[]) {
               </p>
             </div>
             {subtotal !== null && (
-              <span className="shrink-0 font-mono text-xs font-medium text-foreground tabular-nums">
+              <span className="shrink-0 text-xs font-medium text-foreground tabular-nums">
                 {formatRupiahId(subtotal)}
               </span>
             )}

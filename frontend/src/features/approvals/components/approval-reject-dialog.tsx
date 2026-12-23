@@ -91,7 +91,7 @@ export function ApprovalRejectDialog({
             rows={3}
           />
           <div className="flex justify-end">
-            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+            <span className="text-xs text-muted-foreground tabular-nums">
               {reason.length}/{MAX_REJECTION_REASON_LENGTH}
             </span>
           </div>
