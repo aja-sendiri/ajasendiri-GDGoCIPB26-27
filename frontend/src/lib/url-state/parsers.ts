@@ -9,7 +9,7 @@ import {
 export const DEFAULT_PAGE = 1;
 export const DEFAULT_LIMIT = 20;
 export const ALLOWED_PAGE_LIMITS = [20, 50, 100] as const;
-export const DEFAULT_SEARCH_DEBOUNCE_MS = 250;
+export const DEFAULT_SEARCH_DEBOUNCE_MS = 500;
 export const DEFAULT_SEARCH_MAX_LENGTH = 100;
 
 export const SORT_ORDERS = ['asc', 'desc'] as const;
