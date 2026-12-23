@@ -25,6 +25,18 @@ export type {
   ApprovalToolbarProps,
 } from './components/approval-toolbar';
 export { useApprovals } from './hooks/useApprovals';
+export {
+  APPROVALS_FALLBACK_POLL_MS,
+  APPROVALS_REALTIME_DEBOUNCE_MS,
+  buildApprovalsRealtimeFilter,
+  createDebouncedNotifier,
+  shouldPollApprovals,
+  useApprovalsRealtime,
+} from './hooks/useApprovalsRealtime';
+export type {
+  RealtimeChannelHealth,
+  UseApprovalsRealtimeOptions,
+} from './hooks/useApprovalsRealtime';
 export type {
   ApprovalDecision,
   ApprovalTabCounts,

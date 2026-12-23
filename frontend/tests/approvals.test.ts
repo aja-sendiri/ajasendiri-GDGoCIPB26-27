@@ -15,6 +15,11 @@ import {
   isValidDraftUuid,
   parsePayloadPreview,
 } from '../src/features/approvals/utils/approval-formatters';
+import {
+  buildApprovalsRealtimeFilter,
+  createDebouncedNotifier,
+  shouldPollApprovals,
+} from '../src/features/approvals/hooks/useApprovalsRealtime';
 import { applyDraftTransitionToSnapshot } from '../src/features/approvals/hooks/approval-actions';
 import {
   resolveApprovalTabCounts,
@@ -427,5 +432,32 @@ describe('approvals workspace scoping', () => {
     });
     expect(parsed.success).toBe(true);
     expect(actionDraftDetailSchema.safeParse(SAMPLE_DRAFT).success).toBe(true);
+  });
+
+  test('realtime filter sanitizer, fallback polling policy, and debounce cleanup work accurately', async () => {
+    expect(buildApprovalsRealtimeFilter(WS_A)).toBe(`workspace_id=eq.${WS_A}`);
+    expect(buildApprovalsRealtimeFilter('not-a-uuid')).toBeNull();
+    expect(buildApprovalsRealtimeFilter(null)).toBeNull();
+
+    expect(shouldPollApprovals({ approved: 0, executing: 0 }, 'subscribed', true)).toBe(false);
+    expect(shouldPollApprovals({ approved: 1, executing: 0 }, 'subscribed', true)).toBe(true);
+    expect(shouldPollApprovals({ approved: 0, executing: 1 }, 'subscribed', true)).toBe(true);
+    expect(shouldPollApprovals({ approved: 0, executing: 0 }, 'unavailable', true)).toBe(true);
+    expect(shouldPollApprovals({ approved: 1, executing: 1 }, 'unavailable', false)).toBe(false);
+
+    let callCount = 0;
+    const notifier = createDebouncedNotifier(() => {
+      callCount += 1;
+    }, 20);
+    notifier.trigger();
+    notifier.trigger();
+    notifier.trigger();
+    await new Promise((resolve) => setTimeout(resolve, 45));
+    expect(callCount).toBe(1);
+
+    notifier.trigger();
+    notifier.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 45));
+    expect(callCount).toBe(1);
   });
 });

@@ -16,12 +16,9 @@ import {
   type ApprovalsViewStatus,
   type ScopedApprovalsSnapshot,
 } from './approvals-state';
-import {
-  useApprovalDecision,
-  type ApprovalDecision,
-  type PendingDecision,
-} from './useApprovalDecision';
+import { useApprovalDecision, type ApprovalDecision, type PendingDecision } from './useApprovalDecision';
 import { useApprovalRetry } from './useApprovalRetry';
+import { useApprovalsRealtime } from './useApprovalsRealtime';
 
 export type { ApprovalsViewStatus, ApprovalDecision, PendingDecision };
 export type ApprovalTabCounts = ApprovalStatusCounts;
@@ -254,6 +251,16 @@ export function useApprovals(
     activeWorkspaceId,
     activeWorkspaceIdRef,
     onRetrySuccess: handleRetrySuccess,
+  });
+
+  const handleRealtimeChange = useCallback(() => {
+    setRequestCount((count) => count + 1);
+  }, []);
+
+  useApprovalsRealtime({
+    activeWorkspaceId,
+    counts,
+    onChange: handleRealtimeChange,
   });
 
   return {
