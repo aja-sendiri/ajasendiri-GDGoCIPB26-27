@@ -126,6 +126,7 @@ export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
   async function enqueueJob(
     jobType: JobType,
     workspaceId: string,
+    owner: { readonly userId: string; readonly refId: string },
     payload: Record<string, unknown>,
     idempotencyKey: string,
     options?: EnqueueJobOptions,
@@ -136,11 +137,20 @@ export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
     const serializedPayload = JSON.stringify(payload);
 
     const inserted = await target.query(
-      `insert into public.job_queue (job_type, workspace_id, payload, idempotency_key, status, attempts, max_attempts, run_after)
-       values ($1, $2, $3::jsonb, $4, 'queued', 0, $5, $6::timestamptz)
+      `insert into public.job_queue (job_type, workspace_id, payload, idempotency_key, status, attempts, max_attempts, run_after, user_id, ref_id)
+       values ($1, $2, $3::jsonb, $4, 'queued', 0, $5, $6::timestamptz, $7, $8)
        on conflict (idempotency_key) do nothing
        returning ${JOB_COLUMNS}`,
-      [jobType, workspaceId, serializedPayload, idempotencyKey, maxAttempts, runAfterIso],
+      [
+        jobType,
+        workspaceId,
+        serializedPayload,
+        idempotencyKey,
+        maxAttempts,
+        runAfterIso,
+        owner.userId,
+        owner.refId,
+      ],
     );
 
     if (inserted[0] !== undefined) {
@@ -168,6 +178,7 @@ export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
       return enqueueJob(
         'agent_run',
         payload.workspace_id,
+        { userId: payload.user_id, refId: payload.run_id },
         {
           run_id: payload.run_id,
           conversation_id: payload.conversation_id,
@@ -188,6 +199,7 @@ export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
       return enqueueJob(
         'execute_approved_action',
         payload.workspace_id,
+        { userId: payload.user_id, refId: payload.draft_id },
         {
           draft_id: payload.draft_id,
           user_id: payload.user_id,
@@ -233,6 +245,7 @@ export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
       const rows = await executor.query(
         `update public.job_queue
          set status = 'completed',
+             progress = 100,
              locked_at = null,
              locked_until = null,
              worker_id = null
