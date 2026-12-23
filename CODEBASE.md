@@ -46,5 +46,5 @@ Compact architecture index for **Artha** (`main` branch). Read the linked doc un
 - **No CI workflow:** `.github/workflows/` does not exist yet; run backend and frontend verification scripts locally.
 - **Frontend toolchain:** `frontend/` runs on `vite-plus` (`vp dev`, `vp build`, `vp preview`, lint-only `vp check` via `check.fmt: false` and `tsc -b` in `build`) plus `bun test` (`bun run test`).
 - **Relative imports in `approvals`:** `frontend/src/features/approvals/` still uses `../` imports instead of `@/` (tracked for a separate refactor).
-- **Waiting on follow-up tasks:** Live Postgres / AI provider smoke tests (`DATABASE_URL` and AI credentials are not configured in this worktree) and applying `2026-12-22_230000_create_workspaces_and_scope_tables.sql` to remote Supabase.
+- **Waiting on follow-up tasks:** Live Postgres / AI provider smoke tests (`DATABASE_URL` and AI credentials are not configured in this worktree) and applying `2026-12-22_230000_create_workspaces_and_scope_tables.sql` plus `2026-12-23_105000_add_approval_notes_and_execution_error.sql` to remote Supabase.
 - **Language alignment follow-up:** `frontend/src/config/navigation.ts` uses `'Approval'` and incoming auth work uses English UI/email copy; align user-facing text to Bahasa Indonesia per [AGENTS.md](AGENTS.md) when integrating.

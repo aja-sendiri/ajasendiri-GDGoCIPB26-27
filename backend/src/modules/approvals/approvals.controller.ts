@@ -1,19 +1,25 @@
 import type { Context } from 'hono';
 import { successResponse } from '../../helpers/response.js';
 import type { WorkspaceVariables } from '../../middleware/workspace.js';
+import { resolveApprovalDetailRelations } from './approvals.detail.js';
 import {
   parseApprovalDecisionRequest,
   parseApprovalIdParam,
   parseCreateApprovalRequest,
   parseListApprovalsRequest,
 } from './approvals.request.js';
-import { toApprovalResource, toApprovalsListResource } from './approvals.resource.js';
+import {
+  toApprovalDetailResource,
+  toApprovalResource,
+  toApprovalsListWithMetaResource,
+} from './approvals.resource.js';
 import {
   createApproval,
   decideApproval,
   deleteApproval,
   findApprovalById,
-  listApprovals,
+  listApprovalsWithMeta,
+  retryFailedApproval,
 } from './approvals.service.js';
 
 export async function handleListApprovals(
@@ -22,8 +28,8 @@ export async function handleListApprovals(
   const user = c.get('user');
   const workspaceId = c.get('workspaceId');
   const query = parseListApprovalsRequest(c);
-  const rows = await listApprovals(query, user.id, workspaceId);
-  return successResponse(c, toApprovalsListResource(rows));
+  const result = await listApprovalsWithMeta(query, user.id, workspaceId);
+  return successResponse(c, toApprovalsListWithMetaResource(result));
 }
 
 export async function handleShowApproval(
@@ -31,9 +37,13 @@ export async function handleShowApproval(
 ): Promise<Response> {
   const user = c.get('user');
   const workspaceId = c.get('workspaceId');
+  const workspace = c.get('workspace');
   const { id } = parseApprovalIdParam(c);
   const row = await findApprovalById(id, user.id, workspaceId);
-  return successResponse(c, toApprovalResource(row));
+  const relations = await resolveApprovalDetailRelations(row, user.id, workspaceId, {
+    isDefaultWorkspace: workspace.is_default,
+  });
+  return successResponse(c, toApprovalDetailResource(row, relations));
 }
 
 export async function handleCreateApproval(
@@ -57,6 +67,16 @@ export async function handleDecideApproval(
   const message =
     input.decision === 'approve' ? 'Approval draft approved' : 'Approval draft rejected';
   return successResponse(c, toApprovalResource(row), message);
+}
+
+export async function handleRetryApproval(
+  c: Context<{ Variables: WorkspaceVariables }>,
+): Promise<Response> {
+  const user = c.get('user');
+  const workspaceId = c.get('workspaceId');
+  const { id } = parseApprovalIdParam(c);
+  const row = await retryFailedApproval(id, user.id, workspaceId);
+  return successResponse(c, toApprovalResource(row), 'Approval draft queued for retry');
 }
 
 export async function handleDeleteApproval(

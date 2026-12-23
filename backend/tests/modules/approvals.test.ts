@@ -10,19 +10,32 @@ import type {
   AuditLogInputDto,
 } from '../../src/modules/approvals/approvals.dto.js';
 import {
+  buildApprovalsSearchOrFilter,
+  escapeIlikePattern,
+  normalizeSearchQuery,
+} from '../../src/modules/approvals/approvals.queries.js';
+import { throwSanitizedApprovalsDbError } from '../../src/modules/approvals/approvals.repository.js';
+import {
   parseApprovalDecisionRequest,
   parseApprovalIdParam,
   parseCreateApprovalRequest,
   parseListApprovalsRequest,
 } from '../../src/modules/approvals/approvals.request.js';
-import { toApprovalResource } from '../../src/modules/approvals/approvals.resource.js';
+import {
+  computeRiskLevel,
+  toApprovalResource,
+  toApprovalsListWithMetaResource,
+} from '../../src/modules/approvals/approvals.resource.js';
 import {
   createApproval,
   decideApproval,
   deleteApproval,
   findApprovalById,
   listApprovals,
+  listApprovalsWithMeta,
+  retryFailedApproval,
 } from '../../src/modules/approvals/approvals.service.js';
+import { buildRetryJobIdempotencyKey } from '../../src/modules/approvals/approvals.transactions.js';
 
 const OWNER_ID = '22222222-2222-4222-8222-222222222222';
 const OTHER_USER_ID = '44444444-4444-4444-8444-444444444444';
@@ -202,7 +215,16 @@ function createFakeRepo(
       rows[index] = updated;
       return updated;
     },
-    async decideWithOutbox(id, nextStatus, reviewedAt, userId, workspaceId, auditEntry, jobQueue) {
+    async decideWithOutbox(
+      id,
+      nextStatus,
+      reviewedAt,
+      userId,
+      workspaceId,
+      auditEntry,
+      jobQueue,
+      rejectionReason = null,
+    ) {
       const index = rows.findIndex(
         (row) =>
           row.id === id &&
@@ -218,6 +240,7 @@ function createFakeRepo(
         ...current,
         status: nextStatus,
         reviewed_at: reviewedAt,
+        rejection_reason: nextStatus === 'rejected' ? rejectionReason : null,
       };
       rows[index] = updated;
       auditLogs.push(auditEntry);
@@ -229,6 +252,52 @@ function createFakeRepo(
             workspace_id: updated.workspace_id,
           },
           { idempotencyKey: `exec:${updated.id}` },
+        );
+      }
+      return updated;
+    },
+    async retryFailedWithOutbox(id, reviewedAt, userId, workspaceId, jobQueue) {
+      const index = rows.findIndex(
+        (row) =>
+          row.id === id &&
+          row.status === 'failed' &&
+          row.user_id === userId &&
+          row.workspace_id === workspaceId,
+      );
+      const current = rows[index];
+      if (index === -1 || current === undefined) {
+        return null;
+      }
+      const nextRetryCount = (current.retry_count ?? 0) + 1;
+      const updated: ActionDraftRowDto = {
+        ...current,
+        status: 'approved',
+        execution_error: null,
+        retry_count: nextRetryCount,
+        reviewed_at: reviewedAt,
+      };
+      rows[index] = updated;
+      auditLogs.push({
+        user_id: userId,
+        workspace_id: workspaceId,
+        entity_type: 'action_draft',
+        entity_id: updated.id,
+        event: 'approval_retried',
+        metadata: {
+          retry_count: nextRetryCount,
+          previous_status: 'failed',
+          new_status: 'approved',
+          reviewed_at: reviewedAt,
+        },
+      });
+      if (jobQueue !== undefined) {
+        await jobQueue.enqueueApprovedAction(
+          {
+            draft_id: updated.id,
+            user_id: updated.user_id,
+            workspace_id: updated.workspace_id,
+          },
+          { idempotencyKey: buildRetryJobIdempotencyKey(updated.id, nextRetryCount) },
         );
       }
       return updated;
@@ -450,6 +519,7 @@ describe('approvals module', () => {
       { path: `/api/approvals/${DRAFT_ID}`, method: 'GET' },
       { path: '/api/approvals', method: 'POST' },
       { path: `/api/approvals/${DRAFT_ID}/decision`, method: 'PATCH' },
+      { path: `/api/approvals/${DRAFT_ID}/retry`, method: 'POST' },
       { path: `/api/approvals/${DRAFT_ID}`, method: 'DELETE' },
     ];
 
@@ -526,5 +596,294 @@ describe('approvals module', () => {
         })
       ).status,
     ).toBe(400);
+  });
+
+  test('throwSanitizedApprovalsDbError hides raw database details', () => {
+    const originalConsoleError = console.error;
+    const captured: string[] = [];
+    console.error = (...args: unknown[]) => {
+      captured.push(args.map(String).join(' '));
+    };
+    try {
+      let caught: unknown;
+      try {
+        throwSanitizedApprovalsDbError('list', {
+          code: '42P01',
+          message: 'relation "secret_table" postgres://admin:pass@host/db does not exist',
+        });
+      } catch (error: unknown) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(AppException);
+      if (caught instanceof AppException) {
+        expect(caught.statusCode).toBe(500);
+        expect(caught.message).not.toContain('secret_table');
+        expect(caught.message).not.toContain('postgres://');
+      }
+      expect(captured[0]).toContain('42P01');
+      expect(captured[0]).not.toContain('secret_table');
+    } finally {
+      console.error = originalConsoleError;
+    }
+  });
+
+  test('listApprovalsWithMeta filters action_type, search q, pagination, and returns cross-status counts', async () => {
+    const { repo } = createFakeRepo([
+      makeDraftRow({
+        id: '10000000-0000-4000-8000-000000000001',
+        status: 'pending_review',
+        action_type: 'purchase_order_draft',
+        title: 'PO Kopi 50% Premium',
+        summary: 'Pesan biji robusta',
+      }),
+      makeDraftRow({
+        id: '10000000-0000-4000-8000-000000000002',
+        status: 'executing',
+        action_type: 'record_purchase',
+        title: 'Catat Beli Gula',
+        summary: 'Gula pasir 10 kg',
+      }),
+      makeDraftRow({
+        id: '10000000-0000-4000-8000-000000000003',
+        status: 'failed',
+        action_type: 'record_sale',
+        title: 'Penjualan Kopi',
+        summary: 'Invoice outlet A',
+        execution_error: 'Stok tidak mencukupi',
+        retry_count: 1,
+      }),
+      makeDraftRow({
+        id: '10000000-0000-4000-8000-000000000004',
+        status: 'rejected',
+        action_type: 'purchase_order_draft',
+        title: 'PO Gelas',
+        summary: 'Ditolak karena stok cukup',
+        rejection_reason: 'Stok masih tersedia',
+      }),
+      makeDraftRow({
+        id: '10000000-0000-4000-8000-000000000005',
+        user_id: OWNER_ID,
+        workspace_id: WORKSPACE_B,
+        status: 'pending_review',
+        action_type: 'purchase_order_draft',
+        title: 'PO Workspace B',
+      }),
+    ]);
+
+    const result = await listApprovalsWithMeta(
+      { status: 'pending_review', action_type: 'purchase_order_draft', limit: 1, offset: 0 },
+      OWNER_ID,
+      WORKSPACE_A,
+      repo,
+    );
+    expect(result.rows.length).toBe(1);
+    expect(result.meta.total).toBe(1);
+    expect(result.meta.limit).toBe(1);
+    expect(result.meta.offset).toBe(0);
+    expect(result.meta.counts).toEqual({
+      pending_review: 1,
+      approved: 0,
+      executing: 1,
+      executed: 0,
+      failed: 1,
+      rejected: 1,
+      total: 4,
+    });
+
+    const searched = await listApprovalsWithMeta({ q: 'robusta' }, OWNER_ID, WORKSPACE_A, repo);
+    expect(searched.rows.map((r) => r.id)).toEqual(['10000000-0000-4000-8000-000000000001']);
+
+    const paged = await listApprovalsWithMeta({ limit: 2, offset: 2 }, OWNER_ID, WORKSPACE_A, repo);
+    expect(paged.rows.length).toBe(2);
+    expect(paged.meta.total).toBe(4);
+
+    const listResource = toApprovalsListWithMetaResource(result);
+    expect(listResource.meta?.counts.pending_review).toBe(1);
+    expect(listResource.items[0]?.risk_level).toBe('medium');
+  });
+
+  test('search escaping, query parser filters, and additive resource sanitization work safely', async () => {
+    expect(escapeIlikePattern('50%_off\\test*')).toBe('50\\%\\_off\\\\test');
+    expect(normalizeSearchQuery('kopi\r\narabika\u0000')).toBe('kopi arabika');
+    expect(buildApprovalsSearchOrFilter('  ')).toBeNull();
+    expect(buildApprovalsSearchOrFilter('***')).toBeNull();
+    expect(buildApprovalsSearchOrFilter('\r\n\t\u0000')).toBeNull();
+    expect(buildApprovalsSearchOrFilter('kopi\r\narabika\u0000')).toBe(
+      'title.ilike."%kopi arabika%",summary.ilike."%kopi arabika%"',
+    );
+    expect(buildApprovalsSearchOrFilter('50%"a')).toBe(
+      'title.ilike."%50\\\\%\\"a%",summary.ilike."%50\\\\%\\"a%"',
+    );
+
+    const parserApp = new Hono();
+    parserApp.onError(errorHandler);
+    parserApp.get('/approvals', (c) => c.json(parseListApprovalsRequest(c)));
+
+    const allOk = await parserApp.request(
+      '/approvals?status=all&action_type=all&q=kopi&limit=20&offset=5',
+    );
+    expect(allOk.status).toBe(200);
+    expect(await allOk.json()).toEqual({ q: 'kopi', limit: 20, offset: 5 });
+
+    expect((await parserApp.request('/approvals?action_type=unknown_type')).status).toBe(400);
+    expect((await parserApp.request('/approvals?limit=101')).status).toBe(400);
+    expect((await parserApp.request('/approvals?offset=-1')).status).toBe(400);
+
+    expect(computeRiskLevel('invoice_draft', 95, 500000, null)).toBe('low');
+    expect(computeRiskLevel('record_sale', 90, 200000, null)).toBe('medium');
+    expect(computeRiskLevel('invoice_draft', 50, 200000, null)).toBe('high');
+    expect(computeRiskLevel('invoice_draft', 95, 10000000, null)).toBe('high');
+    expect(computeRiskLevel('invoice_draft', 95, 100000, 'Mirip draf lain')).toBe('high');
+
+    const enriched = toApprovalResource(
+      makeDraftRow({
+        status: 'failed',
+        rejection_reason: 'Catatan',
+        execution_error: 'Stok habis',
+        retry_count: 2,
+        contact_id: CONTACT_WS_B,
+        context_file_id: CONTEXT_WS_B,
+        agent_run_id: DRAFT_ID,
+        payload: {
+          reference_no: 'PO-001',
+          user_id: OWNER_ID,
+          workspace_id: WORKSPACE_A,
+          idempotency_key: 'secret-idem',
+          items: [{ qty: 2, note: 'ok' }],
+        },
+      }),
+    );
+    expect(enriched.rejection_reason).toBe('Catatan');
+    expect(enriched.execution_error).toBe('Stok habis');
+    expect(enriched.retry_count).toBe(2);
+    expect(enriched.contact_id).toBe(CONTACT_WS_B);
+    expect(enriched.context_file_id).toBe(CONTEXT_WS_B);
+    expect(enriched.agent_run_id).toBe(DRAFT_ID);
+    expect(enriched.payload).toEqual({
+      reference_no: 'PO-001',
+      items: [{ qty: 2, note: 'ok' }],
+    });
+  });
+
+  test('decideApproval persists rejection_reason, logs decision_note, and enforces max length', async () => {
+    const withNoteEnv = createFakeRepo([makeDraftRow()]);
+    const { queue } = createFakeQueue();
+    const rejectedWithNote = await decideApproval(
+      DRAFT_ID,
+      { decision: 'reject', decision_note: '  Harga terlalu tinggi  ' },
+      OWNER_ID,
+      WORKSPACE_A,
+      withNoteEnv.repo,
+      queue,
+    );
+    expect(rejectedWithNote.status).toBe('rejected');
+    expect(rejectedWithNote.rejection_reason).toBe('Harga terlalu tinggi');
+    expect(withNoteEnv.auditLogs[0]?.metadata.decision_note).toBe('Harga terlalu tinggi');
+
+    const withoutNoteEnv = createFakeRepo([makeDraftRow()]);
+    const rejectedNoNote = await decideApproval(
+      DRAFT_ID,
+      { decision: 'reject' },
+      OWNER_ID,
+      WORKSPACE_A,
+      withoutNoteEnv.repo,
+      queue,
+    );
+    expect(rejectedNoNote.rejection_reason).toBeNull();
+    expect(withoutNoteEnv.auditLogs[0]?.metadata.decision_note).toBeUndefined();
+
+    const approveWithNoteEnv = createFakeRepo([makeDraftRow()]);
+    const approvedWithNote = await decideApproval(
+      DRAFT_ID,
+      { decision: 'approve', decision_note: 'Disetujui owner' },
+      OWNER_ID,
+      WORKSPACE_A,
+      approveWithNoteEnv.repo,
+      queue,
+    );
+    expect(approvedWithNote.status).toBe('approved');
+    expect(approvedWithNote.rejection_reason).toBeNull();
+    expect(approveWithNoteEnv.auditLogs[0]?.metadata.decision_note).toBe('Disetujui owner');
+
+    const parserApp = new Hono();
+    parserApp.onError(errorHandler);
+    parserApp.patch('/approvals/:id/decision', async (c) => {
+      parseApprovalIdParam(c);
+      return c.json(await parseApprovalDecisionRequest(c));
+    });
+    expect(
+      (
+        await parserApp.request(`/approvals/${DRAFT_ID}/decision`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ decision: 'reject', decision_note: 'x'.repeat(501) }),
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  test('retryFailedApproval transitions failed to approved with versioned job key and strict guards', async () => {
+    const { repo, rows, auditLogs } = createFakeRepo([
+      makeDraftRow({
+        status: 'failed',
+        execution_error: 'Stok habis',
+        retry_count: 0,
+      }),
+      makeDraftRow({
+        id: '55555555-5555-4555-8555-555555555555',
+        status: 'pending_review',
+      }),
+      makeDraftRow({
+        id: '66666666-6666-4666-8666-666666666666',
+        status: 'executed',
+      }),
+    ]);
+    const { queue, enqueued } = createFakeQueue();
+
+    const firstRetry = await retryFailedApproval(DRAFT_ID, OWNER_ID, WORKSPACE_A, repo, queue);
+    expect(firstRetry.status).toBe('approved');
+    expect(firstRetry.execution_error).toBeNull();
+    expect(firstRetry.retry_count).toBe(1);
+    expect(enqueued[0]?.idempotencyKey).toBe(`exec:${DRAFT_ID}:retry:1`);
+    expect(auditLogs[0]?.event).toBe('approval_retried');
+    expect(auditLogs[0]?.metadata.retry_count).toBe(1);
+
+    await expect(
+      retryFailedApproval(DRAFT_ID, OWNER_ID, WORKSPACE_A, repo, queue),
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    const target = rows[0];
+    if (target !== undefined) {
+      rows[0] = { ...target, status: 'failed', execution_error: 'Stok masih kurang' };
+    }
+    const secondRetry = await retryFailedApproval(DRAFT_ID, OWNER_ID, WORKSPACE_A, repo, queue);
+    expect(secondRetry.retry_count).toBe(2);
+    expect(enqueued[1]?.idempotencyKey).toBe(`exec:${DRAFT_ID}:retry:2`);
+
+    for (const badId of [
+      '55555555-5555-4555-8555-555555555555',
+      '66666666-6666-4666-8666-666666666666',
+    ]) {
+      await expect(
+        retryFailedApproval(badId, OWNER_ID, WORKSPACE_A, repo, queue),
+      ).rejects.toMatchObject({ statusCode: 409 });
+    }
+
+    await expect(
+      retryFailedApproval(DRAFT_ID, OTHER_USER_ID, WORKSPACE_A, repo, queue),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    await expect(
+      retryFailedApproval(DRAFT_ID, OWNER_ID, WORKSPACE_B, repo, queue),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    const { readFile } = await import('node:fs/promises');
+    const txSource = await readFile(
+      new URL('../../src/modules/approvals/approvals.transactions.ts', import.meta.url),
+      'utf8',
+    );
+    expect(txSource).toContain("and status = 'failed'");
+    expect(txSource).toContain('retry_count = retry_count + 1');
+    expect(txSource).toContain('execution_error = null');
+    expect(txSource).toContain('buildRetryJobIdempotencyKey');
   });
 });

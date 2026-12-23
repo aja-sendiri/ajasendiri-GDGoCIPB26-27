@@ -457,10 +457,12 @@ describe('post-approval executor', () => {
     });
     await tx.getProductForUser(PRODUCT_ID, OWNER_ID, WORKSPACE_A);
     await tx.adjustProductStock(PRODUCT_ID, OWNER_ID, WORKSPACE_A, -2);
+    await tx.markDraftExecuted(DRAFT_ID, OWNER_ID, WORKSPACE_A, '2026-12-23T03:00:00.000Z');
     expect(queries[0]).toContain('for update');
     expect(queries[0]).toContain('and workspace_id = $3');
     expect(queries[1]).toContain('and workspace_id = $3');
     expect(queries[1]).toContain('($4 >= 0 or stock_qty + $4 >= 0)');
+    expect(queries[2]).toContain('execution_error = null');
 
     const nullAdjustEnv = createFakeExecutorRepo(
       [
@@ -534,5 +536,15 @@ describe('post-approval executor', () => {
     expect(statuses[1] === 'skipped' || statuses[1] === 'noop_already_executed').toBe(true);
     expect(concurrentEnv.products.get(PRODUCT_ID)?.stock_qty).toBe(15);
     expect(concurrentEnv.movements.length).toBe(1);
+  });
+
+  test('markDraftFailed SQL stores execution_error without overwriting summary', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const source = await readFile(
+      new URL('../../src/jobs/handlers/execute-approval.repository.ts', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain('execution_error = left($4, 1000)');
+    expect(source).not.toContain('summary = coalesce(summary');
   });
 });

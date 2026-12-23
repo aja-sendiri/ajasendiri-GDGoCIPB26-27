@@ -28,7 +28,7 @@ export function DataTabs<T extends string>({
   }
 
   return (
-    <Tabs value={value} onValueChange={handleValueChange} className="gap-4">
+    <Tabs value={value} onValueChange={handleValueChange} className="min-w-0 gap-4">
       <div className="w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <TabsList className="h-auto w-fit min-w-full p-1 group-data-horizontal/tabs:h-auto sm:min-w-0">
           {tabs.map((tab) => (
@@ -47,7 +47,7 @@ export function DataTabs<T extends string>({
           ))}
         </TabsList>
       </div>
-      <TabsContent value={value}>{children}</TabsContent>
+      <TabsContent value={value} className="min-w-0">{children}</TabsContent>
     </Tabs>
   );
 }

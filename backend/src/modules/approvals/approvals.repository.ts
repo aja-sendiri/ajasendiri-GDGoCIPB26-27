@@ -1,13 +1,5 @@
-import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
-import type { JobQueue } from '../../jobs/job-queue.dto.js';
-import { getJobQueue, getJobSqlClient } from '../../jobs/job-queue.js';
-import { createBunSqlExecutor } from '../../jobs/postgres-job-queue.js';
-import {
-  isUniqueViolation,
-  nullableTimestampSchema,
-  timestampSchema,
-} from '../../lib/db-helpers.js';
+import { isUniqueViolation } from '../../lib/db-helpers.js';
 import { getSupabaseAdmin } from '../../lib/supabase.js';
 import type {
   ActionDraftRowDto,
@@ -17,52 +9,23 @@ import type {
   CreateApprovalDto,
   ListApprovalsQueryDto,
 } from './approvals.dto.js';
-import { approvalActionTypeSchema, approvalStatusSchema } from './approvals.request.js';
+import {
+  ACTION_DRAFT_COLUMNS,
+  parseActionDraftRow,
+  parseActionDraftRows,
+  throwSanitizedApprovalsDbError,
+} from './approvals.mapper.js';
+import {
+  buildApprovalsSearchOrFilter,
+  countApprovalsByStatusFromSupabase,
+  listApprovalsWithMetaFromSupabase,
+} from './approvals.queries.js';
+import {
+  decideApprovalWithOutbox,
+  retryFailedApprovalWithOutbox,
+} from './approvals.transactions.js';
 
-const ACTION_DRAFT_COLUMNS =
-  'id, user_id, workspace_id, action_type, title, summary, payload, confidence_score, total_amount, status, idempotency_key, duplicate_warning, reviewed_at, executed_at, created_at, updated_at, contact_id, context_file_id, session_id, message_id, agent_run_id';
-
-const actionDraftRowSchema = z.object({
-  id: z.string(),
-  user_id: z.string(),
-  workspace_id: z.string(),
-  action_type: approvalActionTypeSchema,
-  title: z.string(),
-  summary: z.string().nullable(),
-  payload: z.record(z.string(), z.unknown()).default({}),
-  confidence_score: z.union([z.number(), z.string()]).nullable(),
-  total_amount: z.union([z.number(), z.string()]).nullable(),
-  status: approvalStatusSchema,
-  idempotency_key: z.string(),
-  duplicate_warning: z.string().nullable(),
-  reviewed_at: nullableTimestampSchema,
-  executed_at: nullableTimestampSchema,
-  created_at: timestampSchema,
-  updated_at: timestampSchema,
-  contact_id: z.string().nullable().optional(),
-  context_file_id: z.string().nullable().optional(),
-  session_id: z.string().nullable().optional(),
-  message_id: z.string().nullable().optional(),
-  agent_run_id: z.string().nullable().optional(),
-});
-
-const actionDraftRowsSchema = z.array(actionDraftRowSchema);
-
-function parseRow(raw: unknown): ActionDraftRowDto {
-  const parsed = actionDraftRowSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new AppException(500, 'Database row for action_drafts failed validation');
-  }
-  return parsed.data;
-}
-
-function parseRows(raw: unknown): ActionDraftRowDto[] {
-  const parsed = actionDraftRowsSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new AppException(500, 'Database rows for action_drafts failed validation');
-  }
-  return parsed.data;
-}
+export { throwSanitizedApprovalsDbError } from './approvals.mapper.js';
 
 export const supabaseApprovalsRepository: ApprovalsRepository = {
   async list(
@@ -81,14 +44,27 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
     if (query.status !== undefined) {
       builder = builder.eq('status', query.status);
     }
+    if (query.action_type !== undefined) {
+      builder = builder.eq('action_type', query.action_type);
+    }
+    if (query.q !== undefined) {
+      const orFilter = buildApprovalsSearchOrFilter(query.q);
+      if (orFilter !== null) {
+        builder = builder.or(orFilter);
+      }
+    }
 
     const { data, error } = await builder;
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedApprovalsDbError('list', error);
     }
 
-    return parseRows(data ?? []);
+    return parseActionDraftRows(data ?? []);
   },
+
+  listWithMeta: listApprovalsWithMetaFromSupabase,
+
+  countByStatus: countApprovalsByStatusFromSupabase,
 
   async findById(
     id: string,
@@ -105,10 +81,10 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
       .maybeSingle();
 
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedApprovalsDbError('findById', error);
     }
 
-    return data === null ? null : parseRow(data);
+    return data === null ? null : parseActionDraftRow(data);
   },
 
   async findByIdempotencyKey(
@@ -126,10 +102,10 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
       .maybeSingle();
 
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedApprovalsDbError('findByIdempotencyKey', error);
     }
 
-    return data === null ? null : parseRow(data);
+    return data === null ? null : parseActionDraftRow(data);
   },
 
   async contactExists(
@@ -147,7 +123,7 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
       .maybeSingle();
 
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedApprovalsDbError('contactExists', error);
     }
     return data !== null;
   },
@@ -167,7 +143,7 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
       .maybeSingle();
 
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedApprovalsDbError('contextFileExists', error);
     }
     return data !== null;
   },
@@ -218,10 +194,10 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
       if (isUniqueViolation(error)) {
         throw new AppException(409, 'Duplicate approval draft (idempotency_key already exists)');
       }
-      throw new AppException(500, error.message);
+      throwSanitizedApprovalsDbError('create', error);
     }
 
-    return parseRow(data);
+    return parseActionDraftRow(data);
   },
 
   async transitionStatus(
@@ -244,74 +220,15 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
       .maybeSingle();
 
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedApprovalsDbError('transitionStatus', error);
     }
 
-    return data === null ? null : parseRow(data);
+    return data === null ? null : parseActionDraftRow(data);
   },
 
-  async decideWithOutbox(
-    id: string,
-    nextStatus: 'approved' | 'rejected',
-    reviewedAt: string,
-    userId: string,
-    workspaceId: string,
-    auditEntry: AuditLogInputDto,
-    jobQueue?: JobQueue,
-  ): Promise<ActionDraftRowDto | null> {
-    const sql = getJobSqlClient();
-    const queue = jobQueue ?? getJobQueue();
+  decideWithOutbox: decideApprovalWithOutbox,
 
-    return sql.begin(async (tx) => {
-      const txExecutor = createBunSqlExecutor(tx);
-      const updatedRows = await txExecutor.query(
-        `update public.action_drafts
-         set status = $1,
-             reviewed_at = $2::timestamptz
-         where id = $3
-           and user_id = $4
-           and workspace_id = $5
-           and status = 'pending_review'
-         returning ${ACTION_DRAFT_COLUMNS}`,
-        [nextStatus, reviewedAt, id, userId, workspaceId],
-      );
-
-      if (updatedRows[0] === undefined) {
-        return null;
-      }
-
-      const updated = parseRow(updatedRows[0]);
-
-      await txExecutor.query(
-        `insert into public.audit_logs (user_id, workspace_id, entity_type, entity_id, event, metadata)
-         values ($1, $2, $3, $4, $5, $6::jsonb)`,
-        [
-          auditEntry.user_id,
-          auditEntry.workspace_id,
-          auditEntry.entity_type,
-          auditEntry.entity_id,
-          auditEntry.event,
-          JSON.stringify(auditEntry.metadata),
-        ],
-      );
-
-      if (nextStatus === 'approved') {
-        await queue.enqueueApprovedAction(
-          {
-            draft_id: updated.id,
-            user_id: updated.user_id,
-            workspace_id: updated.workspace_id,
-          },
-          {
-            tx: txExecutor,
-            idempotencyKey: `exec:${updated.id}`,
-          },
-        );
-      }
-
-      return updated;
-    });
-  },
+  retryFailedWithOutbox: retryFailedApprovalWithOutbox,
 
   async deleteById(id: string, userId: string, workspaceId: string): Promise<boolean> {
     const supabase = getSupabaseAdmin();
@@ -324,7 +241,7 @@ export const supabaseApprovalsRepository: ApprovalsRepository = {
       .select('id');
 
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedApprovalsDbError('deleteById', error);
     }
 
     return Array.isArray(data) && data.length > 0;

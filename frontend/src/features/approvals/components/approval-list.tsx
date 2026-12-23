@@ -27,42 +27,66 @@ import type {
 } from '../hooks/useApprovals';
 import type { ActionDraft, ApprovalTab } from '../types/schema';
 import { ApprovalCard } from './approval-card';
+import { ApprovalRejectDialog } from './approval-reject-dialog';
+import {
+  ApprovalToolbar,
+  type ApprovalActionTypeFilter,
+} from './approval-toolbar';
 
 export interface ApprovalListProps {
   readonly status: ApprovalsViewStatus;
   readonly activeTab: ApprovalTab;
   readonly onTabChange: (tab: ApprovalTab) => void;
+  readonly actionTypeFilter: ApprovalActionTypeFilter;
+  readonly onActionTypeFilterChange: (value: ApprovalActionTypeFilter) => void;
+  readonly searchQuery: string;
+  readonly onSearchQueryChange: (value: string) => void;
   readonly counts: ApprovalTabCounts;
   readonly items: readonly ActionDraft[];
   readonly errorMessage: string | null;
   readonly isRefreshing: boolean;
   readonly pendingDecision: PendingDecision | null;
+  readonly decisionError?: string | null;
   readonly onRequestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
+  readonly onSelectDraft?: ((draft: ActionDraft) => void) | undefined;
   readonly onCancelDecision: () => void;
-  readonly onConfirmDecision: () => void;
+  readonly onConfirmDecision: (decisionNote?: string) => Promise<boolean> | boolean;
+  readonly isSubmittingDecision?: boolean;
+  readonly retryingDraftId?: string | null | undefined;
+  readonly onRetryDraft?: ((draft: ActionDraft) => void) | undefined;
   readonly onRefresh: () => void;
 }
 
 const EMPTY_COPY: Record<ApprovalTab, { readonly title: string; readonly description: string }> = {
   pending_review: {
-    title: 'Tidak ada draf menunggu review',
+    title: 'Tidak ada draf menunggu tinjauan',
     description:
       'Semua usulan aksi AI sudah diputuskan. Muat ulang untuk memeriksa draf baru.',
   },
   approved: {
     title: 'Belum ada draf disetujui',
     description:
-      'Usulan yang Anda setujui akan muncul di tab ini sebelum selesai dieksekusi.',
+      'Usulan yang Anda setujui akan muncul di tab ini sebelum diambil pekerja antrean.',
   },
-  rejected: {
-    title: 'Belum ada draf ditolak',
+  executing: {
+    title: 'Tidak ada aksi sedang dieksekusi',
     description:
-      'Usulan yang ditolak atau gagal dijalankan akan tercatat di sini untuk audit.',
+      'Draf yang sedang diproses oleh sistem akan tampil di sini secara langsung.',
   },
   executed: {
     title: 'Belum ada aksi selesai',
     description:
       'Aksi yang sudah berhasil dijalankan oleh sistem akan muncul di riwayat ini.',
+  },
+  failed: {
+    title: 'Tidak ada eksekusi gagal',
+    description:
+      'Draf yang gagal dijalankan akan tercatat di sini beserta alasan kegagalannya.',
+  },
+  rejected: {
+    title: 'Belum ada draf ditolak',
+    description:
+      'Usulan yang Anda tolak akan tercatat di sini untuk keperluan audit.',
   },
 };
 
@@ -70,25 +94,38 @@ export function ApprovalList({
   status,
   activeTab,
   onTabChange,
+  actionTypeFilter,
+  onActionTypeFilterChange,
+  searchQuery,
+  onSearchQueryChange,
   counts,
   items,
   errorMessage,
   isRefreshing,
   pendingDecision,
+  decisionError = null,
   onRequestDecision,
+  onSelectDraft,
   onCancelDecision,
   onConfirmDecision,
+  isSubmittingDecision = false,
+  retryingDraftId = null,
+  onRetryDraft,
   onRefresh,
 }: ApprovalListProps) {
   const isBusy = status === 'loading' || isRefreshing;
   const tabs: readonly DataTabItem<ApprovalTab>[] = [
     { value: 'pending_review', label: 'Menunggu', count: counts.pending_review },
     { value: 'approved', label: 'Disetujui', count: counts.approved },
-    { value: 'rejected', label: 'Ditolak', count: counts.rejected },
+    { value: 'executing', label: 'Dieksekusi', count: counts.executing },
     { value: 'executed', label: 'Selesai', count: counts.executed },
+    { value: 'failed', label: 'Gagal', count: counts.failed },
+    { value: 'rejected', label: 'Ditolak', count: counts.rejected },
   ];
 
-  const isApprove = pendingDecision?.decision === 'approve';
+  const isApproveOpen = pendingDecision?.decision === 'approve';
+  const isRejectOpen = pendingDecision?.decision === 'reject';
+  const hasActiveFilter = actionTypeFilter !== 'all' || searchQuery.trim() !== '';
 
   function renderContent() {
     if (status === 'loading') {
@@ -121,7 +158,7 @@ export function ApprovalList({
               type="button"
               onClick={onRefresh}
               disabled={isBusy}
-              className="min-h-11 w-full sm:min-h-9 sm:w-auto"
+              className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
             >
               {isBusy ? (
                 <Loader2Icon data-icon="inline-start" className="animate-spin" />
@@ -145,16 +182,35 @@ export function ApprovalList({
                 <EmptyMedia variant="icon">
                   <CheckSquareIcon />
                 </EmptyMedia>
-                <EmptyTitle>{empty.title}</EmptyTitle>
-                <EmptyDescription>{empty.description}</EmptyDescription>
+                <EmptyTitle>
+                  {hasActiveFilter ? 'Tidak ada hasil yang cocok' : empty.title}
+                </EmptyTitle>
+                <EmptyDescription>
+                  {hasActiveFilter
+                    ? 'Coba ubah kata kunci pencarian atau filter tipe aksi untuk melihat draf lain.'
+                    : empty.description}
+                </EmptyDescription>
               </EmptyHeader>
-              <EmptyContent>
+              <EmptyContent className="gap-2 sm:flex-row sm:justify-center">
+                {hasActiveFilter && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      onActionTypeFilterChange('all');
+                      onSearchQueryChange('');
+                    }}
+                    className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
+                  >
+                    Reset filter
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
                   onClick={onRefresh}
                   disabled={isBusy}
-                  className="min-h-11 w-full sm:min-h-9 sm:w-auto"
+                  className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
                 >
                   {isBusy ? (
                     <Loader2Icon data-icon="inline-start" className="animate-spin" />
@@ -177,6 +233,9 @@ export function ApprovalList({
             key={draft.id}
             draft={draft}
             onRequestDecision={onRequestDecision}
+            onSelectDraft={onSelectDraft}
+            onRetryDraft={onRetryDraft}
+            isRetrying={retryingDraftId === draft.id}
           />
         ))}
       </div>
@@ -184,30 +243,51 @@ export function ApprovalList({
   }
 
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-4">
+      <ApprovalToolbar
+        actionTypeFilter={actionTypeFilter}
+        onActionTypeFilterChange={onActionTypeFilterChange}
+        searchQuery={searchQuery}
+        onSearchQueryChange={onSearchQueryChange}
+      />
+
       <DataTabs value={activeTab} onValueChange={onTabChange} tabs={tabs}>
         {renderContent()}
       </DataTabs>
 
       <ConfirmActionDialog
-        open={pendingDecision !== null}
+        open={isApproveOpen}
         onOpenChange={(open) => {
           if (!open) {
             onCancelDecision();
           }
         }}
-        title={isApprove ? 'Setujui dan jalankan aksi' : 'Tolak usulan aksi'}
+        title="Setujui dan jalankan aksi"
         description={
           pendingDecision !== null
-            ? isApprove
-              ? `Aksi "${pendingDecision.draft.title}" akan ditandai disetujui dan diteruskan ke antrean eksekusi.`
-              : `Aksi "${pendingDecision.draft.title}" akan ditolak dan tidak dijalankan oleh sistem.`
+            ? `Aksi "${pendingDecision.draft.title}" akan ditandai disetujui dan diteruskan ke antrean eksekusi.`
             : ''
         }
-        confirmLabel={isApprove ? 'Ya, Approve & Jalankan' : 'Ya, Reject'}
-        variant={isApprove ? 'default' : 'destructive'}
-        onConfirm={onConfirmDecision}
+        confirmLabel="Ya, Setujui & Jalankan"
+        variant="default"
+        onConfirm={() => {
+          void onConfirmDecision();
+        }}
       />
-    </>
+
+      <ApprovalRejectDialog
+        key={isRejectOpen ? (pendingDecision?.draft.id ?? 'none') : 'closed'}
+        open={isRejectOpen}
+        draftTitle={pendingDecision?.draft.title ?? ''}
+        errorMessage={decisionError}
+        isSubmitting={isSubmittingDecision}
+        onOpenChange={(open) => {
+          if (!open) {
+            onCancelDecision();
+          }
+        }}
+        onConfirm={(reason) => onConfirmDecision(reason)}
+      />
+    </div>
   );
 }

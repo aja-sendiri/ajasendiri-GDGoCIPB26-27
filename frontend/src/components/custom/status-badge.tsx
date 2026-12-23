@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 export type SemanticStatus =
   | 'pending'
   | 'approved'
+  | 'executing'
   | 'rejected'
   | 'completed'
   | 'failed'
@@ -19,6 +20,7 @@ interface StatusConfig {
 const STATUS_CONFIG: Record<SemanticStatus, StatusConfig> = {
   pending: { label: 'Menunggu', variant: 'outline' },
   approved: { label: 'Disetujui', variant: 'default' },
+  executing: { label: 'Dieksekusi', variant: 'secondary' },
   rejected: { label: 'Ditolak', variant: 'destructive' },
   completed: { label: 'Selesai', variant: 'secondary' },
   failed: { label: 'Gagal', variant: 'destructive' },
@@ -29,13 +31,14 @@ export interface StatusBadgeProps {
   readonly status: SemanticStatus;
   readonly label?: string;
   readonly icon?: LucideIcon;
+  readonly iconClassName?: string;
 }
 
-export function StatusBadge({ status, label, icon: Icon }: StatusBadgeProps) {
+export function StatusBadge({ status, label, icon: Icon, iconClassName }: StatusBadgeProps) {
   const config = STATUS_CONFIG[status];
   return (
     <Badge variant={config.variant}>
-      {Icon !== undefined && <Icon data-icon="inline-start" />}
+      {Icon !== undefined && <Icon data-icon="inline-start" className={iconClassName} />}
       {label ?? config.label}
     </Badge>
   );

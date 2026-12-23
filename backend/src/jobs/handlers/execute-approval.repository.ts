@@ -149,7 +149,8 @@ export function buildExecutorTx(
       const rows = await txExecutor.query(
         `update public.action_drafts
          set status = 'executed',
-             executed_at = $4::timestamptz
+             executed_at = $4::timestamptz,
+             execution_error = null
          where id = $1
            and user_id = $2
            and workspace_id = $3
@@ -234,7 +235,7 @@ export function createPostgresApprovalExecutorRepository(): ApprovalExecutorRepo
         const rows = await txExecutor.query(
           `update public.action_drafts
            set status = 'failed',
-               summary = coalesce(summary, $4)
+               execution_error = left($4, 1000)
            where id = $1
              and user_id = $2
              and workspace_id = $3

@@ -46,15 +46,16 @@ Route all backend calls through `apiRequest<T>(path, isValidData, options)` in [
 - **Icons:** [workspace-icons.tsx](../frontend/src/features/workspaces/workspace-icons.tsx) maps the 12 whitelisted backend icon keys to `lucide-react` icons (falling back safely to `StoreIcon`) and provides `WorkspaceIconBadge` and the accessible `WorkspaceIconPicker` grid (`44px` mobile touch targets).
 - **Sidebar switcher:** [workspace-switcher.tsx](../frontend/src/features/workspaces/components/workspace-switcher.tsx) follows the shadcn/ui `version-switcher.tsx` pattern (`DropdownMenu` + `SidebarMenuButton` + `ChevronsUpDown` + `Check`), renders workspace icons in the trigger and dropdown items, labels the active subtitle `'Utama'` or `'Workspace'`, and includes quick creation via `CreateWorkspaceDialog` and a link to `/settings`.
 - **Settings management:** [workspace-settings-section.tsx](../frontend/src/features/workspaces/components/workspace-settings-section.tsx) and [workspace-settings-row.tsx](../frontend/src/features/workspaces/components/workspace-settings-row.tsx) power `/settings` for listing, creating, editing name and icon inline (with `autoFocus` and placeholder `'Nama workspace'`), setting default, and deleting non-default workspaces.
-- **Refetch on switch:** `useApprovals(activeWorkspaceId)` ([useApprovals.ts](../frontend/src/features/approvals/hooks/useApprovals.ts)) waits until `activeWorkspaceId` is ready, aborts in-flight requests on switch, and clears stale items and `pendingDecision` immediately using derived workspace-keyed state.
+- **Refetch on switch:** `useApprovals(activeWorkspaceId)` ([useApprovals.ts](../frontend/src/features/approvals/hooks/useApprovals.ts)) waits until `activeWorkspaceId` is ready, aborts in-flight requests on switch, clears stale items and `meta` immediately using derived workspace-keyed state, feeds sidebar `pendingApprovalCount` from backend `meta.counts.pending_review`, and subscribes to `public.action_drafts` via `useApprovalsRealtime` (`workspace_id=eq.<id>` with `removeChannel` cleanup and 5-second visibility-gated fallback polling while items are `approved` or `executing`).
+- **Approval detail & deep-link contract:** `/approvals?draft=<uuid>` ([approvals.page.tsx](../frontend/src/features/approvals/pages/approvals.page.tsx)) opens the right-side `Sheet` detail drawer ([approval-detail-sheet.tsx](../frontend/src/features/approvals/components/approval-detail-sheet.tsx)) showing typed payload previews for all 6 `action_type` values, risk/confidence indicators, contact/context file signed URLs, and sanitized audit trail history while preserving backward-compatible `ActionDraftResource` keys for Chat AI integration.
 
 ## Environment Variables
 
 | Key | Read By | Purpose |
 | :--- | :--- | :--- |
 | `VITE_API_URL` | `src/config/env.ts` | Backend base URL (falls back to `http://localhost:3000` if empty or invalid non-HTTP(S) URL) |
-| `VITE_SUPABASE_URL` | Reserved in `.env.example` | Not read by `src/config/env.ts` on `main` yet |
-| `VITE_SUPABASE_ANON_KEY` | Reserved in `.env.example` | Not read by `src/config/env.ts` on `main` yet |
+| `VITE_SUPABASE_URL` | `src/config/env.ts` | Supabase project URL for Auth and Realtime subscriptions |
+| `VITE_SUPABASE_ANON_KEY` | `src/config/env.ts` | Public Supabase anon key for Auth and Realtime subscriptions |
 
 ## Theme, Accessibility & UI Copy
 

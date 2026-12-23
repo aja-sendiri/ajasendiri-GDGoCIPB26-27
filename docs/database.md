@@ -42,7 +42,7 @@ Every timestamped migration uses explicit markers:
 - `public.products` (`workspace_id NOT NULL` FK, unique partial index `uq_products_workspace_sku` on `(workspace_id, sku) where sku is not null`)
 - `public.documents` (dropped and replaced by `public.context_files` in `2026-12-22_152411_unify_documents_into_context_files.sql`)
 - `public.context_files` (`workspace_id NOT NULL` FK `context_files_workspace_id_fkey`, backfilled in `2026-12-22_230000_create_workspaces_and_scope_tables.sql`)
-- `public.action_drafts` (`workspace_id NOT NULL` FK, unique constraint `uq_action_drafts_workspace_idempotency` on `(workspace_id, idempotency_key)`, `context_file_id` FK)
+- `public.action_drafts` (`workspace_id NOT NULL` FK, unique constraint `uq_action_drafts_workspace_idempotency` on `(workspace_id, idempotency_key)`, `context_file_id` FK; [2026-12-23_105000_add_approval_notes_and_execution_error.sql](../backend/src/db/migrations/2026-12-23_105000_add_approval_notes_and_execution_error.sql) adds `rejection_reason`, `execution_error`, and `retry_count` with length/non-negative checks)
 - `public.transactions` (`workspace_id NOT NULL` FK)
 - `public.stock_movements` (`workspace_id NOT NULL` FK)
 - `public.notifications` (`workspace_id NOT NULL` FK; `channel` is `in_app`, `email`, or `both` and `telegram_message_id` is renamed to `email_message_id` in `2026-12-22_230521_switch_notifications_channel_to_email.sql`)
