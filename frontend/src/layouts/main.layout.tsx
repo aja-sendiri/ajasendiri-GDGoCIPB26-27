@@ -10,6 +10,7 @@ interface MainLayoutProps {
   readonly children: ReactNode;
   readonly pageTitle: string;
   readonly pendingApprovalCount: number;
+  readonly notificationsSlot?: ReactNode;
   readonly theme: ThemeMode;
   readonly onToggleTheme: () => void;
   readonly onSignOut?: () => void;
@@ -19,6 +20,7 @@ export function MainLayout({
   children,
   pageTitle,
   pendingApprovalCount,
+  notificationsSlot,
   theme,
   onToggleTheme,
   onSignOut,
@@ -36,6 +38,7 @@ export function MainLayout({
             <span className="truncate text-sm font-medium text-muted-foreground">{pageTitle}</span>
           </div>
           <div className="flex items-center gap-1">
+            {notificationsSlot}
             <Button
               type="button"
               variant="ghost"

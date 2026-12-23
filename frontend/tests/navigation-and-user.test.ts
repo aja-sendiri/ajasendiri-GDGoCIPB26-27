@@ -13,15 +13,14 @@ import {
 } from '../src/lib/user-display';
 
 describe('navigation config', () => {
-  test('exposes the 6 approved sidebar items in order', () => {
+  test('exposes the 5 approved sidebar items in order', () => {
     const items = getOrderedSidebarItems();
-    expect(SIDEBAR_NAV_ITEMS).toHaveLength(6);
+    expect(SIDEBAR_NAV_ITEMS).toHaveLength(5);
     expect(items.map((item) => item.id)).toEqual([
       'dashboard',
       'chat',
       'approvals',
       'files',
-      'notifications',
       'settings',
     ]);
     expect(items.map((item) => item.label)).toEqual([
@@ -29,7 +28,6 @@ describe('navigation config', () => {
       'Chat AI',
       'Approval',
       'Files',
-      'Notifikasi',
       'Pengaturan',
     ]);
     expect(getDefaultRoutePath()).toBe('/');
@@ -54,7 +52,7 @@ describe('navigation config', () => {
     expect(findNavItemByPath('/approvals')?.id).toBe('approvals');
     expect(findNavItemByPath('/files')?.id).toBe('files');
     expect(findNavItemByPath('/files/upload')?.id).toBe('files');
-    expect(findNavItemByPath('/notifications')?.id).toBe('notifications');
+    expect(findNavItemByPath('/notifications')).toBeUndefined();
     expect(findNavItemByPath('/settings')?.id).toBe('settings');
     expect(findNavItemByPath('/unknown')).toBeUndefined();
     expect(findNavItemByPath('')).toBeUndefined();

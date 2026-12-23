@@ -82,18 +82,11 @@ export const SIDEBAR_NAV_ITEMS: readonly SidebarNavItem[] = [
     order: 4,
   },
   {
-    id: 'notifications',
-    label: 'Notifikasi',
-    path: '/notifications',
-    icon: 'bell',
-    order: 5,
-  },
-  {
     id: 'settings',
     label: 'Pengaturan',
     path: '/settings',
     icon: 'settings',
-    order: 6,
+    order: 5,
   },
 ];
 

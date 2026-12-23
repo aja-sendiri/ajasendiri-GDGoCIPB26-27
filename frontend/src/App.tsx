@@ -8,6 +8,11 @@ import { findNavItemByPath } from '@/config/navigation';
 import { useAuth } from '@/context/auth-context';
 import { useApprovals } from '@/features/approvals';
 import { AuthCallbackPage, AuthPage } from '@/features/auth';
+import {
+  NotificationBellPopover,
+  useNotifications,
+  useNotificationsRealtime,
+} from '@/features/notifications';
 import { WorkspaceProvider, useWorkspace } from '@/features/workspaces';
 import { useTheme, type ThemeMode } from '@/hooks/useTheme';
 import { MainLayout } from '@/layouts/main.layout';
@@ -16,6 +21,13 @@ import { AppRoutes } from '@/routes';
 interface AuthenticatedShellProps {
   readonly theme: ThemeMode;
   readonly onToggleTheme: () => void;
+}
+
+function resolvePageTitle(pathname: string): string {
+  if (pathname === '/notifications' || pathname.startsWith('/notifications/')) {
+    return 'Notifikasi';
+  }
+  return findNavItemByPath(pathname)?.label ?? 'Artha';
 }
 
 function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
@@ -39,7 +51,12 @@ function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
       void refreshWorkspaces();
     },
   });
-  const pageTitle = findNavItemByPath(pathname)?.label ?? 'Artha';
+  const notifications = useNotifications(activeWorkspaceId);
+  useNotificationsRealtime({
+    activeWorkspaceId,
+    onChange: notifications.refresh,
+  });
+  const pageTitle = resolvePageTitle(pathname);
 
   const handleSignOut = useCallback(() => {
     void signOut();
@@ -49,11 +66,12 @@ function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
     <MainLayout
       pageTitle={pageTitle}
       pendingApprovalCount={approvals.pendingCount}
+      notificationsSlot={<NotificationBellPopover notifications={notifications} />}
       theme={theme}
       onToggleTheme={onToggleTheme}
       onSignOut={user !== null ? handleSignOut : undefined}
     >
-      <AppRoutes approvals={approvals} />
+      <AppRoutes approvals={approvals} notifications={notifications} />
     </MainLayout>
   );
 }
