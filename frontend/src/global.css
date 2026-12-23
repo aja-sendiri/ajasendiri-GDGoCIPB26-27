@@ -126,6 +126,30 @@
   --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
   --tracking-normal: 0em;
   --spacing: 0.25rem;
+  --bricka-font: var(--font-sans);
+  --bricka-font-mono: var(--font-mono);
+  --bricka-font-size: 0.875rem;
+  --bricka-radius: var(--radius-xl);
+  --bricka-radius-sm: var(--radius-md);
+  --bricka-max-height: 240px;
+  --bricka-bg: var(--card);
+  --bricka-fg: var(--foreground);
+  --bricka-muted: var(--muted-foreground);
+  --bricka-faint: var(--muted-foreground);
+  --bricka-border: var(--border);
+  --bricka-border-strong: var(--input);
+  --bricka-hover: var(--muted);
+  --bricka-selected: var(--accent);
+  --bricka-accent: var(--primary);
+  --bricka-accent-fg: var(--primary-foreground);
+  --bricka-focus: color-mix(in oklch, var(--ring) 25%, transparent);
+  --bricka-danger: var(--destructive);
+  --bricka-shadow: 0 0 0 1px var(--border), var(--shadow-xs);
+  --bricka-popover-bg: var(--popover);
+  --bricka-popover-shadow: 0 0 0 1px var(--border), var(--shadow-lg);
+  --bricka-token-bg: var(--accent);
+  --bricka-token-fg: var(--accent-foreground);
+  --bricka-token-selected: color-mix(in oklch, var(--accent) 85%, var(--primary) 15%);
 }
 
 .dark {
@@ -177,6 +201,24 @@
   --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 4px 6px -1px hsl(0 0% 0% / 0.10);
   --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 8px 10px -1px hsl(0 0% 0% / 0.10);
   --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
+  --bricka-bg: var(--card);
+  --bricka-fg: var(--foreground);
+  --bricka-muted: var(--muted-foreground);
+  --bricka-faint: var(--muted-foreground);
+  --bricka-border: var(--border);
+  --bricka-border-strong: var(--input);
+  --bricka-hover: var(--muted);
+  --bricka-selected: var(--accent);
+  --bricka-accent: var(--primary);
+  --bricka-accent-fg: var(--primary-foreground);
+  --bricka-focus: color-mix(in oklch, var(--ring) 30%, transparent);
+  --bricka-danger: var(--destructive);
+  --bricka-shadow: 0 0 0 1px var(--border);
+  --bricka-popover-bg: var(--popover);
+  --bricka-popover-shadow: 0 0 0 1px var(--border), var(--shadow-xl);
+  --bricka-token-bg: var(--accent);
+  --bricka-token-fg: var(--accent-foreground);
+  --bricka-token-selected: color-mix(in oklch, var(--accent) 80%, var(--primary) 20%);
 }
 
 @layer base {
@@ -332,9 +374,38 @@ html[data-theme-transition="to-light"]::view-transition-new(theme-emerald-sweep)
   animation-fill-mode: both, both;
 }
 
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.bricka-composer {
+  min-width: 0;
+  border-radius: var(--radius-xl);
+  background: var(--bricka-bg);
+  color: var(--bricka-fg);
+}
+
+.bricka-input {
+  max-height: 10rem;
+  overflow-y: auto;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+@media (min-width: 768px) {
+  .bricka-input {
+    font-size: 0.875rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html[data-theme-transition]::view-transition-new(root),
   html[data-theme-transition]::view-transition-new(theme-emerald-sweep) {
     animation: none;
+  }
+  .bricka-composer,
+  .bricka-composer * {
+    transition-duration: 0.01ms;
+    animation-duration: 0.01ms;
   }
 }

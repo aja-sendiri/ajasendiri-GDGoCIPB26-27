@@ -1,1 +1,27 @@
-export { ChatPage } from './pages/chat.page';
+export { ChatPage, type ChatPageProps } from './pages/chat.page';
+export { useChat, type UseChatOptions, type UseChatResult } from './hooks/useChat';
+export {
+  agentRunResourceSchema,
+  agentRunStatusSchema,
+  chatMessageResourceSchema,
+  conversationDetailResourceSchema,
+  conversationResourceSchema,
+  conversationsListResourceSchema,
+  enqueueMessageResourceSchema,
+  extractDraftIdFromSummary,
+  runDetailResourceSchema,
+  runEventSsePayloadSchema,
+  toolCallResourceSchema,
+  type AgentRunResource,
+  type AgentRunStatus,
+  type ChatDraftSummary,
+  type ChatMessageResource,
+  type ChatTraceStep,
+  type ConversationDetailResource,
+  type ConversationResource,
+  type ConversationsListResource,
+  type EnqueueMessageResource,
+  type RunDetailResource,
+  type RunEventSsePayload,
+  type ToolCallResource,
+} from './types/schema';

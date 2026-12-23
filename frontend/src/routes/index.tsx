@@ -14,7 +14,6 @@ export interface FeatureRouteEntry {
 }
 
 const FEATURE_ROUTES: readonly FeatureRouteEntry[] = [
-  { path: '/chat', Component: ChatPage },
   { path: '/files', Component: FilesPage },
   { path: '/settings', Component: SettingsPage },
 ];
@@ -34,6 +33,10 @@ export function AppRoutes({ approvals, notifications }: AppRoutesProps) {
       <Route
         path="/notifications"
         element={<NotificationsPage notifications={notifications} />}
+      />
+      <Route
+        path="/chat"
+        element={<ChatPage onDraftCreated={approvals.refresh} />}
       />
       {FEATURE_ROUTES.map(({ path, Component }) => (
         <Route key={path} path={path} element={<Component />} />

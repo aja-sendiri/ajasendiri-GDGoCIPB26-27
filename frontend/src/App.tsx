@@ -33,6 +33,7 @@ function resolvePageTitle(pathname: string): string {
 function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
   const { pathname } = useLocation();
   const isApprovalsRoute = pathname === '/approvals' || pathname === '/approvals/';
+  const isChatRoute = pathname === '/chat' || pathname === '/chat/';
   const { user, signOut } = useAuth();
   const {
     activeWorkspaceId,
@@ -70,6 +71,8 @@ function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
       theme={theme}
       onToggleTheme={onToggleTheme}
       onSignOut={user !== null ? handleSignOut : undefined}
+      fullHeight={isChatRoute}
+      hideSidebar={isChatRoute}
     >
       <AppRoutes approvals={approvals} notifications={notifications} />
     </MainLayout>

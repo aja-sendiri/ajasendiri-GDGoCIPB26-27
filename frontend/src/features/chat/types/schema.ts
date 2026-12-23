@@ -1,0 +1,179 @@
+import { z } from 'zod';
+
+export const AGENT_RUN_STATUSES = [
+  'queued',
+  'running',
+  'completed',
+  'failed',
+  'cancelled',
+] as const;
+
+export const agentRunStatusSchema = z.enum(AGENT_RUN_STATUSES);
+export type AgentRunStatus = z.infer<typeof agentRunStatusSchema>;
+
+export const conversationResourceSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().nullable(),
+  status: z.enum(['active', 'archived']),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export type ConversationResource = z.infer<typeof conversationResourceSchema>;
+
+export const conversationsListResourceSchema = z.object({
+  items: z.array(conversationResourceSchema),
+});
+
+export type ConversationsListResource = z.infer<typeof conversationsListResourceSchema>;
+
+export const chatMessageResourceSchema = z.object({
+  id: z.string().min(1),
+  conversation_id: z.string().min(1),
+  role: z.enum(['user', 'assistant', 'system', 'tool']),
+  content: z.string(),
+  parts: z.array(z.record(z.string(), z.unknown())),
+  created_at: z.string(),
+});
+
+export type ChatMessageResource = z.infer<typeof chatMessageResourceSchema>;
+
+export const agentRunResourceSchema = z.object({
+  id: z.string().min(1),
+  conversation_id: z.string().min(1),
+  trigger_message_id: z.string().nullable(),
+  assistant_message_id: z.string().nullable(),
+  status: agentRunStatusSchema,
+  steps_used: z.number().int().nonnegative(),
+  input_tokens: z.number().int().nonnegative(),
+  output_tokens: z.number().int().nonnegative(),
+  error_message: z.string().nullable(),
+  started_at: z.string().nullable(),
+  completed_at: z.string().nullable(),
+  cancelled_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export type AgentRunResource = z.infer<typeof agentRunResourceSchema>;
+
+export const toolCallResourceSchema = z.object({
+  id: z.string().min(1),
+  tool_call_id: z.string().min(1),
+  tool_name: z.string().min(1),
+  step_number: z.number().int().nonnegative(),
+  status: z.enum(['pending', 'completed', 'failed']),
+  result_summary: z.record(z.string(), z.unknown()).nullable(),
+  error_message: z.string().nullable(),
+  latency_ms: z.number().nullable(),
+  created_at: z.string(),
+});
+
+export type ToolCallResource = z.infer<typeof toolCallResourceSchema>;
+
+export const conversationDetailResourceSchema = z.object({
+  conversation: conversationResourceSchema,
+  messages: z.array(chatMessageResourceSchema),
+  latest_run: agentRunResourceSchema.nullable(),
+});
+
+export type ConversationDetailResource = z.infer<typeof conversationDetailResourceSchema>;
+
+export const runDetailResourceSchema = z.object({
+  run: agentRunResourceSchema,
+  tool_calls: z.array(toolCallResourceSchema),
+});
+
+export type RunDetailResource = z.infer<typeof runDetailResourceSchema>;
+
+export const enqueueMessageResourceSchema = z.object({
+  conversation_id: z.string().min(1),
+  message_id: z.string().min(1),
+  run_id: z.string().min(1),
+  status: agentRunStatusSchema,
+});
+
+export type EnqueueMessageResource = z.infer<typeof enqueueMessageResourceSchema>;
+
+export const runEventSsePayloadSchema = z.object({
+  seq: z.number().int().nonnegative(),
+  event_type: z.string().min(1),
+  payload: z.record(z.string(), z.unknown()),
+  created_at: z.string(),
+});
+
+export type RunEventSsePayload = z.infer<typeof runEventSsePayloadSchema>;
+
+export const sseReconnectPayloadSchema = z.object({
+  last_seq: z.number().int().nonnegative(),
+});
+
+export const sseDonePayloadSchema = z.object({
+  status: agentRunStatusSchema,
+  last_seq: z.number().int().nonnegative(),
+});
+
+export interface ChatDraftSummary {
+  readonly draftId: string;
+  readonly actionType: string | null;
+  readonly title: string | null;
+  readonly summary: string | null;
+}
+
+export interface ChatTraceStep {
+  readonly id: string;
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly stepNumber: number;
+  readonly status: 'running' | 'completed' | 'failed';
+  readonly latencyMs: number | null;
+  readonly errorMessage: string | null;
+  readonly resultSummary: Record<string, unknown> | null;
+}
+
+export function isConversationResource(value: unknown): value is ConversationResource {
+  return conversationResourceSchema.safeParse(value).success;
+}
+
+export function isConversationsListResource(
+  value: unknown,
+): value is ConversationsListResource {
+  return conversationsListResourceSchema.safeParse(value).success;
+}
+
+export function isConversationDetailResource(
+  value: unknown,
+): value is ConversationDetailResource {
+  return conversationDetailResourceSchema.safeParse(value).success;
+}
+
+export function isRunDetailResource(value: unknown): value is RunDetailResource {
+  return runDetailResourceSchema.safeParse(value).success;
+}
+
+export function isAgentRunResource(value: unknown): value is AgentRunResource {
+  return agentRunResourceSchema.safeParse(value).success;
+}
+
+export function isEnqueueMessageResource(
+  value: unknown,
+): value is EnqueueMessageResource {
+  return enqueueMessageResourceSchema.safeParse(value).success;
+}
+
+export function isActiveRunStatus(status: AgentRunStatus | null | undefined): boolean {
+  return status === 'queued' || status === 'running';
+}
+
+export function extractDraftIdFromSummary(
+  summary: Record<string, unknown> | null | undefined,
+): string | null {
+  if (summary === null || summary === undefined) {
+    return null;
+  }
+  const direct = summary.draft_id;
+  if (typeof direct === 'string' && z.uuid().safeParse(direct.trim()).success) {
+    return direct.trim();
+  }
+  return null;
+}
