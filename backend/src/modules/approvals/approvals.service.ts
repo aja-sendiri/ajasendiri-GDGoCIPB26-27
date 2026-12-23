@@ -112,6 +112,9 @@ export async function decideApproval(
   const nextStatus: 'approved' | 'rejected' =
     input.decision === 'approve' ? 'approved' : 'rejected';
   const reviewedAt = new Date().toISOString();
+  const rawNote = input.decision_note?.trim() ?? '';
+  const decisionNote = rawNote === '' ? null : rawNote;
+  const rejectionReason = nextStatus === 'rejected' ? decisionNote : null;
   const auditEntry: AuditLogInputDto = {
     user_id: userId,
     workspace_id: workspaceId,
@@ -123,6 +126,7 @@ export async function decideApproval(
       previous_status: 'pending_review',
       next_status: nextStatus,
       reviewed_at: reviewedAt,
+      ...(decisionNote !== null ? { decision_note: decisionNote } : {}),
     },
   };
 
@@ -134,6 +138,7 @@ export async function decideApproval(
     workspaceId,
     auditEntry,
     jobQueue,
+    rejectionReason,
   );
   if (updated === null) {
     const existing = await repo.findById(id, userId, workspaceId);

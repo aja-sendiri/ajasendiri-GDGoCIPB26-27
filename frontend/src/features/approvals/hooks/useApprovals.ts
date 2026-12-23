@@ -10,6 +10,7 @@ import type {
   ApprovalTab,
   ApprovalsMeta,
 } from '../types/schema';
+import { applyDraftTransitionToSnapshot } from './approval-actions';
 import {
   resolveApprovalTabCounts,
   resolveApprovalsForWorkspace,
@@ -49,7 +50,8 @@ export interface UseApprovalsResult {
   readonly pendingDecision: PendingDecision | null;
   readonly requestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
   readonly cancelDecision: () => void;
-  readonly confirmDecision: () => void;
+  readonly confirmDecision: (decisionNote?: string) => void;
+  readonly isSubmittingDecision: boolean;
   readonly refresh: () => void;
 }
 
@@ -97,6 +99,7 @@ export function useApprovals(
     pending: null,
   });
   const [requestCount, setRequestCount] = useState(0);
+  const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
   const isSubmittingDecisionRef = useRef(false);
   const activeWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
   const requestSeqRef = useRef(0);
@@ -244,85 +247,75 @@ export function useApprovals(
     setPendingDecisionState({ workspaceId: activeWorkspaceId, pending: null });
   }, [activeWorkspaceId]);
 
-  const confirmDecision = useCallback(() => {
-    if (
-      pendingDecision === null ||
-      activeWorkspaceId === null ||
-      isSubmittingDecisionRef.current
-    ) {
-      return;
-    }
+  const confirmDecision = useCallback(
+    (decisionNote?: string) => {
+      if (
+        pendingDecision === null ||
+        activeWorkspaceId === null ||
+        isSubmittingDecisionRef.current
+      ) {
+        return;
+      }
 
-    const { draft, decision } = pendingDecision;
-    const targetWorkspaceId = activeWorkspaceId;
-    isSubmittingDecisionRef.current = true;
-    setPendingDecisionState({ workspaceId: targetWorkspaceId, pending: null });
+      const { draft, decision } = pendingDecision;
+      const targetWorkspaceId = activeWorkspaceId;
+      isSubmittingDecisionRef.current = true;
+      setIsSubmittingDecision(true);
+      setPendingDecisionState({ workspaceId: targetWorkspaceId, pending: null });
 
-    void (async () => {
-      try {
-        const updatedDraft = await decideApproval(
-          draft.id,
-          decision,
-          undefined,
-          targetWorkspaceId,
-        );
-        if (activeWorkspaceIdRef.current !== targetWorkspaceId) {
-          return;
-        }
-
-        setState((previous) => {
-          if (previous.workspaceId !== targetWorkspaceId) {
-            return previous;
-          }
-          const nextItems = previous.items.map((item) =>
-            item.id === updatedDraft.id ? updatedDraft : item,
+      void (async () => {
+        try {
+          const updatedDraft = await decideApproval(
+            draft.id,
+            decision,
+            undefined,
+            targetWorkspaceId,
+            decisionNote,
           );
-          const nextMeta =
-            previous.meta === null
-              ? null
-              : {
-                  ...previous.meta,
-                  counts: {
-                    ...previous.meta.counts,
-                    pending_review: Math.max(0, previous.meta.counts.pending_review - 1),
-                    [updatedDraft.status]: previous.meta.counts[updatedDraft.status] + 1,
-                  },
-                };
-          return {
-            ...previous,
-            items: nextItems,
-            meta: nextMeta,
-          };
-        });
+          if (activeWorkspaceIdRef.current !== targetWorkspaceId) {
+            return;
+          }
 
-        setRequestCount((count) => count + 1);
+          setState((previous) =>
+            applyDraftTransitionToSnapshot(
+              previous,
+              targetWorkspaceId,
+              draft.status,
+              updatedDraft,
+            ),
+          );
 
-        if (decision === 'approve') {
-          toast.success('Usulan disetujui dan masuk antrean eksekusi', {
+          setRequestCount((count) => count + 1);
+
+          if (decision === 'approve') {
+            toast.success('Usulan disetujui dan masuk antrean eksekusi', {
+              description: updatedDraft.title,
+            });
+            return;
+          }
+
+          toast('Usulan ditolak', {
             description: updatedDraft.title,
           });
-          return;
+        } catch (error: unknown) {
+          if (activeWorkspaceIdRef.current !== targetWorkspaceId) {
+            return;
+          }
+          const message =
+            error instanceof ApiError && error.message.trim() !== ''
+              ? error.message
+              : 'Gagal menyimpan keputusan. Silakan coba lagi.';
+          toast.error(message, {
+            description: draft.title,
+          });
+        } finally {
+          isSubmittingDecisionRef.current = false;
+          setIsSubmittingDecision(false);
         }
-
-        toast('Usulan ditolak', {
-          description: updatedDraft.title,
-        });
-      } catch (error: unknown) {
-        if (activeWorkspaceIdRef.current !== targetWorkspaceId) {
-          return;
-        }
-        const message =
-          error instanceof ApiError && error.message.trim() !== ''
-            ? error.message
-            : 'Gagal menyimpan keputusan. Silakan coba lagi.';
-        toast.error(message, {
-          description: draft.title,
-        });
-      } finally {
-        isSubmittingDecisionRef.current = false;
-      }
-    })();
-  }, [pendingDecision, activeWorkspaceId]);
+      })();
+    },
+    [pendingDecision, activeWorkspaceId],
+  );
 
   return {
     status: resolved.status,
@@ -342,6 +335,7 @@ export function useApprovals(
     requestDecision,
     cancelDecision,
     confirmDecision,
+    isSubmittingDecision,
     refresh,
   };
 }

@@ -63,8 +63,19 @@ const createApprovalBodySchema = z.object({
   duplicate_warning: z.string().trim().max(500).nullable().optional(),
 });
 
+export const MAX_DECISION_NOTE_LENGTH = 500;
+
 const approvalDecisionBodySchema = z.object({
   decision: z.enum(['approve', 'reject']),
+  decision_note: z
+    .string()
+    .trim()
+    .max(
+      MAX_DECISION_NOTE_LENGTH,
+      `Field "decision_note" must be at most ${MAX_DECISION_NOTE_LENGTH} characters`,
+    )
+    .nullable()
+    .optional(),
 });
 
 function formatValidationMessage(error: z.ZodError): string {

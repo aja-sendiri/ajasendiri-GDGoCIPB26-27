@@ -79,6 +79,7 @@ export interface CreateApprovalDto {
 
 export interface ApprovalDecisionDto {
   readonly decision: ApprovalDecisionType;
+  readonly decision_note?: string | null | undefined;
 }
 
 export interface ActionDraftRowDto {
@@ -173,6 +174,7 @@ export interface ApprovalsRepository {
     workspaceId: string,
     auditEntry: AuditLogInputDto,
     jobQueue?: JobQueue,
+    rejectionReason?: string | null,
   ): Promise<ActionDraftRowDto | null>;
   deleteById(id: string, userId: string, workspaceId: string): Promise<boolean>;
   recordAuditLog(entry: AuditLogInputDto): Promise<void>;

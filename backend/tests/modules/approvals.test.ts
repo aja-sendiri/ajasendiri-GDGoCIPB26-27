@@ -212,7 +212,16 @@ function createFakeRepo(
       rows[index] = updated;
       return updated;
     },
-    async decideWithOutbox(id, nextStatus, reviewedAt, userId, workspaceId, auditEntry, jobQueue) {
+    async decideWithOutbox(
+      id,
+      nextStatus,
+      reviewedAt,
+      userId,
+      workspaceId,
+      auditEntry,
+      jobQueue,
+      rejectionReason = null,
+    ) {
       const index = rows.findIndex(
         (row) =>
           row.id === id &&
@@ -228,6 +237,7 @@ function createFakeRepo(
         ...current,
         status: nextStatus,
         reviewed_at: reviewedAt,
+        rejection_reason: nextStatus === 'rejected' ? rejectionReason : null,
       };
       rows[index] = updated;
       auditLogs.push(auditEntry);
@@ -698,5 +708,62 @@ describe('approvals module', () => {
       reference_no: 'PO-001',
       items: [{ qty: 2, note: 'ok' }],
     });
+  });
+
+  test('decideApproval persists rejection_reason, logs decision_note, and enforces max length', async () => {
+    const withNoteEnv = createFakeRepo([makeDraftRow()]);
+    const { queue } = createFakeQueue();
+    const rejectedWithNote = await decideApproval(
+      DRAFT_ID,
+      { decision: 'reject', decision_note: '  Harga terlalu tinggi  ' },
+      OWNER_ID,
+      WORKSPACE_A,
+      withNoteEnv.repo,
+      queue,
+    );
+    expect(rejectedWithNote.status).toBe('rejected');
+    expect(rejectedWithNote.rejection_reason).toBe('Harga terlalu tinggi');
+    expect(withNoteEnv.auditLogs[0]?.metadata.decision_note).toBe('Harga terlalu tinggi');
+
+    const withoutNoteEnv = createFakeRepo([makeDraftRow()]);
+    const rejectedNoNote = await decideApproval(
+      DRAFT_ID,
+      { decision: 'reject' },
+      OWNER_ID,
+      WORKSPACE_A,
+      withoutNoteEnv.repo,
+      queue,
+    );
+    expect(rejectedNoNote.rejection_reason).toBeNull();
+    expect(withoutNoteEnv.auditLogs[0]?.metadata.decision_note).toBeUndefined();
+
+    const approveWithNoteEnv = createFakeRepo([makeDraftRow()]);
+    const approvedWithNote = await decideApproval(
+      DRAFT_ID,
+      { decision: 'approve', decision_note: 'Disetujui owner' },
+      OWNER_ID,
+      WORKSPACE_A,
+      approveWithNoteEnv.repo,
+      queue,
+    );
+    expect(approvedWithNote.status).toBe('approved');
+    expect(approvedWithNote.rejection_reason).toBeNull();
+    expect(approveWithNoteEnv.auditLogs[0]?.metadata.decision_note).toBe('Disetujui owner');
+
+    const parserApp = new Hono();
+    parserApp.onError(errorHandler);
+    parserApp.patch('/approvals/:id/decision', async (c) => {
+      parseApprovalIdParam(c);
+      return c.json(await parseApprovalDecisionRequest(c));
+    });
+    expect(
+      (
+        await parserApp.request(`/approvals/${DRAFT_ID}/decision`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ decision: 'reject', decision_note: 'x'.repeat(501) }),
+        })
+      ).status,
+    ).toBe(400);
   });
 });

@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { WORKSPACE_HEADER_NAME } from '../src/lib/api-client';
-import { decideApproval } from '../src/features/approvals/api/decideApproval';
+import {
+  buildDecisionBody,
+  decideApproval,
+} from '../src/features/approvals/api/decideApproval';
 import {
   buildApprovalsQueryString,
   getApprovals,
 } from '../src/features/approvals/api/getApprovals';
+import { applyDraftTransitionToSnapshot } from '../src/features/approvals/hooks/approval-actions';
 import {
   resolveApprovalTabCounts,
   resolveApprovalsForWorkspace,
@@ -203,5 +207,57 @@ describe('approvals workspace scoping', () => {
     expect(capturedUrls[0]).toContain(
       '/api/approvals?status=executing&action_type=purchase_order_draft&q=Arabika',
     );
+  });
+
+  test('buildDecisionBody and applyDraftTransitionToSnapshot handle rejection_reason and counts', async () => {
+    expect(buildDecisionBody('reject', '   ')).toBe(JSON.stringify({ decision: 'reject' }));
+    expect(buildDecisionBody('reject', '  Stok cukup  ')).toBe(
+      JSON.stringify({ decision: 'reject', decision_note: 'Stok cukup' }),
+    );
+
+    const capturedBodies: string[] = [];
+    globalThis.fetch = async (_input, init) => {
+      capturedBodies.push(String(init?.body ?? ''));
+      return new Response(
+        JSON.stringify({
+          success: true,
+          message: 'OK',
+          data: {
+            ...SAMPLE_DRAFT,
+            status: 'rejected',
+            rejection_reason: 'Stok cukup',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+    const updated = await decideApproval(
+      SAMPLE_DRAFT.id,
+      'reject',
+      undefined,
+      WS_A,
+      'Stok cukup',
+    );
+    expect(capturedBodies[0]).toBe(
+      JSON.stringify({ decision: 'reject', decision_note: 'Stok cukup' }),
+    );
+    expect(updated.rejection_reason).toBe('Stok cukup');
+
+    const next = applyDraftTransitionToSnapshot(
+      {
+        workspaceId: WS_A,
+        status: 'success',
+        items: [SAMPLE_DRAFT],
+        meta: SAMPLE_META,
+        errorMessage: null,
+        isRefreshing: false,
+      },
+      WS_A,
+      'pending_review',
+      updated,
+    );
+    expect(next.meta?.counts.pending_review).toBe(6);
+    expect(next.meta?.counts.rejected).toBe(2);
+    expect(next.items[0]?.status).toBe('rejected');
   });
 });

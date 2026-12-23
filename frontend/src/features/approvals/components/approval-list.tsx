@@ -27,6 +27,7 @@ import type {
 } from '../hooks/useApprovals';
 import type { ActionDraft, ApprovalTab } from '../types/schema';
 import { ApprovalCard } from './approval-card';
+import { ApprovalRejectDialog } from './approval-reject-dialog';
 import {
   ApprovalToolbar,
   type ApprovalActionTypeFilter,
@@ -47,7 +48,8 @@ export interface ApprovalListProps {
   readonly pendingDecision: PendingDecision | null;
   readonly onRequestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
   readonly onCancelDecision: () => void;
-  readonly onConfirmDecision: () => void;
+  readonly onConfirmDecision: (decisionNote?: string) => void;
+  readonly isSubmittingDecision?: boolean;
   readonly onRefresh: () => void;
 }
 
@@ -100,6 +102,7 @@ export function ApprovalList({
   onRequestDecision,
   onCancelDecision,
   onConfirmDecision,
+  isSubmittingDecision = false,
   onRefresh,
 }: ApprovalListProps) {
   const isBusy = status === 'loading' || isRefreshing;
@@ -112,7 +115,8 @@ export function ApprovalList({
     { value: 'rejected', label: 'Ditolak', count: counts.rejected },
   ];
 
-  const isApprove = pendingDecision?.decision === 'approve';
+  const isApproveOpen = pendingDecision?.decision === 'approve';
+  const isRejectOpen = pendingDecision?.decision === 'reject';
   const hasActiveFilter = actionTypeFilter !== 'all' || searchQuery.trim() !== '';
 
   function renderContent() {
@@ -241,23 +245,33 @@ export function ApprovalList({
       </DataTabs>
 
       <ConfirmActionDialog
-        open={pendingDecision !== null}
+        open={isApproveOpen}
         onOpenChange={(open) => {
           if (!open) {
             onCancelDecision();
           }
         }}
-        title={isApprove ? 'Setujui dan jalankan aksi' : 'Tolak usulan aksi'}
+        title="Setujui dan jalankan aksi"
         description={
           pendingDecision !== null
-            ? isApprove
-              ? `Aksi "${pendingDecision.draft.title}" akan ditandai disetujui dan diteruskan ke antrean eksekusi.`
-              : `Aksi "${pendingDecision.draft.title}" akan ditolak dan tidak dijalankan oleh sistem.`
+            ? `Aksi "${pendingDecision.draft.title}" akan ditandai disetujui dan diteruskan ke antrean eksekusi.`
             : ''
         }
-        confirmLabel={isApprove ? 'Ya, Setujui & Jalankan' : 'Ya, Tolak'}
-        variant={isApprove ? 'default' : 'destructive'}
-        onConfirm={onConfirmDecision}
+        confirmLabel="Ya, Setujui & Jalankan"
+        variant="default"
+        onConfirm={() => onConfirmDecision()}
+      />
+
+      <ApprovalRejectDialog
+        open={isRejectOpen}
+        draftTitle={pendingDecision?.draft.title ?? ''}
+        isSubmitting={isSubmittingDecision}
+        onOpenChange={(open) => {
+          if (!open) {
+            onCancelDecision();
+          }
+        }}
+        onConfirm={(reason) => onConfirmDecision(reason)}
       />
     </div>
   );
