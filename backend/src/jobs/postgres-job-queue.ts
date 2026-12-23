@@ -10,6 +10,7 @@ import type {
   JobQueue,
   JobRecord,
   JobType,
+  SendEmailJobPayload,
   SqlQueryExecutor,
 } from './job-queue.dto.js';
 
@@ -28,7 +29,7 @@ const RETURNING_JOB_COLUMNS =
 
 const jobRowSchema = z.object({
   id: z.string(),
-  job_type: z.enum(['agent_run', 'execute_approved_action']),
+  job_type: z.enum(['agent_run', 'execute_approved_action', 'send_email']),
   workspace_id: z.string().nullable().default(null),
   payload: z.record(z.string(), z.unknown()).default({}),
   idempotency_key: z.string(),
@@ -207,6 +208,28 @@ export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
         },
         idempotencyKey,
         options,
+      );
+    },
+
+    async enqueueSendEmail(payload: SendEmailJobPayload): Promise<JobRecord> {
+      const audience = payload.notification_id === undefined ? 'contact' : 'owner';
+      return enqueueJob(
+        'send_email',
+        payload.workspace_id,
+        { userId: payload.user_id, refId: payload.draft_id },
+        { ...payload },
+        `email:${audience}:${payload.draft_id}`,
+      );
+    },
+
+    async updateProgress(jobId: string, workerId: string, progress: number): Promise<void> {
+      await executor.query(
+        `update public.job_queue
+         set progress = $3
+         where id = $1
+           and status = 'running'
+           and worker_id = $2`,
+        [jobId, workerId, progress],
       );
     },
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { env } from '../config/env.js';
 import { createAgentRunJobHandler } from '../modules/chat/agent/run-orchestrator.js';
 import { createExecuteApprovalJobHandler } from './handlers/execute-approval.js';
+import { createSendEmailJobHandler } from './handlers/send-email.js';
 import { closeJobQueue, getJobQueue } from './job-queue.js';
 import {
   createWorkerRunner,
@@ -12,6 +13,7 @@ export function createDefaultHandlers(): JobHandlerRegistry {
   return {
     agent_run: createAgentRunJobHandler(),
     execute_approved_action: createExecuteApprovalJobHandler(),
+    send_email: createSendEmailJobHandler(),
   };
 }
 

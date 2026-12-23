@@ -1,4 +1,4 @@
-export type JobType = 'agent_run' | 'execute_approved_action';
+export type JobType = 'agent_run' | 'execute_approved_action' | 'send_email';
 
 export type JobStatus = 'queued' | 'running' | 'retrying' | 'completed' | 'dead';
 
@@ -14,6 +14,13 @@ export interface ExecuteApprovedActionJobPayload {
   readonly draft_id: string;
   readonly user_id: string;
   readonly workspace_id: string;
+}
+
+export interface SendEmailJobPayload {
+  readonly draft_id: string;
+  readonly user_id: string;
+  readonly workspace_id: string;
+  readonly notification_id?: string | undefined;
 }
 
 export interface JobRecord {
@@ -60,6 +67,8 @@ export interface JobQueue {
     payload: ExecuteApprovedActionJobPayload,
     options?: EnqueueJobOptions,
   ): Promise<JobRecord>;
+  enqueueSendEmail(payload: SendEmailJobPayload): Promise<JobRecord>;
+  updateProgress(jobId: string, workerId: string, progress: number): Promise<void>;
   claimNextJob(workerId: string, leaseSeconds: number): Promise<JobRecord | null>;
   completeJob(jobId: string, workerId: string): Promise<boolean>;
   failJob(jobId: string, workerId: string, error: unknown): Promise<FailJobResult | null>;

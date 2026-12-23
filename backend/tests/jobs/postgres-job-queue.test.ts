@@ -261,6 +261,20 @@ describe('postgres job queue adapter', () => {
     expect(action.workspace_id).toBe('66666666-6666-4666-8666-666666666666');
     expect(action.idempotency_key).toBe('exec:55555555-5555-4555-8555-555555555555');
 
+    const emailPayload = {
+      draft_id: '55555555-5555-4555-8555-555555555555',
+      user_id: '33333333-3333-4333-8333-333333333333',
+      workspace_id: '66666666-6666-4666-8666-666666666666',
+    };
+    const contactEmail = await queue.enqueueSendEmail(emailPayload);
+    const ownerEmail = await queue.enqueueSendEmail({
+      ...emailPayload,
+      notification_id: '77777777-7777-4777-8777-777777777777',
+    });
+    expect((await queue.enqueueSendEmail(emailPayload)).id).toBe(contactEmail.id);
+    expect(contactEmail.idempotency_key).toBe(`email:contact:${emailPayload.draft_id}`);
+    expect(ownerEmail.idempotency_key).toBe(`email:owner:${emailPayload.draft_id}`);
+
     const insertValues = (store: ReturnType<typeof createFakeJobStore>) =>
       store.queries.find((entry) => entry.text.includes('insert into public.job_queue'))?.values;
     expect(insertValues(txStore)?.slice(6)).toEqual([payload.user_id, payload.run_id]);
