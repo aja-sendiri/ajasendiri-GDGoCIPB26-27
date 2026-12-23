@@ -406,6 +406,7 @@ describe('approvals workspace scoping', () => {
     expect(formatAuditEventLabel('approval_approved')).toBe('Draf disetujui');
     expect(formatAuditEventLabel('approval_rejected')).toBe('Draf ditolak');
     expect(formatAuditEventLabel('approval_retried')).toBe('Eksekusi dijadwalkan ulang');
+    expect(formatAuditEventLabel('context_file_uploaded')).toBe('Berkas diunggah');
     expect(formatAuditEventLabel('custom_event')).toBe('custom event');
 
     const parsed = actionDraftDetailSchema.safeParse({
