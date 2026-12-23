@@ -260,6 +260,14 @@ describe('postgres job queue adapter', () => {
     expect(action.job_type).toBe('execute_approved_action');
     expect(action.workspace_id).toBe('66666666-6666-4666-8666-666666666666');
     expect(action.idempotency_key).toBe('exec:55555555-5555-4555-8555-555555555555');
+
+    const insertValues = (store: ReturnType<typeof createFakeJobStore>) =>
+      store.queries.find((entry) => entry.text.includes('insert into public.job_queue'))?.values;
+    expect(insertValues(txStore)?.slice(6)).toEqual([payload.user_id, payload.run_id]);
+    expect(insertValues(primary)?.slice(6)).toEqual([
+      '33333333-3333-4333-8333-333333333333',
+      '55555555-5555-4555-8555-555555555555',
+    ]);
   });
 
   test('claim uses SKIP LOCKED, renewLease/completeJob respect worker ownership, and failJob retries then dead-letters', async () => {
@@ -345,6 +353,11 @@ describe('postgres job queue adapter', () => {
     const completedClaim = await queue.claimNextJob('worker-live', 30);
     expect(completedClaim?.id).toBe(claimed?.id);
     expect(await queue.completeJob(completedClaim?.id ?? '', 'worker-live')).toBe(true);
+    expect(
+      store.queries.some(
+        (entry) => entry.text.includes("set status = 'completed'") && entry.text.includes('progress = 100'),
+      ),
+    ).toBe(true);
     expect(store.jobs[0]?.status).toBe('completed');
   });
 });

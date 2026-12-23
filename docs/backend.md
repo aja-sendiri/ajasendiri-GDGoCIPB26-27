@@ -58,6 +58,8 @@ Routes mount under `/api` in [backend/src/app.ts](../backend/src/app.ts) (`corsM
   - `PATCH /api/approvals/:id/decision` (`requireAuthStrict`, optional `decision_note` max 500 persisted as `rejection_reason` on reject, atomic outbox enqueue with `workspace_id` on approve)
   - `POST /api/approvals/:id/retry` (`requireAuthStrict`, atomic `failed -> approved` transition clearing `execution_error`, incrementing `retry_count`, logging `approval_retried`, and enqueueing with versioned `exec:<id>:retry:<retry_count>`)
   - `DELETE /api/approvals/:id`
+- `/api/background-jobs` ([background-jobs.route.ts](../backend/src/modules/background-jobs/background-jobs.route.ts), requires `requireAuth` + `requireWorkspace`):
+  - `GET /api/background-jobs` (reads `job_queue` scoped to `(user_id, workspace_id)`, supports public `status` `queued`/`active`/`completed`/`failed` and `limit` 1-100 default 20, returns `{ items }` with `progress` and `error_message` only for failed jobs; `payload`, locks, and `worker_id` are never exposed)
 - `/api/chat` ([chat.route.ts](../backend/src/modules/chat/chat.route.ts), requires `requireAuth` + `requireWorkspace`):
   - `POST /api/chat/conversations`
   - `GET /api/chat/conversations`
