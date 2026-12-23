@@ -9,6 +9,7 @@ import type {
   ApprovalsRepository,
   AuditLogInputDto,
 } from '../../src/modules/approvals/approvals.dto.js';
+import { throwSanitizedApprovalsDbError } from '../../src/modules/approvals/approvals.repository.js';
 import {
   parseApprovalDecisionRequest,
   parseApprovalIdParam,
@@ -526,5 +527,34 @@ describe('approvals module', () => {
         })
       ).status,
     ).toBe(400);
+  });
+
+  test('throwSanitizedApprovalsDbError hides raw database details', () => {
+    const originalConsoleError = console.error;
+    const captured: string[] = [];
+    console.error = (...args: unknown[]) => {
+      captured.push(args.map(String).join(' '));
+    };
+    try {
+      let caught: unknown;
+      try {
+        throwSanitizedApprovalsDbError('list', {
+          code: '42P01',
+          message: 'relation "secret_table" postgres://admin:pass@host/db does not exist',
+        });
+      } catch (error: unknown) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(AppException);
+      if (caught instanceof AppException) {
+        expect(caught.statusCode).toBe(500);
+        expect(caught.message).not.toContain('secret_table');
+        expect(caught.message).not.toContain('postgres://');
+      }
+      expect(captured[0]).toContain('42P01');
+      expect(captured[0]).not.toContain('secret_table');
+    } finally {
+      console.error = originalConsoleError;
+    }
   });
 });

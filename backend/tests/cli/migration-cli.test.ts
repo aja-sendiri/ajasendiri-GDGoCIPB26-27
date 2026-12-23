@@ -174,6 +174,32 @@ describe('migration-files', () => {
       .filter((line) => line.startsWith('--') && line !== '-- @up' && line !== '-- @down');
     expect(iconCommentLines).toEqual([]);
 
+    const approvalNotesMigration = realFiles.find((file) =>
+      file.name.endsWith('_add_approval_notes_and_execution_error.sql'),
+    );
+    expect(approvalNotesMigration).toBeDefined();
+    expect(approvalNotesMigration?.hasMarkers).toBe(true);
+    expect(approvalNotesMigration?.upSql).toContain('add column if not exists rejection_reason text');
+    expect(approvalNotesMigration?.upSql).toContain('add column if not exists execution_error text');
+    expect(approvalNotesMigration?.upSql).toContain(
+      'add column if not exists retry_count integer not null default 0',
+    );
+    expect(approvalNotesMigration?.upSql).toContain('chk_action_drafts_rejection_reason_len');
+    expect(approvalNotesMigration?.upSql).toContain('chk_action_drafts_execution_error_len');
+    expect(approvalNotesMigration?.upSql).toContain('chk_action_drafts_retry_count_non_negative');
+    expect(approvalNotesMigration?.downSql).toContain('drop column if exists retry_count');
+    expect(approvalNotesMigration?.downSql).toContain('drop column if exists execution_error');
+    expect(approvalNotesMigration?.downSql).toContain('drop column if exists rejection_reason');
+    const rawApprovalNotesSql = await readFile(
+      join(DEFAULT_MIGRATIONS_DIR, approvalNotesMigration?.name ?? ''),
+      'utf8',
+    );
+    const approvalNotesCommentLines = rawApprovalNotesSql
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('--') && line !== '-- @up' && line !== '-- @down');
+    expect(approvalNotesCommentLines).toEqual([]);
+
     const tempDir = await mkdtemp(join(tmpdir(), 'artha-migrations-'));
     try {
       await writeFile(join(tempDir, '2026-12-21_092030_second.sql'), '-- @up\nselect 2;\n-- @down\nselect 2;\n');

@@ -70,6 +70,9 @@ export interface ActionDraftRowDto {
   readonly executed_at: string | null;
   readonly created_at: string;
   readonly updated_at: string;
+  readonly rejection_reason?: string | null | undefined;
+  readonly execution_error?: string | null | undefined;
+  readonly retry_count?: number | undefined;
   readonly contact_id?: string | null | undefined;
   readonly context_file_id?: string | null | undefined;
   readonly session_id?: string | null | undefined;
