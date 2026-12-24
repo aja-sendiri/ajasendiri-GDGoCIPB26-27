@@ -6,6 +6,8 @@ import { getLanguageModel, toSanitizedAiException } from '../../../lib/ai.js';
 import { supabaseApprovalsRepository } from '../../approvals/approvals.service.js';
 import type { ActionPolicyRepository, AgentMode } from '../chat-policies.dto.js';
 import { defaultActionPolicyRepository } from '../chat-policies.repository.js';
+import { supabaseGmailMessagesRepository, supabaseGmailRepository } from '../../gmail/gmail.repository.js';
+import type { GmailToolsInput } from './run-orchestrator.helpers.js';
 import type { AskUserPayload } from '../tools/ask-user.tool.js';
 import type { FileContextRepository } from '../tools/file-context.dto.js';
 import { createSupabaseFileContextRepository } from '../tools/file-context.repository.js';
@@ -33,6 +35,7 @@ export interface AgentOrchestratorDependencies {
   readonly agentRepo: AgentRunRepository;
   readonly readRepos: ReadToolsRepositories;
   readonly fileRepo?: FileContextRepository | undefined;
+  readonly gmailTools?: GmailToolsInput | undefined;
   readonly policyRepo?: Pick<ActionPolicyRepository, 'isActionAllowed'> | undefined;
   readonly jobQueue?: JobQueue | undefined;
   readonly getModel: () => LanguageModel;
@@ -162,6 +165,9 @@ export async function runAgentOrchestration(
       agentRepo: deps.agentRepo,
       readRepos: deps.readRepos,
       fileRepo: deps.fileRepo,
+      gmailMessagesRepo: deps.gmailTools?.messagesRepo,
+      gmailRepo: deps.gmailTools?.gmailRepo,
+      gmailSyncQueue: deps.gmailTools?.syncQueue,
       policyRepo: deps.policyRepo,
       jobQueue: deps.jobQueue,
       onAskUserRequested: (payload) => {
@@ -313,6 +319,10 @@ export function createAgentRunJobHandler(
       approvals: supabaseApprovalsRepository,
     },
     fileRepo: deps?.fileRepo ?? createSupabaseFileContextRepository(),
+    gmailTools: deps?.gmailTools ?? {
+      messagesRepo: supabaseGmailMessagesRepository,
+      gmailRepo: supabaseGmailRepository,
+    },
     policyRepo: deps?.policyRepo ?? defaultActionPolicyRepository,
     jobQueue: deps?.jobQueue,
     getModel: deps?.getModel ?? (() => getLanguageModel()),
