@@ -6,6 +6,7 @@ import type { EnqueueMessageDto, EnqueueMessageResult } from './chat.dto.js';
 import {
   AGENT_RUN_COLUMNS,
   agentRunRowSchema,
+  conversationModeRowSchema,
   countRowSchema,
   existingRunRowSchema,
   insertedIdRowSchema,
@@ -103,11 +104,24 @@ export async function enqueueMessageRunInTransaction(
   );
 
   const convRows = await txExecutor.query(
-    'select id from public.conversations where id = $1 and user_id = $2 and workspace_id = $3 limit 1',
+    'select id, mode from public.conversations where id = $1 and user_id = $2 and workspace_id = $3 limit 1',
     [input.conversation_id, userId, workspaceId],
   );
   if (convRows.length === 0) {
     throw new AppException(404, 'Percakapan tidak ditemukan.');
+  }
+  const convParsed = conversationModeRowSchema.safeParse(convRows[0]);
+  const resolvedMode = input.mode ?? (convParsed.success ? convParsed.data.mode : 'manual');
+
+  const uniqueFileIds = Array.from(new Set(input.context_file_ids ?? []));
+  if (uniqueFileIds.length > 0) {
+    const fileRows = await txExecutor.query(
+      'select id from public.context_files where user_id = $1 and workspace_id = $2 and id = any($3::uuid[])',
+      [userId, workspaceId, uniqueFileIds],
+    );
+    if (fileRows.length !== uniqueFileIds.length) {
+      throw new AppException(404, 'Berkas konteks tidak ditemukan pada workspace aktif.');
+    }
   }
 
   const existingRuns = await txExecutor.query(
@@ -187,11 +201,11 @@ export async function enqueueMessageRunInTransaction(
   }
 
   const insertedRuns = await txExecutor.query(
-    `insert into public.agent_runs (conversation_id, user_id, workspace_id, trigger_message_id, status, idempotency_key)
-     values ($1, $2, $3, $4, 'queued', $5)
+    `insert into public.agent_runs (conversation_id, user_id, workspace_id, trigger_message_id, status, mode, idempotency_key)
+     values ($1, $2, $3, $4, 'queued', $5, $6)
      on conflict (workspace_id, idempotency_key) do nothing
      returning id, conversation_id, trigger_message_id, status`,
-    [input.conversation_id, userId, workspaceId, messageId, runKey],
+    [input.conversation_id, userId, workspaceId, messageId, resolvedMode, runKey],
   );
 
   if (insertedRuns[0] === undefined) {
@@ -217,6 +231,15 @@ export async function enqueueMessageRunInTransaction(
     throw new AppException(500, 'Inserted agent run row failed validation.');
   }
 
+  for (const contextFileId of uniqueFileIds) {
+    await txExecutor.query(
+      `insert into public.chat_message_files (user_id, workspace_id, message_id, context_file_id)
+       values ($1, $2, $3, $4)
+       on conflict (message_id, context_file_id) do nothing`,
+      [userId, workspaceId, messageId, contextFileId],
+    );
+  }
+
   await jobQueue.enqueueAgentRun(
     {
       run_id: parsedRun.data.id,
@@ -229,8 +252,8 @@ export async function enqueueMessageRunInTransaction(
   );
 
   await txExecutor.query(
-    'update public.conversations set updated_at = now() where id = $1 and user_id = $2 and workspace_id = $3',
-    [input.conversation_id, userId, workspaceId],
+    'update public.conversations set updated_at = now(), mode = $4 where id = $1 and user_id = $2 and workspace_id = $3',
+    [input.conversation_id, userId, workspaceId, resolvedMode],
   );
 
   return {
@@ -238,6 +261,7 @@ export async function enqueueMessageRunInTransaction(
     message_id: messageId,
     run_id: parsedRun.data.id,
     status: parsedRun.data.status,
+    mode: resolvedMode,
     idempotent_replay: false,
   };
 }

@@ -10,6 +10,7 @@ import type {
   EnqueueMessageDto,
   EnqueueMessageResult,
 } from './chat.dto.js';
+import { attachContextFilesToMessages } from './chat-attachments.helper.js';
 import {
   AGENT_RUN_COLUMNS,
   CONVERSATION_COLUMNS,
@@ -116,7 +117,7 @@ export const defaultChatRepository: ChatRepository = {
     if (!parsed.success) {
       throw new AppException(500, 'Database rows for chat_messages failed validation.');
     }
-    return [...parsed.data].reverse();
+    return attachContextFilesToMessages(supabase, userId, workspaceId, [...parsed.data].reverse());
   },
 
   async findLatestRunForConversation(conversationId, userId, workspaceId) {

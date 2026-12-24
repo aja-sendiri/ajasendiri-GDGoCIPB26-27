@@ -1,4 +1,5 @@
 import type { JobQueue } from '../../jobs/job-queue.dto.js';
+import type { AgentMode } from './chat-policies.dto.js';
 import type {
   AgentRunEventRecord,
   AgentRunRecord,
@@ -13,6 +14,7 @@ export interface ConversationRecord {
   readonly workspace_id: string;
   readonly title: string | null;
   readonly status: 'active' | 'archived';
+  readonly mode?: AgentMode | undefined;
   readonly metadata: Record<string, unknown>;
   readonly created_at: string;
   readonly updated_at: string;
@@ -26,6 +28,8 @@ export interface EnqueueMessageDto {
   readonly conversation_id: string;
   readonly content: string;
   readonly idempotency_key: string;
+  readonly mode?: AgentMode | undefined;
+  readonly context_file_ids?: readonly string[] | undefined;
 }
 
 export interface EnqueueMessageResult {
@@ -33,6 +37,7 @@ export interface EnqueueMessageResult {
   readonly message_id: string;
   readonly run_id: string;
   readonly status: AgentRunStatus;
+  readonly mode?: AgentMode | undefined;
   readonly idempotent_replay: boolean;
 }
 

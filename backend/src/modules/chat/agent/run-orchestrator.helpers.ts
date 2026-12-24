@@ -1,6 +1,11 @@
 import type { ToolSet } from 'ai';
 import { z } from 'zod';
+import type { JobQueue } from '../../../jobs/job-queue.dto.js';
+import type { ActionPolicyRepository, AgentMode } from '../chat-policies.dto.js';
+import { createAskUserTool, type AskUserPayload } from '../tools/ask-user.tool.js';
 import { createActionDraftTool } from '../tools/draft-tool.js';
+import type { FileContextRepository } from '../tools/file-context.dto.js';
+import { createReadFileContextTool } from '../tools/file-context.tool.js';
 import {
   createReadTools,
   type ReadToolsRepositories,
@@ -34,8 +39,13 @@ export interface BuildOrchestratorToolsInput {
   readonly conversationId: string;
   readonly triggerMessageId: string;
   readonly runId: string;
+  readonly mode?: AgentMode | undefined;
   readonly agentRepo: AgentRunRepository;
   readonly readRepos: ReadToolsRepositories;
+  readonly fileRepo?: FileContextRepository | undefined;
+  readonly policyRepo?: Pick<ActionPolicyRepository, 'isActionAllowed'> | undefined;
+  readonly jobQueue?: JobQueue | undefined;
+  readonly onAskUserRequested?: ((payload: AskUserPayload) => void) | undefined;
   readonly getCurrentStep: () => number;
 }
 
@@ -47,8 +57,14 @@ export function buildOrchestratorTools(input: BuildOrchestratorToolsInput): Tool
     sessionId: input.conversationId,
     messageId: input.triggerMessageId,
     runId: input.runId,
+    mode: input.mode ?? 'manual',
     approvalsRepo: input.readRepos.approvals,
     contactsRepo: input.readRepos.contacts,
+    policyRepo: input.policyRepo,
+    jobQueue: input.jobQueue,
+  });
+  const askUserTool = createAskUserTool({
+    onAskUserRequested: input.onAskUserRequested,
   });
 
   const observableContext = {
@@ -59,7 +75,7 @@ export function buildOrchestratorTools(input: BuildOrchestratorToolsInput): Tool
     getCurrentStep: input.getCurrentStep,
   };
 
-  return {
+  const tools: ToolSet = {
     read_products: wrapToolForObservability('read_products', readTools.read_products, observableContext),
     read_contacts: wrapToolForObservability('read_contacts', readTools.read_contacts, observableContext),
     read_approvals_history: wrapToolForObservability(
@@ -68,5 +84,48 @@ export function buildOrchestratorTools(input: BuildOrchestratorToolsInput): Tool
       observableContext,
     ),
     create_action_draft: wrapToolForObservability('create_action_draft', draftTool, observableContext),
+    ask_user: wrapToolForObservability('ask_user', askUserTool, observableContext),
   };
+
+  if (input.fileRepo !== undefined) {
+    const fileTool = createReadFileContextTool({
+      userId: input.userId,
+      workspaceId: input.workspaceId,
+      conversationId: input.conversationId,
+      fileRepo: input.fileRepo,
+    });
+    tools.read_file_context = wrapToolForObservability(
+      'read_file_context',
+      fileTool,
+      observableContext,
+    );
+  }
+
+  return tools;
+}
+
+export async function recordRunFailure(
+  agentRepo: AgentRunRepository,
+  runId: string,
+  userId: string,
+  workspaceId: string,
+  errorMessage: string,
+  stepsUsed: number,
+): Promise<void> {
+  const failed = await agentRepo.failRun(
+    runId,
+    userId,
+    workspaceId,
+    errorMessage,
+    stepsUsed,
+  );
+  if (failed) {
+    await agentRepo.appendEvent(
+      runId,
+      userId,
+      workspaceId,
+      'run_failed',
+      { error: errorMessage, steps_used: stepsUsed },
+    );
+  }
 }

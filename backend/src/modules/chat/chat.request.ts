@@ -2,11 +2,15 @@ import { randomUUID } from 'node:crypto';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
+import type { ApprovalActionType } from '../approvals/approvals.dto.js';
+import { approvalActionTypeSchema } from '../approvals/approvals.request.js';
+import { agentModeSchema } from './chat-policies.dto.js';
 import type { CreateConversationDto, EnqueueMessageDto } from './chat.dto.js';
 
 const MAX_CONVERSATION_TITLE_LENGTH = 200;
 const MAX_MESSAGE_CONTENT_LENGTH = 4000;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+const MAX_CONTEXT_FILE_IDS = 5;
 const MAX_AFTER_SEQ = 1_000_000_000;
 
 const uuidParamSchema = z.uuid('Identifier must be a valid UUID.');
@@ -27,6 +31,11 @@ const enqueueMessageBodySchema = z.object({
     .trim()
     .min(1, 'Field "idempotency_key" cannot be empty.')
     .max(MAX_IDEMPOTENCY_KEY_LENGTH)
+    .optional(),
+  mode: agentModeSchema.optional(),
+  context_file_ids: z
+    .array(z.uuid('Setiap ID berkas konteks harus berupa UUID valid.'))
+    .max(MAX_CONTEXT_FILE_IDS, `Maksimal ${MAX_CONTEXT_FILE_IDS} berkas konteks per pesan.`)
     .optional(),
 });
 
@@ -127,11 +136,26 @@ export async function parseEnqueueMessageRequest(c: Context): Promise<EnqueueMes
   if (!parsed.success) {
     throw new AppException(400, formatValidationMessage(parsed.error));
   }
+  const uniqueFileIds =
+    parsed.data.context_file_ids !== undefined
+      ? Array.from(new Set(parsed.data.context_file_ids))
+      : undefined;
+
   return {
     conversation_id: parsed.data.conversation_id,
     content: parsed.data.content,
     idempotency_key: parsed.data.idempotency_key ?? randomUUID(),
+    mode: parsed.data.mode,
+    context_file_ids: uniqueFileIds,
   };
+}
+
+export function parseActionTypeParam(c: Context): ApprovalActionType {
+  const parsed = approvalActionTypeSchema.safeParse(c.req.param('actionType'));
+  if (!parsed.success) {
+    throw new AppException(400, 'Jenis aksi tidak valid.');
+  }
+  return parsed.data;
 }
 
 export function parseAfterSeq(c: Context): number {

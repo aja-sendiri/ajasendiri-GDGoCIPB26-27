@@ -2,7 +2,13 @@ import { env } from '../../config/env.js';
 import { AppException } from '../../exceptions/app-exception.js';
 import type { JobQueue } from '../../jobs/job-queue.dto.js';
 import { getJobQueue } from '../../jobs/job-queue.js';
+import type { ApprovalActionType } from '../approvals/approvals.dto.js';
 import type { AgentRunRecord, AgentRunStatus } from './agent/agent.dto.js';
+import type {
+  ActionPolicyRepository,
+  WorkspaceActionPolicyRecord,
+} from './chat-policies.dto.js';
+import { defaultActionPolicyRepository } from './chat-policies.repository.js';
 import type {
   ChatRepository,
   ConversationDetailRecord,
@@ -183,4 +189,24 @@ export async function requireRunForEvents(
     throw new AppException(404, 'Eksekusi agen tidak ditemukan.');
   }
   return run;
+}
+
+export async function listWorkspaceActionPolicies(
+  userId: string,
+  workspaceId: string,
+  policyRepo: ActionPolicyRepository = defaultActionPolicyRepository,
+): Promise<WorkspaceActionPolicyRecord[]> {
+  return policyRepo.listWorkspacePolicies(userId, workspaceId);
+}
+
+export async function deleteWorkspaceActionPolicy(
+  userId: string,
+  workspaceId: string,
+  actionType: ApprovalActionType,
+  policyRepo: ActionPolicyRepository = defaultActionPolicyRepository,
+): Promise<void> {
+  const deleted = await policyRepo.deleteWorkspacePolicy(userId, workspaceId, actionType);
+  if (!deleted) {
+    throw new AppException(404, 'Kebijakan izin aksi tidak ditemukan.');
+  }
 }

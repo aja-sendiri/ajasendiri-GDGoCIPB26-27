@@ -23,6 +23,8 @@ export function createChatRouter(
   router.get('/runs/:runId', auth, workspace, handlers.handleGetRun);
   router.post('/runs/:runId/cancel', auth, workspace, handlers.handleCancelRun);
   router.get('/runs/:runId/events', auth, workspace, handlers.handleStreamRunEvents);
+  router.get('/policies', auth, workspace, handlers.handleListPolicies);
+  router.delete('/policies/:actionType', auth, workspace, handlers.handleDeletePolicy);
 
   return router;
 }

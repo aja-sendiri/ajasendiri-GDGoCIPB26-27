@@ -1,3 +1,6 @@
+import type { AgentMode } from '../chat-policies.dto.js';
+import type { AttachedContextFileSummary } from '../tools/file-context.dto.js';
+
 export type AgentRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
 export interface AgentRunRecord {
@@ -8,6 +11,7 @@ export interface AgentRunRecord {
   readonly trigger_message_id: string | null;
   readonly assistant_message_id: string | null;
   readonly status: AgentRunStatus;
+  readonly mode?: AgentMode | undefined;
   readonly provider: string | null;
   readonly model: string | null;
   readonly steps_used: number;
@@ -59,6 +63,7 @@ export interface ChatMessageRecord {
   readonly content: string;
   readonly parts: readonly Record<string, unknown>[];
   readonly metadata: Record<string, unknown>;
+  readonly context_files?: readonly AttachedContextFileSummary[] | undefined;
   readonly idempotency_key: string | null;
   readonly created_at: string;
 }
