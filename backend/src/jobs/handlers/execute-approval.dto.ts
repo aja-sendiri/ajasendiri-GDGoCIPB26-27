@@ -70,6 +70,7 @@ export interface ApprovalExecutorTx {
   ): Promise<boolean>;
   insertAuditLog(entry: AuditLogInputDto): Promise<void>;
   insertNotification(input: NotificationInsertInput): Promise<void>;
+  enqueueContactEmail(draft: ExecutableDraftRow): Promise<void>;
 }
 
 export interface ApprovalExecutorRepository {

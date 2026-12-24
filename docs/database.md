@@ -37,6 +37,7 @@ Every timestamped migration uses explicit markers:
 [0001_initial_schema.sql](../backend/src/db/migrations/0001_initial_schema.sql) defines 9 core tables:
 
 - `public.profiles` (`notify_in_app` and `notify_email` boolean preferences default to `true`; `telegram_chat_id` and `telegram_link_token` are dropped in `2026-12-23_161417_add_notification_preferences_to_profiles.sql`)
+- `public.gmail_connections` (one row per user: Gmail address and AES-256-GCM encrypted refresh token; RLS enabled with no policies, `service_role` only; `2026-12-24_012956_create_gmail_connections.sql`)
 - `public.workspaces` (added in [2026-12-22_230000_create_workspaces_and_scope_tables.sql](../backend/src/db/migrations/2026-12-22_230000_create_workspaces_and_scope_tables.sql); `owner_id -> auth.users(id)`, partial unique index `uq_workspaces_owner_default` on `(owner_id) where is_default = true`, RLS `owner_id = (select auth.uid())`, granted to `authenticated` and `service_role`; [2026-12-22_233600_add_icon_to_workspaces_and_tighten_rls.sql](../backend/src/db/migrations/2026-12-22_233600_add_icon_to_workspaces_and_tighten_rls.sql) adds `icon text not null default 'store'` constrained by `chk_workspaces_icon` to 12 whitelisted Lucide icon keys, drops `workspaces_delete_own`, and revokes direct `DELETE` from `authenticated` so deletions must go through the backend `service_role` API for default/last-workspace guards and Storage cleanup)
 - `public.contacts` (`workspace_id NOT NULL` FK)
 - `public.products` (`workspace_id NOT NULL` FK, unique partial index `uq_products_workspace_sku` on `(workspace_id, sku) where sku is not null`)
@@ -48,7 +49,7 @@ Every timestamped migration uses explicit markers:
 - `public.notifications` (`workspace_id NOT NULL` FK; `channel` is `in_app`, `email`, or `both` and `telegram_message_id` is renamed to `email_message_id` in `2026-12-22_230521_switch_notifications_channel_to_email.sql`)
 - `public.audit_logs` (`workspace_id NOT NULL` FK)
 - `public.conversations`, `public.chat_messages` (`uq_chat_messages_workspace_idempotency`), `public.agent_runs` (`uq_agent_runs_workspace_idempotency`), `public.agent_run_events`, `public.tool_calls` (all `workspace_id NOT NULL` FKs)
-- `public.job_queue` (nullable `workspace_id` FK with partial index `idx_job_queue_workspace_id`; `2026-12-23_213454_add_progress_and_owner_to_job_queue.sql` adds `user_id` FK to `auth.users`, `ref_id` (draft or agent run id), `progress smallint 0-100` set to `100` on completion, and index `idx_job_queue_workspace_user_created`, with backfill from `payload`; this replaces the separate `background_jobs` table from the ERD)
+- `public.job_queue` (nullable `workspace_id` FK with partial index `idx_job_queue_workspace_id`; `2026-12-23_213454_add_progress_and_owner_to_job_queue.sql` adds `user_id` FK to `auth.users`, `ref_id` (draft or agent run id), `progress smallint 0-100` set to `100` on completion, and index `idx_job_queue_workspace_user_created`, with backfill from `payload`; this replaces the separate `background_jobs` table from the ERD; `2026-12-24_005225_allow_send_email_jobs.sql` allows `job_type = 'send_email'`)
 
 Additional resources created in `0001_initial_schema.sql`:
 

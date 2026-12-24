@@ -6,7 +6,7 @@ import { ChatPage } from '@/features/chat';
 import { DashboardPage } from '@/features/dashboard';
 import { FilesPage } from '@/features/files';
 import { NotificationsPage, type UseNotificationsResult } from '@/features/notifications';
-import { SettingsPage } from '@/features/settings';
+import { GmailCallbackPage, SettingsPage } from '@/features/settings';
 
 export interface FeatureRouteEntry {
   readonly path: string;
@@ -17,6 +17,7 @@ const FEATURE_ROUTES: readonly FeatureRouteEntry[] = [
   { path: '/chat', Component: ChatPage },
   { path: '/files', Component: FilesPage },
   { path: '/settings', Component: SettingsPage },
+  { path: '/settings/gmail', Component: GmailCallbackPage },
 ];
 
 export interface AppRoutesProps {
