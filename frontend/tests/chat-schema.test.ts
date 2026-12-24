@@ -325,6 +325,9 @@ describe('tool mapping, labels, and run event reducer', () => {
         actionType: 'purchase_order_draft',
         title: 'PO Biji Kopi',
         summary: 'Pesan 10 kg biji kopi',
+        status: null,
+        duplicateWarning: null,
+        autoApproved: false,
       },
     ]);
 
@@ -345,7 +348,12 @@ describe('tool mapping, labels, and run event reducer', () => {
       payload: {},
       created_at: SAMPLE_TIME,
     });
-    expect(started).toEqual({ steps: [], statusOverride: 'running', draftIdCreated: null });
+    expect(started).toEqual({
+      steps: [],
+      statusOverride: 'running',
+      draftIdCreated: null,
+      askUserRequested: null,
+    });
 
     const toolStartEvent: RunEventSsePayload = {
       seq: 2,
@@ -430,6 +438,7 @@ describe('tool mapping, labels, and run event reducer', () => {
       steps: afterToolFail.steps,
       statusOverride: null,
       draftIdCreated: null,
+      askUserRequested: null,
     });
   });
 
