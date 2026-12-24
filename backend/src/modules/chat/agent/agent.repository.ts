@@ -17,6 +17,10 @@ import {
   saveAssistantMessageWithClient,
   type AssistantMessageClient,
 } from './agent-message.helper.js';
+import {
+  getConversationTitleStateFromSupabase,
+  updateConversationTitleInSupabase,
+} from './agent-title.helper.js';
 import type { AgentRunRepository } from './agent.dto.js';
 
 export { saveAssistantMessageWithClient, type AssistantMessageClient };
@@ -290,5 +294,8 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
 
       return Array.isArray(data) && data.length > 0;
     },
+
+    getConversationTitleState: getConversationTitleStateFromSupabase,
+    updateConversationTitle: updateConversationTitleInSupabase,
   };
 }

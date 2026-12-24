@@ -24,6 +24,15 @@ export interface CreateConversationDto {
   readonly title: string | null;
 }
 
+export interface RenameConversationDto {
+  readonly title: string;
+}
+
+export interface ChatAutocompleteDto {
+  readonly text: string;
+  readonly conversation_id?: string | undefined;
+}
+
 export interface EnqueueMessageDto {
   readonly conversation_id: string;
   readonly content: string;
@@ -67,6 +76,12 @@ export interface ChatRepository {
     id: string,
     userId: string,
     workspaceId: string,
+  ): Promise<ConversationRecord | null>;
+  renameConversation?(
+    id: string,
+    userId: string,
+    workspaceId: string,
+    title: string,
   ): Promise<ConversationRecord | null>;
   listMessages(
     conversationId: string,

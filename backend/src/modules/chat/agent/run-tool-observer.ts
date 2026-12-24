@@ -29,6 +29,9 @@ function stripSensitiveFields(value: unknown, depth = 0): unknown {
   if (depth > 6) {
     return null;
   }
+  if (typeof value === 'string') {
+    return value.trim() === '' ? '' : sanitizeJobError(value, MAX_LOGGED_VALUE_CHARS);
+  }
   if (Array.isArray(value)) {
     return value.map((item) => stripSensitiveFields(item, depth + 1));
   }
@@ -94,9 +97,13 @@ function buildDraftSummaryForEvent(record: Record<string, unknown>): Record<stri
     base.message = message;
   }
   if (JSON.stringify(base).length > MAX_LOGGED_VALUE_CHARS) {
-    delete base.summary;
-    delete base.duplicate_warning;
     delete base.message;
+  }
+  if (JSON.stringify(base).length > MAX_LOGGED_VALUE_CHARS) {
+    delete base.summary;
+  }
+  if (JSON.stringify(base).length > MAX_LOGGED_VALUE_CHARS) {
+    delete base.duplicate_warning;
   }
   return base;
 }
@@ -143,7 +150,8 @@ export function summarizeToolResult(toolName: string, value: unknown): Record<st
 
 export function summarizeRecord(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null) {
-    return { value: sanitizeJobError(String(value), MAX_LOGGED_VALUE_CHARS) };
+    const text = String(value);
+    return { value: text.trim() === '' ? '' : sanitizeJobError(text, MAX_LOGGED_VALUE_CHARS) };
   }
 
   const cleaned = stripSensitiveFields(value);

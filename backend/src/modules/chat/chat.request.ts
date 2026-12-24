@@ -5,7 +5,16 @@ import { AppException } from '../../exceptions/app-exception.js';
 import type { ApprovalActionType } from '../approvals/approvals.dto.js';
 import { approvalActionTypeSchema } from '../approvals/approvals.request.js';
 import { agentModeSchema } from './chat-policies.dto.js';
-import type { CreateConversationDto, EnqueueMessageDto } from './chat.dto.js';
+import type {
+  ChatAutocompleteDto,
+  CreateConversationDto,
+  EnqueueMessageDto,
+  RenameConversationDto,
+} from './chat.dto.js';
+import {
+  MAX_GENERATED_TITLE_CHARS,
+  sanitizeConversationTitleText,
+} from './chat-title.service.js';
 
 const MAX_CONVERSATION_TITLE_LENGTH = 200;
 const MAX_MESSAGE_CONTENT_LENGTH = 4000;
@@ -17,6 +26,22 @@ const uuidParamSchema = z.uuid('Identifier must be a valid UUID.');
 
 const createConversationBodySchema = z.object({
   title: z.string().trim().max(MAX_CONVERSATION_TITLE_LENGTH).nullable().optional(),
+});
+
+const renameConversationBodySchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, 'Judul percakapan tidak boleh kosong.')
+    .max(MAX_GENERATED_TITLE_CHARS, `Judul maksimal ${MAX_GENERATED_TITLE_CHARS} karakter.`),
+});
+
+const autocompleteBodySchema = z.object({
+  text: z
+    .string()
+    .refine((val) => val.trim().length >= 4, 'Teks pelengkapan minimal 4 karakter.')
+    .max(500, 'Teks pelengkapan maksimal 500 karakter.'),
+  conversation_id: z.uuid('Field "conversation_id" must be a valid UUID.').optional(),
 });
 
 const enqueueMessageBodySchema = z.object({
@@ -120,6 +145,32 @@ export async function parseCreateConversationRequest(
       ? null
       : parsed.data.title;
   return { title: normalizedTitle };
+}
+
+export async function parseRenameConversationRequest(
+  c: Context,
+): Promise<RenameConversationDto> {
+  const rawBody = await readJsonBody(c);
+  const parsed = renameConversationBodySchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppException(400, formatValidationMessage(parsed.error));
+  }
+  const sanitized = sanitizeConversationTitleText(parsed.data.title, MAX_GENERATED_TITLE_CHARS);
+  if (sanitized === null) {
+    throw new AppException(400, 'Judul percakapan tidak valid.');
+  }
+  return { title: sanitized };
+}
+
+export async function parseChatAutocompleteRequest(
+  c: Context,
+): Promise<ChatAutocompleteDto> {
+  const rawBody = await readJsonBody(c);
+  const parsed = autocompleteBodySchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppException(400, formatValidationMessage(parsed.error));
+  }
+  return parsed.data;
 }
 
 export function parseListConversationsLimit(c: Context): number {

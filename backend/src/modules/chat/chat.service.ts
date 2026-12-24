@@ -36,6 +36,23 @@ export async function createConversation(
   return repo.createConversation(userId, workspaceId, title);
 }
 
+export async function renameConversation(
+  conversationId: string,
+  userId: string,
+  workspaceId: string,
+  title: string,
+  repo: ChatRepository = defaultChatRepository,
+): Promise<ConversationRecord> {
+  if (repo.renameConversation === undefined) {
+    throw new AppException(500, 'Rename conversation is not configured.');
+  }
+  const updated = await repo.renameConversation(conversationId, userId, workspaceId, title);
+  if (updated === null) {
+    throw new AppException(404, 'Percakapan tidak ditemukan.');
+  }
+  return updated;
+}
+
 export async function listConversations(
   userId: string,
   workspaceId: string,

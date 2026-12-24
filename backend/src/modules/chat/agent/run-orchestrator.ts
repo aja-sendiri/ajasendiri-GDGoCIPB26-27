@@ -17,6 +17,7 @@ import type { AgentRunRepository } from './agent.dto.js';
 import { createSupabaseAgentRunRepository } from './agent.repository.js';
 import { buildAgentMessages, buildAgentSystemInstructions } from './prompts.js';
 import { createRunAbortGuard } from './run-abort-guard.js';
+import { generateAndPersistConversationTitle } from '../chat-title.service.js';
 import {
   agentRunJobPayloadSchema,
   buildOrchestratorTools,
@@ -234,6 +235,18 @@ export async function runAgentOrchestration(
       parts: [{ type: 'text', text: finalText }],
       metadata: messageMetadata,
       idempotency_key: `assistant:${input.runId}`,
+    });
+
+    await generateAndPersistConversationTitle({
+      agentRepo: deps.agentRepo,
+      runId: input.runId,
+      conversationId: input.conversationId,
+      userId: input.userId,
+      workspaceId: input.workspaceId,
+      history,
+      assistantMessage: finalText,
+      getModel: deps.getModel,
+      parentSignal: abortGuard.signal,
     });
 
     const completed = await deps.agentRepo.completeRun(

@@ -22,7 +22,11 @@ import type {
   ToolCallRecord,
 } from '../../../src/modules/chat/agent/agent.dto.js';
 import { runAgentOrchestration } from '../../../src/modules/chat/agent/run-orchestrator.js';
-import { summarizeToolResult, wrapToolForObservability } from '../../../src/modules/chat/agent/run-tool-observer.js';
+import {
+  summarizeRecord,
+  summarizeToolResult,
+  wrapToolForObservability,
+} from '../../../src/modules/chat/agent/run-tool-observer.js';
 import type {
   ActionPolicyRepository,
   WorkspaceActionPolicyRecord,
@@ -800,5 +804,42 @@ describe('SSE observer mismatch fixes and draft modes', () => {
     expect(okResult.mode).toBe('auto');
     expect(insertedMode).toBe('auto');
     expect(insertedLinks).toEqual([FILE_ID]);
+  });
+
+  test('prioritizes duplicate_warning during draft summary truncation and redacts secret strings in summarizeRecord', () => {
+    const draftSummary = summarizeToolResult('create_action_draft', {
+      ok: true,
+      idempotent_replay: false,
+      draft_id: '11111111-1111-4111-8111-111111111111',
+      action_type: 'purchase_order_draft',
+      title: 'T'.repeat(120),
+      summary: 'S'.repeat(140),
+      status: 'pending_review',
+      duplicate_warning: 'Mirip draf PO kopi sebelumnya dengan nominal dan pemasok yang sama persis di workspace ini.',
+      auto_approved: false,
+      message: 'M'.repeat(120),
+    });
+    expect(draftSummary.message).toBeUndefined();
+    expect(draftSummary.summary).toBeUndefined();
+    expect(draftSummary.duplicate_warning).toBe(
+      'Mirip draf PO kopi sebelumnya dengan nominal dan pemasok yang sama persis di workspace ini.',
+    );
+    expect(JSON.stringify(draftSummary).length).toBeLessThanOrEqual(500);
+
+    const redacted = summarizeRecord({
+      ok: true,
+      note: 'Auth Bearer eyJhbGciOiJIUzI1NiJ9.abcdefg12345',
+      db: 'postgres://admin:pass@db.internal/app',
+      nested: {
+        key: 'gsk_1234567890abcdef',
+        empty: '',
+      },
+    });
+    expect(redacted.note).toBe('Auth Bearer [redacted]');
+    expect(redacted.db).toBe('[url]');
+    expect(redacted.nested).toEqual({
+      key: '[redacted]',
+      empty: '',
+    });
   });
 });

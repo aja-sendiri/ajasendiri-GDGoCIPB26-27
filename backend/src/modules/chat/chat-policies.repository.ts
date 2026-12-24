@@ -21,6 +21,21 @@ const workspacePolicyRowSchema = z.object({
   updated_at: timestampSchema,
 });
 
+function logAndThrowPolicyError(
+  operation: string,
+  error: { readonly code?: string | null },
+  publicMessage: string,
+): never {
+  console.error(
+    JSON.stringify({
+      scope: 'chat_policies',
+      operation,
+      code: error.code ?? null,
+    }),
+  );
+  throw new AppException(500, publicMessage);
+}
+
 export function createSupabaseActionPolicyRepository(): ActionPolicyRepository {
   return {
     async listWorkspacePolicies(userId, workspaceId): Promise<WorkspaceActionPolicyRecord[]> {
@@ -33,12 +48,16 @@ export function createSupabaseActionPolicyRepository(): ActionPolicyRepository {
         .order('action_type', { ascending: true });
 
       if (error !== null) {
-        throw new AppException(500, 'Failed to list workspace action policies.');
+        logAndThrowPolicyError(
+          'listWorkspacePolicies',
+          error,
+          'Gagal memuat daftar izin aksi workspace.',
+        );
       }
 
       const parsed = z.array(workspacePolicyRowSchema).safeParse(data ?? []);
       if (!parsed.success) {
-        throw new AppException(500, 'Database rows for workspace_action_policies failed validation.');
+        throw new AppException(500, 'Data izin aksi workspace tidak valid.');
       }
       return parsed.data;
     },
@@ -63,8 +82,13 @@ export function createSupabaseActionPolicyRepository(): ActionPolicyRepository {
           .maybeSingle(),
       ]);
 
-      if (sessionRes.error !== null || workspaceRes.error !== null) {
-        throw new AppException(500, 'Failed to check action policies.');
+      const policyError = sessionRes.error ?? workspaceRes.error;
+      if (policyError !== null) {
+        logAndThrowPolicyError(
+          'isActionAllowed',
+          policyError,
+          'Gagal memeriksa izin aksi.',
+        );
       }
 
       return sessionRes.data !== null || workspaceRes.data !== null;
@@ -81,7 +105,11 @@ export function createSupabaseActionPolicyRepository(): ActionPolicyRepository {
         .select('id');
 
       if (error !== null) {
-        throw new AppException(500, 'Failed to delete workspace action policy.');
+        logAndThrowPolicyError(
+          'deleteWorkspacePolicy',
+          error,
+          'Gagal mencabut izin aksi workspace.',
+        );
       }
 
       return Array.isArray(data) && data.length > 0;

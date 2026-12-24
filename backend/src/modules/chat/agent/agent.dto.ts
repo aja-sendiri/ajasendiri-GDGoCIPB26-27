@@ -99,6 +99,12 @@ export interface CompleteRunInput {
   readonly output_tokens: number;
 }
 
+export interface ConversationTitleState {
+  readonly id: string;
+  readonly title: string | null;
+  readonly metadata: Record<string, unknown>;
+}
+
 export interface AgentRunRepository {
   findRunById(
     runId: string,
@@ -148,5 +154,17 @@ export interface AgentRunRepository {
     userId: string,
     workspaceId: string,
     stepsUsed: number,
+  ): Promise<boolean>;
+  getConversationTitleState?(
+    conversationId: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ConversationTitleState | null>;
+  updateConversationTitle?(
+    conversationId: string,
+    userId: string,
+    workspaceId: string,
+    title: string,
+    titleSource: 'ai',
   ): Promise<boolean>;
 }
