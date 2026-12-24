@@ -9,6 +9,7 @@ import {
   PackageIcon,
   ReceiptIcon,
   SettingsIcon,
+  SparklesIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react';
@@ -24,7 +25,8 @@ export type SidebarIconName =
   | 'bar-chart'
   | 'message-square'
   | 'settings'
-  | 'folder';
+  | 'folder'
+  | 'sparkles';
 
 export type SidebarBadgeKey = 'pendingApprovals';
 
@@ -49,6 +51,7 @@ export const SIDEBAR_ICON_MAP: Record<SidebarIconName, LucideIcon> = {
   'message-square': MessageSquareIcon,
   settings: SettingsIcon,
   folder: FolderIcon,
+  sparkles: SparklesIcon,
 };
 
 export const SIDEBAR_NAV_ITEMS: readonly SidebarNavItem[] = [
@@ -80,6 +83,13 @@ export const SIDEBAR_NAV_ITEMS: readonly SidebarNavItem[] = [
     path: '/files',
     icon: 'folder',
     order: 4,
+  },
+  {
+    id: 'skills',
+    label: 'Skills',
+    path: '/skills',
+    icon: 'sparkles',
+    order: 5,
   },
 ];
 

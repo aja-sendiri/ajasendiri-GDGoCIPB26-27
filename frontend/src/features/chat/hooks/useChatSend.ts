@@ -32,6 +32,7 @@ export interface ExecuteChatSendDeps {
   readonly content: string;
   readonly idempotencyKey: string;
   readonly contextFiles: readonly AttachedContextFile[];
+  readonly skillIds?: readonly string[];
   readonly guard: WorkspaceEpochGuard;
   readonly resetStream: () => void;
   readonly setDetailError: (error: string | null) => void;
@@ -115,6 +116,7 @@ export async function executeChatSend(deps: ExecuteChatSendDeps): Promise<void> 
       idempotencyKey: deps.idempotencyKey,
       mode: deps.mode,
       contextFileIds: deps.contextFiles.map((file) => file.id),
+      skillIds: deps.skillIds,
       workspaceId: deps.originWorkspaceId,
     });
   } catch (err: unknown) {
@@ -180,6 +182,7 @@ export function useChatSend({
       content: string,
       idempotencyKey: string,
       contextFiles: readonly AttachedContextFile[],
+      skillIds: readonly string[] = [],
     ) => {
       if (activeWorkspaceId === null) {
         throw new Error('Workspace aktif belum tersedia.');
@@ -207,6 +210,7 @@ export function useChatSend({
           content,
           idempotencyKey,
           contextFiles,
+          skillIds,
           guard,
           resetStream,
           setDetailError: detail.setDetailError,

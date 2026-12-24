@@ -11,6 +11,7 @@ export interface EnqueueMessageParams {
   readonly idempotencyKey: string;
   readonly mode?: AgentMode;
   readonly contextFileIds?: readonly string[];
+  readonly skillIds?: readonly string[];
   readonly workspaceId?: string | null;
   readonly signal?: AbortSignal;
 }
@@ -28,6 +29,9 @@ export async function enqueueMessage(
   }
   if (params.contextFileIds !== undefined && params.contextFileIds.length > 0) {
     bodyPayload.context_file_ids = params.contextFileIds;
+  }
+  if (params.skillIds !== undefined && params.skillIds.length > 0) {
+    bodyPayload.skill_ids = params.skillIds;
   }
 
   return apiRequest('/api/chat/messages', isEnqueueMessageResource, {

@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import {
   fuzzyFilter,
   getTokens,
@@ -5,6 +6,15 @@ import {
   type ContextItem,
   type Trigger,
 } from '@mirayavandiepen/bricka';
+import { z } from 'zod';
+import {
+  MAX_SKILLS_PER_MESSAGE,
+  SkillIcon,
+  listSkills,
+  skillIconSchema,
+  type SkillIconName,
+  type SkillResource,
+} from '@/features/skills';
 import { listContextFiles } from '../api/listContextFiles';
 import {
   attachedContextFileSchema,
@@ -13,68 +23,135 @@ import {
 } from '../types/schema';
 import { formatFileSize } from './chat-commands';
 
-export interface SlashCommandPreset {
-  readonly id: string;
-  readonly label: string;
-  readonly description: string;
-  readonly prompt: string;
+const skillTokenDataSchema = z.object({
+  id: z.uuid(),
+  slug: z.string().min(1),
+  name: z.string().min(1),
+  icon: skillIconSchema,
+  is_builtin: z.boolean(),
+});
+
+export type SkillTokenData = z.infer<typeof skillTokenDataSchema>;
+
+function toSkillContextItem(skill: SkillResource): ContextItem<SkillTokenData> {
+  return {
+    id: skill.id,
+    label: skill.slug,
+    type: 'skill',
+    description: skill.description !== '' ? skill.description : skill.name,
+    group: skill.is_builtin ? 'Bawaan' : 'Kustom',
+    keywords: [skill.name, skill.slug, skill.description],
+    text: `/${skill.slug}`,
+    icon: createElement(SkillIcon, { name: skill.icon, className: 'size-3.5' }),
+    data: {
+      id: skill.id,
+      slug: skill.slug,
+      name: skill.name,
+      icon: skill.icon,
+      is_builtin: skill.is_builtin,
+    },
+  };
 }
 
-export const CHAT_SLASH_COMMANDS: readonly SlashCommandPreset[] = [
-  {
-    id: 'stok',
-    label: 'stok',
-    description: 'Cek stok menipis dan saran restock',
-    prompt: 'Cek produk dengan stok menipis di workspace ini dan sarankan restock.',
-  },
-  {
-    id: 'pembelian',
-    label: 'pembelian',
-    description: 'Buat draf catatan pembelian barang',
-    prompt: 'Bantu buatkan draf catatan pembelian barang: ',
-  },
-  {
-    id: 'penjualan',
-    label: 'penjualan',
-    description: 'Buat draf catatan penjualan',
-    prompt: 'Bantu buatkan draf catatan penjualan: ',
-  },
-  {
-    id: 'invoice',
-    label: 'invoice',
-    description: 'Buat draf invoice untuk pelanggan',
-    prompt: 'Bantu buatkan draf invoice untuk pelanggan: ',
-  },
-  {
-    id: 'tagihan',
-    label: 'tagihan',
-    description: 'Buat tindak lanjut tagihan jatuh tempo',
-    prompt: 'Cek dan buatkan draf tindak lanjut tagihan yang jatuh tempo.',
-  },
-];
+function readSkillIcon(item: ContextItem): SkillIconName {
+  const parsed = skillTokenDataSchema.safeParse(item.data);
+  return parsed.success ? parsed.data.icon : 'sparkles';
+}
 
-export function createSlashCommandTrigger(): Trigger {
-  const items: ContextItem<SlashCommandPreset>[] = CHAT_SLASH_COMMANDS.map((cmd) => ({
-    id: cmd.id,
-    label: cmd.label,
-    type: 'command',
-    description: cmd.description,
-    data: cmd,
-  }));
+export function createSlashCommandTrigger(params: {
+  readonly getWorkspaceId: () => string | null;
+  readonly loadSkills?: typeof listSkills;
+}): Trigger {
+  let cachedWorkspaceId: string | null = null;
+  let cachedItems: ContextItem<SkillTokenData>[] | null = null;
+  const loader = params.loadSkills ?? listSkills;
 
   return {
     char: '/',
-    label: 'Perintah Cepat',
-    items,
-    emptyMessage: 'Tidak ada perintah yang cocok.',
-    onSelect: (item, composer) => {
-      const preset = CHAT_SLASH_COMMANDS.find((cmd) => cmd.id === item.id);
-      if (preset !== undefined) {
-        composer.insertText(preset.prompt);
+    label: 'Skills',
+    debounce: 100,
+    emptyMessage: 'Belum ada skill aktif di workspace ini.',
+    items: async ({ query, signal }) => {
+      const workspaceId = params.getWorkspaceId();
+      if (workspaceId === null) {
+        return [];
       }
-      return false;
+      if (cachedWorkspaceId !== workspaceId || cachedItems === null) {
+        try {
+          const res = await loader({ workspaceId, enabled: true, signal });
+          if (signal.aborted || params.getWorkspaceId() !== workspaceId) {
+            return [];
+          }
+          cachedWorkspaceId = workspaceId;
+          cachedItems = res.items.map(toSkillContextItem);
+        } catch {
+          return [];
+        }
+      }
+      return fuzzyFilter(cachedItems, query);
     },
+    renderItem: (item) =>
+      createElement(
+        'div',
+        { className: 'flex min-w-0 flex-1 items-center gap-2.5' },
+        createElement(
+          'span',
+          { className: 'bricka-option-icon' },
+          createElement(SkillIcon, {
+            name: readSkillIcon(item),
+            className: 'size-3.5',
+          }),
+        ),
+        createElement(
+          'div',
+          { className: 'flex min-w-0 flex-1 items-center justify-between gap-3' },
+          createElement(
+            'span',
+            { className: 'bricka-option-label max-w-[50%] shrink-0 truncate font-medium' },
+            `/${item.label}`,
+          ),
+          item.description !== undefined && item.description !== ''
+            ? createElement(
+                'span',
+                { className: 'bricka-option-description min-w-0 flex-1 truncate text-right text-xs' },
+                item.description,
+              )
+            : null,
+        ),
+      ),
+    renderToken: (item) =>
+      createElement(
+        'span',
+        { className: 'inline-flex items-center gap-1' },
+        createElement(SkillIcon, {
+          name: readSkillIcon(item),
+          className: 'size-3 shrink-0',
+        }),
+        createElement('span', null, `/${item.label}`),
+      ),
   };
+}
+
+export function extractSkillTokensFromValue(value: ComposerValue): SkillTokenData[] {
+  const tokens = getTokens(value, '/');
+  const seen = new Set<string>();
+  const skills: SkillTokenData[] = [];
+  for (const token of tokens) {
+    const parsed = skillTokenDataSchema.safeParse(token.data);
+    if (!parsed.success || seen.has(parsed.data.id)) {
+      continue;
+    }
+    seen.add(parsed.data.id);
+    skills.push(parsed.data);
+    if (skills.length >= MAX_SKILLS_PER_MESSAGE) {
+      break;
+    }
+  }
+  return skills;
+}
+
+export function extractSkillIdsFromValue(value: ComposerValue): string[] {
+  return extractSkillTokensFromValue(value).map((skill) => skill.id);
 }
 
 function toContextItem(file: ContextFileResource): ContextItem<AttachedContextFile> {
