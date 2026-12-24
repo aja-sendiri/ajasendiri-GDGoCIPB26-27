@@ -1,14 +1,23 @@
 import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
 import { getSupabaseAdmin } from '../../lib/supabase.js';
+import {
+  escapeIlikePattern,
+  normalizeSearchQuery,
+} from '../approvals/approvals.queries.js';
 import type {
   ContextAuditLogInputDto,
   ContextFileRowDto,
+  ContextsListWithMetaDto,
   ContextsRepository,
   CreateContextRecordInput,
   ListContextsQueryDto,
 } from './contexts.dto.js';
-import { contextAiStatusSchema, contextSourceTypeSchema } from './contexts.request.js';
+import {
+  DEFAULT_CONTEXTS_LIMIT,
+  contextAiStatusSchema,
+  contextSourceTypeSchema,
+} from './contexts.request.js';
 
 const CONTEXT_FILES_BUCKET = 'context-files';
 
@@ -51,16 +60,40 @@ function parseRows(raw: unknown): ContextFileRowDto[] {
   return parsed.data;
 }
 
+export function resolveContextSearchPattern(rawQuery: string | undefined): string | null {
+  if (rawQuery === undefined) {
+    return null;
+  }
+  const normalized = normalizeSearchQuery(rawQuery);
+  if (normalized === '') {
+    return null;
+  }
+  const escaped = escapeIlikePattern(normalized);
+  if (escaped === '') {
+    return null;
+  }
+  return `%${escaped}%`;
+}
+
 export const supabaseContextsRepository: ContextsRepository = {
   async list(
     query: ListContextsQueryDto,
     userId: string,
     workspaceId: string,
   ): Promise<ContextFileRowDto[]> {
+    const result = await supabaseContextsRepository.listWithMeta(query, userId, workspaceId);
+    return result.rows;
+  },
+
+  async listWithMeta(
+    query: ListContextsQueryDto,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ContextsListWithMetaDto> {
     const supabase = getSupabaseAdmin();
     let builder = supabase
       .from('context_files')
-      .select(CONTEXT_FILE_COLUMNS)
+      .select(CONTEXT_FILE_COLUMNS, { count: 'exact' })
       .eq('user_id', userId)
       .eq('workspace_id', workspaceId)
       .order('created_at', { ascending: false });
@@ -73,12 +106,32 @@ export const supabaseContextsRepository: ContextsRepository = {
       builder = builder.eq('ai_status', query.ai_status);
     }
 
-    const { data, error } = await builder;
+    const searchPattern = resolveContextSearchPattern(query.q);
+    if (searchPattern !== null) {
+      builder = builder.ilike('file_name', searchPattern);
+    }
+
+    const shouldPaginate = query.limit !== undefined || query.offset !== undefined;
+    const resolvedLimit = shouldPaginate ? (query.limit ?? DEFAULT_CONTEXTS_LIMIT) : undefined;
+    const resolvedOffset = shouldPaginate ? (query.offset ?? 0) : 0;
+
+    if (resolvedLimit !== undefined) {
+      builder = builder.range(resolvedOffset, resolvedOffset + resolvedLimit - 1);
+    }
+
+    const { data, count, error } = await builder;
     if (error !== null) {
       throw new AppException(500, error.message);
     }
 
-    return parseRows(data ?? []);
+    const rows = parseRows(data ?? []);
+    const total = count ?? rows.length;
+    return {
+      rows,
+      total,
+      limit: resolvedLimit ?? rows.length,
+      offset: resolvedOffset,
+    };
   },
 
   async findById(
@@ -176,6 +229,45 @@ export const supabaseContextsRepository: ContextsRepository = {
     const { error } = await supabase.storage.from(CONTEXT_FILES_BUCKET).remove([path]);
     if (error !== null) {
       console.error('Failed to remove file from storage:', error.message);
+    }
+  },
+
+  async createSignedDownloadUrl(
+    path: string,
+    expiresInSeconds: number,
+    downloadFileName: string,
+  ): Promise<string | null> {
+    try {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase.storage
+        .from(CONTEXT_FILES_BUCKET)
+        .createSignedUrl(path, expiresInSeconds, {
+          download: downloadFileName,
+        });
+
+      if (error !== null || data === null) {
+        console.error(
+          JSON.stringify({
+            scope: 'contexts',
+            operation: 'create_signed_url',
+            ok: false,
+          }),
+        );
+        return null;
+      }
+
+      return typeof data.signedUrl === 'string' && data.signedUrl.trim() !== ''
+        ? data.signedUrl
+        : null;
+    } catch {
+      console.error(
+        JSON.stringify({
+          scope: 'contexts',
+          operation: 'create_signed_url',
+          ok: false,
+        }),
+      );
+      return null;
     }
   },
 

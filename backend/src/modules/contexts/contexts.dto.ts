@@ -19,6 +19,22 @@ export interface ListContextsQueryDto {
   readonly workspace_id?: string | undefined;
   readonly source_type?: ContextSourceType | undefined;
   readonly ai_status?: ContextAiStatus | undefined;
+  readonly q?: string | undefined;
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
+}
+
+export interface ContextsListWithMetaDto {
+  readonly rows: ContextFileRowDto[];
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export interface ContextDownloadDto {
+  readonly url: string;
+  readonly expires_in: number;
+  readonly file_name: string;
 }
 
 export interface RegisterContextDto {
@@ -89,6 +105,11 @@ export interface ContextsRepository {
     userId: string,
     workspaceId: string,
   ): Promise<ContextFileRowDto[]>;
+  listWithMeta(
+    query: ListContextsQueryDto,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ContextsListWithMetaDto>;
   findById(
     id: string,
     userId: string,
@@ -103,5 +124,10 @@ export interface ContextsRepository {
   deleteById(id: string, userId: string, workspaceId: string): Promise<boolean>;
   uploadToStorage(path: string, bytes: Uint8Array, mimeType: string): Promise<void>;
   removeFromStorage(path: string): Promise<void>;
+  createSignedDownloadUrl(
+    path: string,
+    expiresInSeconds: number,
+    downloadFileName: string,
+  ): Promise<string | null>;
   recordAuditLog(entry: ContextAuditLogInputDto): Promise<void>;
 }

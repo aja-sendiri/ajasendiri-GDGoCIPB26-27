@@ -5,6 +5,7 @@ import { requireAuth } from '../../middleware/auth.js';
 import { requireWorkspace, type WorkspaceVariables } from '../../middleware/workspace.js';
 import {
   handleDeleteContext,
+  handleDownloadContext,
   handleListContexts,
   handleRegisterContext,
   handleShowContext,
@@ -17,6 +18,7 @@ export const contextsRoute = new Hono<{ Variables: WorkspaceVariables }>();
 contextsRoute.use('*', requireAuth, requireWorkspace);
 
 contextsRoute.get('/', handleListContexts);
+contextsRoute.get('/:id/download', handleDownloadContext);
 contextsRoute.get('/:id', handleShowContext);
 contextsRoute.post('/register', handleRegisterContext);
 contextsRoute.post(

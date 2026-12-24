@@ -9,13 +9,15 @@ import {
 } from './contexts.request.js';
 import {
   toContextCreateResource,
+  toContextDownloadResource,
   toContextFileResource,
   toContextsListResource,
 } from './contexts.resource.js';
 import {
   deleteContextFile,
   findContextById,
-  listContexts,
+  getContextDownloadUrl,
+  listContextsWithMeta,
   registerContextFile,
   uploadContextFile,
 } from './contexts.service.js';
@@ -26,8 +28,25 @@ export async function handleListContexts(c: ScopedContext): Promise<Response> {
   const userId = c.get('user').id;
   const workspaceId = c.get('workspaceId');
   const query = parseListContextsRequest(c);
-  const rows = await listContexts(query, userId, workspaceId);
-  return successResponse(c, toContextsListResource(rows));
+  const result = await listContextsWithMeta(query, userId, workspaceId);
+  return successResponse(
+    c,
+    toContextsListResource(result.rows, {
+      total: result.total,
+      limit: result.limit,
+      offset: result.offset,
+    }),
+  );
+}
+
+export async function handleDownloadContext(c: ScopedContext): Promise<Response> {
+  const userId = c.get('user').id;
+  const workspace = c.get('workspace');
+  const { id } = parseContextIdParam(c);
+  const download = await getContextDownloadUrl(id, userId, workspace.id, undefined, {
+    isDefaultWorkspace: workspace.is_default,
+  });
+  return successResponse(c, toContextDownloadResource(download));
 }
 
 export async function handleShowContext(c: ScopedContext): Promise<Response> {

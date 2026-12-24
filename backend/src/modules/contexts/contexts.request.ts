@@ -10,6 +10,11 @@ import type {
 } from './contexts.dto.js';
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+export const DEFAULT_CONTEXTS_LIMIT = 20;
+export const MAX_CONTEXTS_LIMIT = 100;
+export const MAX_CONTEXTS_OFFSET = 10_000;
+export const MAX_CONTEXTS_SEARCH_LENGTH = 100;
+export const SIGNED_DOWNLOAD_TTL_SECONDS = 300;
 
 const RASTER_IMAGE_MIMES = new Set([
   'image/png',
@@ -38,10 +43,35 @@ const contextIdParamSchema = z.object({
   id: z.uuid('Parameter "id" must be a valid UUID'),
 });
 
+const STRICT_NON_NEGATIVE_INT_PATTERN = /^\d+$/;
+
+const queryLimitSchema = z
+  .string()
+  .refine((val) => STRICT_NON_NEGATIVE_INT_PATTERN.test(val), {
+    message: 'Query "limit" must be a positive integer',
+  })
+  .transform((val) => Number.parseInt(val, 10))
+  .refine((num) => Number.isSafeInteger(num) && num >= 1 && num <= MAX_CONTEXTS_LIMIT, {
+    message: `Query "limit" must be between 1 and ${MAX_CONTEXTS_LIMIT}`,
+  });
+
+const queryOffsetSchema = z
+  .string()
+  .refine((val) => STRICT_NON_NEGATIVE_INT_PATTERN.test(val), {
+    message: 'Query "offset" must be a non-negative integer',
+  })
+  .transform((val) => Number.parseInt(val, 10))
+  .refine((num) => Number.isSafeInteger(num) && num >= 0 && num <= MAX_CONTEXTS_OFFSET, {
+    message: `Query "offset" must be between 0 and ${MAX_CONTEXTS_OFFSET}`,
+  });
+
 const listContextsQuerySchema = z.object({
   workspace_id: z.uuid('Query "workspace_id" must be a valid UUID').optional(),
   source_type: contextSourceTypeSchema.optional(),
   ai_status: contextAiStatusSchema.optional(),
+  q: z.string().trim().max(MAX_CONTEXTS_SEARCH_LENGTH).optional(),
+  limit: queryLimitSchema.optional(),
+  offset: queryOffsetSchema.optional(),
 });
 
 const registerContextBodySchema = z
@@ -171,23 +201,21 @@ export function parseContextIdParam(c: Context): ContextIdParamDto {
 }
 
 export function parseListContextsRequest(c: Context): ListContextsQueryDto {
-  const rawWorkspaceId = c.req.query('workspace_id');
-  const rawSourceType = c.req.query('source_type');
-  const rawAiStatus = c.req.query('ai_status');
+  const normalizeOptional = (raw: string | undefined): string | undefined => {
+    if (raw === undefined) {
+      return undefined;
+    }
+    const trimmed = raw.trim();
+    return trimmed === '' ? undefined : trimmed;
+  };
 
   const parsed = listContextsQuerySchema.safeParse({
-    workspace_id:
-      rawWorkspaceId === undefined || rawWorkspaceId.trim() === ''
-        ? undefined
-        : rawWorkspaceId.trim(),
-    source_type:
-      rawSourceType === undefined || rawSourceType.trim() === ''
-        ? undefined
-        : rawSourceType.trim(),
-    ai_status:
-      rawAiStatus === undefined || rawAiStatus.trim() === ''
-        ? undefined
-        : rawAiStatus.trim(),
+    workspace_id: normalizeOptional(c.req.query('workspace_id')),
+    source_type: normalizeOptional(c.req.query('source_type')),
+    ai_status: normalizeOptional(c.req.query('ai_status')),
+    q: normalizeOptional(c.req.query('q')),
+    limit: normalizeOptional(c.req.query('limit')),
+    offset: normalizeOptional(c.req.query('offset')),
   });
 
   if (!parsed.success) {

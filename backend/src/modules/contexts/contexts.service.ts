@@ -1,6 +1,8 @@
 import { AppException } from '../../exceptions/app-exception.js';
 import type {
+  ContextDownloadDto,
   ContextFileRowDto,
+  ContextsListWithMetaDto,
   ContextsRepository,
   ListContextsQueryDto,
   RegisterContextDto,
@@ -8,6 +10,7 @@ import type {
 } from './contexts.dto.js';
 import { assertFileSignature, parseContextLocally } from './contexts.parser.js';
 import { supabaseContextsRepository } from './contexts.repository.js';
+import { SIGNED_DOWNLOAD_TTL_SECONDS } from './contexts.request.js';
 
 export async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
   const copy = new Uint8Array(bytes.byteLength);
@@ -76,6 +79,68 @@ export async function listContexts(
 ): Promise<ContextFileRowDto[]> {
   assertMatchingWorkspaceId(query.workspace_id, workspaceId);
   return repo.list(query, userId, workspaceId);
+}
+
+export async function listContextsWithMeta(
+  query: ListContextsQueryDto,
+  userId: string,
+  workspaceId: string,
+  repo: ContextsRepository = supabaseContextsRepository,
+): Promise<ContextsListWithMetaDto> {
+  assertMatchingWorkspaceId(query.workspace_id, workspaceId);
+  return repo.listWithMeta(query, userId, workspaceId);
+}
+
+export function sanitizeDownloadFileName(fileName: string): string {
+  const cleaned = fileName
+    .replace(/[\u0000-\u001f\u007f"'\\/;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+  return cleaned === '' ? 'file' : cleaned;
+}
+
+export async function getContextDownloadUrl(
+  id: string,
+  userId: string,
+  workspaceId: string,
+  repo: ContextsRepository = supabaseContextsRepository,
+  options?: DeleteContextOptions,
+): Promise<ContextDownloadDto> {
+  const existing = await repo.findById(id, userId, workspaceId);
+  if (existing === null) {
+    throw new AppException(404, 'File tidak ditemukan.');
+  }
+  if (existing.storage_path === null || existing.storage_path.trim() === '') {
+    throw new AppException(404, 'File ini tidak memiliki objek unduhan.');
+  }
+  const allowLegacyDefault = options?.isDefaultWorkspace === true;
+  if (
+    !isDeletableContextStoragePath(
+      existing.storage_path,
+      userId,
+      workspaceId,
+      allowLegacyDefault,
+    )
+  ) {
+    throw new AppException(403, 'Akses unduhan berkas ditolak.');
+  }
+
+  const safeFileName = sanitizeDownloadFileName(existing.file_name);
+  const signedUrl = await repo.createSignedDownloadUrl(
+    existing.storage_path,
+    SIGNED_DOWNLOAD_TTL_SECONDS,
+    safeFileName,
+  );
+  if (signedUrl === null) {
+    throw new AppException(500, 'Gagal membuat tautan unduhan file.');
+  }
+
+  return {
+    url: signedUrl,
+    expires_in: SIGNED_DOWNLOAD_TTL_SECONDS,
+    file_name: safeFileName,
+  };
 }
 
 export async function findContextById(
