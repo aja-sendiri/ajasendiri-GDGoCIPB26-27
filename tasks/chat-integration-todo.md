@@ -37,3 +37,50 @@ Companion plan: [tasks/chat-integration-plan.md](chat-integration-plan.md).
 - [x] `cd frontend && bun run lint && bun run build && bun run test` lulus.
 - [x] `cd backend && bun run check:file-size` lulus untuk semua file baru/terubah (`<= 350` baris).
 - [ ] Penerapan migrasi SQL ke DB Supabase remote & smoke test *live* bersama `bun run worker`.
+
+## Phase 3: Polish Feedback Owner (`e770`)
+
+### Slice B: Shell, Sidebar, Header & Cursor
+- [x] Hapus teks `Ciutkan sidebar` di `SidebarFooter` (icon-only `PanelLeftIcon` + `aria-label`/`tooltip`).
+- [x] Tambah dan sejajarkan *horizontal padding* sidebar (`px-2.5` + `mx-2.5 data-horizontal:w-auto` pada `SidebarSeparator`).
+- [x] Samakan durasi/easing collapse sidebar (`200ms cubic-bezier(0.22,1,0.36,1)` + `motion-reduce:transition-none`), tambah `overflow-hidden` pada `sidebar-inner`, dan kunci poros X ikon `size-8` tanpa loncat/flicker.
+- [x] Tambah `event.preventDefault()` pada item submenu `Tampilan` di `main.layout.tsx` agar popover profil tetap terbuka saat ganti tema.
+- [x] Ubah *hover* tombol ikon header & chat (`UserIcon`, `NotificationBellPopover`, `SidebarTrigger` mobile, `chat-shell`, `chat-header-mobile`) ke `rounded-lg`.
+- [x] Ubah `cursor-default` ke `cursor-text` pada `input.tsx`, `textarea.tsx`, dan `input-group.tsx`.
+
+### Slice A: Ambient Wash, Smooth Transition & AI Title Generation
+- [x] Batasi `.bg-artha-welcome-wash` hanya pada layar *welcome* dengan layer fade `opacity` (`chat-shell.tsx`, `chat-shell-mobile.tsx`).
+- [x] Pertahankan satu pohon DOM stabil agar `ChatComposerPrimitive` (Bricka) tidak unmount saat *welcome* ke *ongoing*; tampilkan pesan optimistik sinkron dan cegah *flash spinner* di `useChatConversationDetail.ts`.
+- [x] Tambah `chat-title.service.ts` dan `agent-title.helper.ts` untuk *AI title generation* non-blocking di turn pertama + event SSE `conversation_updated` tanpa migrasi DB baru.
+- [x] Tangani event `conversation_updated` di `chat-state.ts`, `useChatStream.ts`, dan `useChat.ts` untuk update live sidebar dan breadcrumb, plus unit test backend dan frontend.
+
+## Phase 4: Bricka Composer, Rename, Autocomplete & Cleanup (`e807`)
+
+### Slice 1: Quick UI Cleanup
+- [x] Hapus `ChatTurnNavigator` (`chat-turn-navigator.tsx`, `useChatTurnNavigation.ts`) dan rapikan `chat-thread.tsx`.
+- [x] Netralkan warna tombol *Copy* dan footer pesan di `chat-message-item.tsx` ke `text-muted-foreground`.
+- [x] Tambah `DropdownMenuSeparator` antara `Laporkan bug` dan `Keluar` serta dialog konfirmasi logout memakai `ConfirmActionDialog` (`variant="destructive"`) di `main.layout.tsx`.
+
+### Slice 2: Backend Foundation
+- [x] Pindahkan `generateAndPersistConversationTitle` ke *setelah* `saveAssistantMessage()` dengan timeout `15s` + `parentSignal` (menghapus `waitWithCap(1_500)` yang memicu `AbortError`) dan kirim konteks user + asisten.
+- [x] Tambah endpoint `PATCH /api/chat/conversations/:id` dengan sanitasi ketat dan update Postgres atomik `title_source: 'manual'`.
+- [x] Tambah endpoint `POST /api/chat/autocomplete` (`chat-autocomplete.service.ts`) dengan *rate limit* in-memory `20 req / 60s`, *framing* `<untrusted_draft>`, timeout `3.5s`, sanitasi, dan fallback `{ suggestions: [] }`.
+
+### Slice 3: Frontend Experience
+- [x] Tambah edit inline *double-click* judul sesi di breadcrumb (`header-breadcrumb.tsx`, `header-breadcrumb-context.ts`, `renameConversation.ts`, `useChatConversations.ts`, `chat.page.tsx`) dengan tombol Centang/X, `Enter`, dan `Escape`.
+- [x] Rapikan gaya Bricka Composer (satu kartu bersih dengan *focus ring* emerald Artha, `PaperclipIcon`, separator tipis, submit emerald/muted).
+- [x] Pasang trigger `@` file workspace (`GET /api/contexts`, otomatis masuk `context_file_ids`), preset `/` perintah cepat (`/stok`, `/pembelian`, `/penjualan`, `/invoice`, `/tagihan`), dan `Tab` inline ghost autocomplete (`POST /api/chat/autocomplete`).
+
+### Future Roadmap
+- [ ] Dukungan *user-defined custom skills* untuk `/` commands di composer `/chat`.
+
+## Phase 5: UX & Visual Polish Pass
+- [x] Autocomplete *idle delay* diubah ke `15_000` ms dan animasi loading `.bricka-ghost-loading` dimatikan.
+- [x] Tombol kirim abu-abu saat input kosong dan transisi `ease-in-out` ke emerald aktif saat ada teks (memperbaiki bug `disabled={false}` yang menimpa `!canSubmit` Bricka).
+- [x] Tombol mode (`ChatModeSelector`) dan izin (`ChatPoliciesPopover`) borderless default dengan fade border saat hover/open.
+- [x] Ikon tambah lampiran kembali ke `PlusIcon`.
+- [x] Placeholder input diubah ke `@ untuk file, / untuk skills` di desktop dan mobile.
+- [x] Backend autocomplete mengembalikan hingga 3 alternatif, frontend meneruskan `string[]` untuk `Shift + Tab`, plus hint `Tab` / `Shift + Tab` / `Esc` halus saat ghost text aktif.
+- [x] `AnimatedComposerMenu` (`useComposerMenu()`) memberikan transisi fade-in dan fade-out mulus untuk popover `@` dan `/`.
+- [x] Sapaan *Welcome* dinamis teracak sekali per mount (`extractUserFirstName` + `pickWelcomeGreeting`) di desktop dan mobile.
+- [x] Ambient green glow `.bg-artha-welcome-wash` diubah menjadi satu radial light terpusat di tengah (light & dark mode).
