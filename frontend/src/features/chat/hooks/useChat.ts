@@ -116,6 +116,8 @@ export function useChat({
   if (prevConversationIdState !== urlState.conversationId) {
     setPrevConversationIdState(urlState.conversationId);
     setUndoTarget(null);
+    setIsStreaming(false);
+    setRunStatus(null);
     if (urlState.conversationId === null) {
       setActiveConversation(null);
       setMessages([]);
@@ -142,6 +144,11 @@ export function useChat({
   useEffect(() => clearMockTimers, [clearMockTimers]);
 
   const { conversations, upsertItem } = conversationsState;
+  const conversationsRef = useRef(conversations);
+
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
 
   useEffect(() => {
     const conversationId = urlState.conversationId;
@@ -153,17 +160,16 @@ export function useChat({
       return;
     }
 
-    const foundConversation =
-      conversations.find((item) => item.id === conversationId) ?? null;
-    const foundMessages =
-      messagesByConversationRef.current.get(conversationId) ?? [];
-
     if (loadTimerRef.current !== null) {
       window.clearTimeout(loadTimerRef.current);
     }
 
     loadTimerRef.current = window.setTimeout(() => {
       loadTimerRef.current = null;
+      const foundConversation =
+        conversationsRef.current.find((item) => item.id === conversationId) ?? null;
+      const foundMessages =
+        messagesByConversationRef.current.get(conversationId) ?? [];
       if (foundConversation === null) {
         setActiveConversation(null);
         setMessages([]);
@@ -182,7 +188,7 @@ export function useChat({
         loadTimerRef.current = null;
       }
     };
-  }, [conversations, urlState.conversationId]);
+  }, [urlState.conversationId]);
 
   const handleSendMessage = useCallback(
     async (content: string) => {

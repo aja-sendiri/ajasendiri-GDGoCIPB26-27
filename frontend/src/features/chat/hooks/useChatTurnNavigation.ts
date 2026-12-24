@@ -70,10 +70,14 @@ export function useChatTurnNavigation(
     }
   }, []);
 
+  const resolvedActiveTurnId = turns.some((turn) => turn.turnId === activeTurnId)
+    ? activeTurnId
+    : null;
+
   return {
     viewportRef,
     turns,
-    activeTurnId,
+    activeTurnId: resolvedActiveTurnId,
     hoveredTurnId,
     setHoveredTurnId,
     handleSelectTurn,
