@@ -6,6 +6,7 @@ import {
   isActiveRunStatus,
   type AgentRunResource,
   type AgentRunStatus,
+  type AskUserPayload,
   type ChatTraceStep,
 } from '../types/schema';
 import { mapToolCallToTraceStep } from '../utils/chat-part-mapper';
@@ -21,6 +22,7 @@ export interface UseChatStreamResult {
   readonly activeRun: AgentRunResource | null;
   readonly runStatus: AgentRunStatus | null;
   readonly traceSteps: readonly ChatTraceStep[];
+  readonly liveAskUser: AskUserPayload | null;
   readonly isStreaming: boolean;
   readonly isCancelling: boolean;
   readonly streamError: string | null;
@@ -30,6 +32,7 @@ export interface UseChatStreamResult {
     initialStatus?: AgentRunStatus,
     afterSeq?: number,
   ) => void;
+  readonly retryStream: () => void;
   readonly loadRunSnapshot: (run: AgentRunResource, signal?: AbortSignal) => Promise<void>;
   readonly stopRun: () => Promise<void>;
   readonly resetStream: () => void;
@@ -43,11 +46,14 @@ export function useChatStream({
   const [activeRun, setActiveRun] = useState<AgentRunResource | null>(null);
   const [runStatus, setRunStatus] = useState<AgentRunStatus | null>(null);
   const [traceSteps, setTraceSteps] = useState<readonly ChatTraceStep[]>([]);
+  const [liveAskUser, setLiveAskUser] = useState<AskUserPayload | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
+  const activeConversationIdRef = useRef<string | null>(null);
+  const lastSeqRef = useRef<number>(0);
   const draftNotifiedIdsRef = useRef<Set<string>>(new Set());
   const onRunFinishedRef = useRef(onRunFinished);
   const onDraftCreatedRef = useRef(onDraftCreated);
@@ -76,9 +82,12 @@ export function useChatStream({
   const resetStream = useCallback(() => {
     abortActiveStream();
     activeRunIdRef.current = null;
+    activeConversationIdRef.current = null;
+    lastSeqRef.current = 0;
     draftNotifiedIdsRef.current.clear();
     setActiveRun(null);
     setRunStatus(null);
+    setLiveAskUser(null);
     setTraceSteps((prev) => (prev.length === 0 ? prev : []));
     setIsCancelling(false);
     setStreamError(null);
@@ -95,10 +104,13 @@ export function useChatStream({
       const controller = new AbortController();
       abortRef.current = controller;
       activeRunIdRef.current = runId;
+      activeConversationIdRef.current = conversationId;
+      lastSeqRef.current = afterSeq;
       setRunStatus(initialStatus);
       setStreamError(null);
       if (afterSeq === 0) {
         setTraceSteps([]);
+        setLiveAskUser(null);
       }
 
       void streamRunEvents({
@@ -111,10 +123,14 @@ export function useChatStream({
             if (activeRunIdRef.current !== runId) {
               return;
             }
+            lastSeqRef.current = Math.max(lastSeqRef.current, event.seq);
             setTraceSteps((prev) => {
               const reduced = applyRunEventToTraceSteps(prev, event);
               if (reduced.statusOverride !== null) {
                 setRunStatus(reduced.statusOverride);
+              }
+              if (reduced.askUserRequested !== null) {
+                setLiveAskUser(reduced.askUserRequested);
               }
               if (
                 reduced.draftIdCreated !== null &&
@@ -126,10 +142,11 @@ export function useChatStream({
               return reduced.steps;
             });
           },
-          onDone: (status) => {
+          onDone: (status, lastSeq) => {
             if (activeRunIdRef.current !== runId) {
               return;
             }
+            lastSeqRef.current = Math.max(lastSeqRef.current, lastSeq);
             setRunStatus(status);
             setIsCancelling(false);
             abortRef.current = null;
@@ -149,10 +166,20 @@ export function useChatStream({
     [abortActiveStream, activeWorkspaceId],
   );
 
+  const retryStream = useCallback(() => {
+    const runId = activeRunIdRef.current;
+    const conversationId = activeConversationIdRef.current;
+    if (runId === null || conversationId === null) {
+      return;
+    }
+    startStream(runId, conversationId, 'running', lastSeqRef.current);
+  }, [startStream]);
+
   const loadRunSnapshot = useCallback(
     async (run: AgentRunResource, signal?: AbortSignal) => {
       abortActiveStream();
       activeRunIdRef.current = run.id;
+      activeConversationIdRef.current = run.conversation_id;
       setActiveRun(run);
       setRunStatus(run.status);
       setStreamError(null);
@@ -171,7 +198,7 @@ export function useChatStream({
         setTraceSteps(detail.tool_calls.map(mapToolCallToTraceStep));
 
         if (isActiveRunStatus(detail.run.status)) {
-          startStream(detail.run.id, detail.run.conversation_id, detail.run.status, 0);
+          startStream(detail.run.id, detail.run.conversation_id, detail.run.status, lastSeqRef.current);
         }
       } catch (err: unknown) {
         if (activeRunIdRef.current !== run.id) {
@@ -181,7 +208,7 @@ export function useChatStream({
           return;
         }
         if (isActiveRunStatus(run.status)) {
-          startStream(run.id, run.conversation_id, run.status, 0);
+          startStream(run.id, run.conversation_id, run.status, lastSeqRef.current);
         }
       }
     },
@@ -217,10 +244,12 @@ export function useChatStream({
     activeRun,
     runStatus,
     traceSteps,
+    liveAskUser,
     isStreaming: isActiveRunStatus(runStatus),
     isCancelling,
     streamError,
     startStream,
+    retryStream,
     loadRunSnapshot,
     stopRun,
     resetStream,

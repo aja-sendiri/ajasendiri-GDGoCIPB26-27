@@ -10,10 +10,12 @@ import { useChatTurnNavigation } from '../hooks/useChatTurnNavigation';
 import {
   isActiveRunStatus,
   type AgentRunStatus,
+  type AskUserPayload,
   type ChatDraftSummary,
   type ChatMessageResource,
   type ChatTraceStep,
 } from '../types/schema';
+import { ChatAskUserCard } from './chat-ask-user-card';
 import { ChatDraftCard } from './chat-draft-card';
 import { ChatMessageItem } from './chat-message-item';
 import { ChatErrorAlert, ChatLoadingSpinner } from './chat-states';
@@ -21,15 +23,20 @@ import { ChatTracePanel } from './chat-trace-panel';
 import { ChatTurnNavigator } from './chat-turn-navigator';
 
 export interface ChatThreadProps {
+  readonly workspaceId: string | null;
   readonly messages: readonly ChatMessageResource[];
   readonly loading: boolean;
   readonly error: string | null;
   readonly onRetry: () => void;
+  readonly onRetryStream: () => void;
   readonly runStatus: AgentRunStatus | null;
   readonly traceSteps: readonly ChatTraceStep[];
   readonly latestDrafts: readonly ChatDraftSummary[];
+  readonly activeAskUser: AskUserPayload | null;
+  readonly isStreaming: boolean;
   readonly streamError: string | null;
-  readonly onUndoMessage?: (message: ChatMessageResource) => void;
+  readonly onAnswerAskUser: (answer: string) => Promise<void>;
+  readonly onDraftDecision: () => void;
 }
 
 function findLastAssistantIndex(messages: readonly ChatMessageResource[]): number {
@@ -42,15 +49,20 @@ function findLastAssistantIndex(messages: readonly ChatMessageResource[]): numbe
 }
 
 export function ChatThread({
+  workspaceId,
   messages,
   loading,
   error,
   onRetry,
+  onRetryStream,
   runStatus,
   traceSteps,
   latestDrafts,
+  activeAskUser,
+  isStreaming,
   streamError,
-  onUndoMessage,
+  onAnswerAskUser,
+  onDraftDecision,
 }: ChatThreadProps) {
   const {
     viewportRef,
@@ -95,7 +107,7 @@ export function ChatThread({
           onSelectTurn={handleSelectTurn}
         />
         <MessageScrollerViewport ref={viewportRef} className="px-4 py-6 md:pl-11">
-          <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 pb-[28dvh]">
+          <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 pb-[32dvh]">
             {messages.map((message, index) => {
               const isLatestAssistant =
                 hasTraceForLatestAssistant && index === lastAssistantIndex;
@@ -110,11 +122,16 @@ export function ChatThread({
                   {isLatestAssistant ? (
                     <ChatTracePanel runStatus={runStatus} steps={traceSteps} />
                   ) : null}
-                  <ChatMessageItem message={message} onUndoMessage={onUndoMessage} />
+                  <ChatMessageItem message={message} />
                   {isLatestAssistant && latestDrafts.length > 0 ? (
                     <div className="flex flex-col gap-2">
                       {latestDrafts.map((draft) => (
-                        <ChatDraftCard key={draft.draftId} draft={draft} />
+                        <ChatDraftCard
+                          key={draft.draftId}
+                          draft={draft}
+                          workspaceId={workspaceId}
+                          onDecisionComplete={onDraftDecision}
+                        />
                       ))}
                     </div>
                   ) : null}
@@ -128,10 +145,25 @@ export function ChatThread({
                 {latestDrafts.length > 0 ? (
                   <div className="flex flex-col gap-2">
                     {latestDrafts.map((draft) => (
-                      <ChatDraftCard key={draft.draftId} draft={draft} />
+                      <ChatDraftCard
+                        key={draft.draftId}
+                        draft={draft}
+                        workspaceId={workspaceId}
+                        onDecisionComplete={onDraftDecision}
+                      />
                     ))}
                   </div>
                 ) : null}
+              </MessageScrollerItem>
+            ) : null}
+
+            {activeAskUser !== null ? (
+              <MessageScrollerItem>
+                <ChatAskUserCard
+                  askUser={activeAskUser}
+                  disabled={isStreaming}
+                  onAnswer={onAnswerAskUser}
+                />
               </MessageScrollerItem>
             ) : null}
 
@@ -140,7 +172,7 @@ export function ChatThread({
                 <ChatErrorAlert
                   title="Koneksi pembaruan terganggu"
                   message={streamError}
-                  onRetry={onRetry}
+                  onRetry={onRetryStream}
                 />
               </MessageScrollerItem>
             ) : null}
@@ -149,7 +181,7 @@ export function ChatThread({
         <MessageScrollerButton
           direction="end"
           aria-label="Lompat ke pesan terbaru"
-          className="size-9 rounded-full shadow-md data-[direction=end]:bottom-24"
+          className="size-9 rounded-full shadow-md data-[direction=end]:bottom-28"
         />
       </MessageScroller>
     </MessageScrollerProvider>

@@ -1,6 +1,9 @@
 import {
+  askUserPayloadSchema,
   extractDraftIdFromSummary,
   type AgentRunStatus,
+  type AskUserPayload,
+  type AttachedContextFile,
   type ChatMessageResource,
   type ChatTraceStep,
   type ConversationResource,
@@ -91,6 +94,7 @@ export function appendOptimisticUserMessage(
   conversationId: string,
   messageId: string,
   content: string,
+  contextFiles: readonly AttachedContextFile[] = [],
 ): readonly ChatMessageResource[] {
   if (messages.some((message) => message.id === messageId)) {
     return messages;
@@ -101,6 +105,7 @@ export function appendOptimisticUserMessage(
     role: 'user',
     content,
     parts: [{ type: 'text', text: content }],
+    context_files: [...contextFiles],
     created_at: new Date().toISOString(),
   };
   return [...messages, optimistic];
@@ -137,6 +142,7 @@ export interface StreamEventReduceResult {
   readonly steps: readonly ChatTraceStep[];
   readonly statusOverride: AgentRunStatus | null;
   readonly draftIdCreated: string | null;
+  readonly askUserRequested: AskUserPayload | null;
 }
 
 export function applyRunEventToTraceSteps(
@@ -146,19 +152,49 @@ export function applyRunEventToTraceSteps(
   const { event_type: eventType, payload } = event;
 
   if (eventType === 'run_started') {
-    return { steps: currentSteps, statusOverride: 'running', draftIdCreated: null };
+    return {
+      steps: currentSteps,
+      statusOverride: 'running',
+      draftIdCreated: null,
+      askUserRequested: null,
+    };
   }
 
   if (eventType === 'run_completed') {
-    return { steps: currentSteps, statusOverride: 'completed', draftIdCreated: null };
+    return {
+      steps: currentSteps,
+      statusOverride: 'completed',
+      draftIdCreated: null,
+      askUserRequested: null,
+    };
   }
 
   if (eventType === 'run_failed') {
-    return { steps: currentSteps, statusOverride: 'failed', draftIdCreated: null };
+    return {
+      steps: currentSteps,
+      statusOverride: 'failed',
+      draftIdCreated: null,
+      askUserRequested: null,
+    };
   }
 
   if (eventType === 'run_cancelled') {
-    return { steps: currentSteps, statusOverride: 'cancelled', draftIdCreated: null };
+    return {
+      steps: currentSteps,
+      statusOverride: 'cancelled',
+      draftIdCreated: null,
+      askUserRequested: null,
+    };
+  }
+
+  if (eventType === 'ask_user_requested') {
+    const parsedAsk = askUserPayloadSchema.safeParse(payload);
+    return {
+      steps: currentSteps,
+      statusOverride: null,
+      draftIdCreated: null,
+      askUserRequested: parsedAsk.success ? parsedAsk.data : null,
+    };
   }
 
   if (eventType === 'tool_call_started') {
@@ -185,11 +221,17 @@ export function applyRunEventToTraceSteps(
         steps: [...currentSteps, nextStep],
         statusOverride: 'running',
         draftIdCreated: null,
+        askUserRequested: null,
       };
     }
     const updated = [...currentSteps];
     updated[existingIndex] = nextStep;
-    return { steps: updated, statusOverride: 'running', draftIdCreated: null };
+    return {
+      steps: updated,
+      statusOverride: 'running',
+      draftIdCreated: null,
+      askUserRequested: null,
+    };
   }
 
   if (eventType === 'tool_call_completed' || eventType === 'tool_call_failed') {
@@ -198,7 +240,8 @@ export function applyRunEventToTraceSteps(
     const toolName = readStringField(payload, 'tool_name') ?? 'tool';
     const stepNumber = readNumberField(payload, 'step_number') ?? currentSteps.length + 1;
     const latencyMs = readNumberField(payload, 'latency_ms');
-    const errorMessage = readStringField(payload, 'error_message');
+    const errorMessage =
+      readStringField(payload, 'error_message') ?? readStringField(payload, 'error');
     const resultSummary = readRecordField(payload, 'result_summary');
     const isFailed = eventType === 'tool_call_failed';
 
@@ -226,8 +269,23 @@ export function applyRunEventToTraceSteps(
         ? extractDraftIdFromSummary(resultSummary)
         : null;
 
-    return { steps: nextSteps, statusOverride: 'running', draftIdCreated };
+    const askUserParsed =
+      !isFailed && toolName === 'ask_user' && resultSummary !== null && resultSummary.ok === true
+        ? askUserPayloadSchema.safeParse(resultSummary)
+        : null;
+
+    return {
+      steps: nextSteps,
+      statusOverride: 'running',
+      draftIdCreated,
+      askUserRequested: askUserParsed?.success ? askUserParsed.data : null,
+    };
   }
 
-  return { steps: currentSteps, statusOverride: null, draftIdCreated: null };
+  return {
+    steps: currentSteps,
+    statusOverride: null,
+    draftIdCreated: null,
+    askUserRequested: null,
+  };
 }

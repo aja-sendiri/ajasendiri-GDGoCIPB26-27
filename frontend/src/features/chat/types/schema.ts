@@ -11,10 +11,40 @@ export const AGENT_RUN_STATUSES = [
 export const agentRunStatusSchema = z.enum(AGENT_RUN_STATUSES);
 export type AgentRunStatus = z.infer<typeof agentRunStatusSchema>;
 
+export const AGENT_MODES = ['plan', 'manual', 'auto', 'allow'] as const;
+export const agentModeSchema = z.enum(AGENT_MODES);
+export type AgentMode = z.infer<typeof agentModeSchema>;
+
+export const attachedContextFileSchema = z.object({
+  id: z.string().min(1),
+  file_name: z.string(),
+  mime_type: z.string().nullable(),
+  source_type: z.enum(['xlsx', 'pdf', 'image', 'zip', 'chat_text']),
+  size_bytes: z.number().nullable(),
+});
+
+export type AttachedContextFile = z.infer<typeof attachedContextFileSchema>;
+
+export const askUserOptionSchema = z.object({
+  label: z.string().min(1),
+  description: z.string().nullable().optional(),
+});
+
+export const askUserPayloadSchema = z.object({
+  question: z.string().min(1),
+  context: z.string().nullable().optional(),
+  options: z.array(askUserOptionSchema).default([]),
+  allow_free_text: z.boolean().default(true),
+});
+
+export type AskUserOption = z.infer<typeof askUserOptionSchema>;
+export type AskUserPayload = z.infer<typeof askUserPayloadSchema>;
+
 export const conversationResourceSchema = z.object({
   id: z.string().min(1),
   title: z.string().nullable(),
   status: z.enum(['active', 'archived']),
+  mode: agentModeSchema.optional().default('manual'),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -33,6 +63,8 @@ export const chatMessageResourceSchema = z.object({
   role: z.enum(['user', 'assistant', 'system', 'tool']),
   content: z.string(),
   parts: z.array(z.record(z.string(), z.unknown())),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  context_files: z.array(attachedContextFileSchema).optional().default([]),
   created_at: z.string(),
 });
 
@@ -44,6 +76,7 @@ export const agentRunResourceSchema = z.object({
   trigger_message_id: z.string().nullable(),
   assistant_message_id: z.string().nullable(),
   status: agentRunStatusSchema,
+  mode: agentModeSchema.optional().default('manual'),
   steps_used: z.number().int().nonnegative(),
   input_tokens: z.number().int().nonnegative(),
   output_tokens: z.number().int().nonnegative(),
@@ -75,6 +108,7 @@ export const conversationDetailResourceSchema = z.object({
   conversation: conversationResourceSchema,
   messages: z.array(chatMessageResourceSchema),
   latest_run: agentRunResourceSchema.nullable(),
+  session_allowed_action_types: z.array(z.string()).optional(),
 });
 
 export type ConversationDetailResource = z.infer<typeof conversationDetailResourceSchema>;
@@ -91,9 +125,26 @@ export const enqueueMessageResourceSchema = z.object({
   message_id: z.string().min(1),
   run_id: z.string().min(1),
   status: agentRunStatusSchema,
+  mode: agentModeSchema.optional().default('manual'),
 });
 
 export type EnqueueMessageResource = z.infer<typeof enqueueMessageResourceSchema>;
+
+export const workspaceActionPolicySchema = z.object({
+  id: z.string().min(1),
+  action_type: z.string().min(1),
+  allow_mode: z.literal('always'),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export type WorkspaceActionPolicy = z.infer<typeof workspaceActionPolicySchema>;
+
+export const workspacePoliciesListSchema = z.object({
+  items: z.array(workspaceActionPolicySchema),
+});
+
+export type WorkspacePoliciesList = z.infer<typeof workspacePoliciesListSchema>;
 
 export const runEventSsePayloadSchema = z.object({
   seq: z.number().int().nonnegative(),
@@ -118,6 +169,9 @@ export interface ChatDraftSummary {
   readonly actionType: string | null;
   readonly title: string | null;
   readonly summary: string | null;
+  readonly status?: string | null;
+  readonly duplicateWarning?: string | null;
+  readonly autoApproved?: boolean;
 }
 
 export interface ChatTraceStep {
@@ -130,6 +184,32 @@ export interface ChatTraceStep {
   readonly errorMessage: string | null;
   readonly resultSummary: Record<string, unknown> | null;
 }
+
+export const contextFileResourceSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().nullable(),
+  file_name: z.string(),
+  source_type: z.enum(['xlsx', 'pdf', 'image', 'zip', 'chat_text']),
+  storage_path: z.string().nullable(),
+  mime_type: z.string().nullable(),
+  file_size: z.number().nullable(),
+  content_hash: z.string(),
+  ai_status: z.enum(['pending', 'processing', 'completed', 'failed']),
+  error_message: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export type ContextFileResource = z.infer<typeof contextFileResourceSchema>;
+
+export const contextCreateResourceSchema = z.object({
+  item: contextFileResourceSchema,
+  is_duplicate: z.boolean(),
+  duplicate_warning: z.string().nullable(),
+  duplicate_of_id: z.string().nullable(),
+});
+
+export type ContextCreateResource = z.infer<typeof contextCreateResourceSchema>;
 
 export function isConversationResource(value: unknown): value is ConversationResource {
   return conversationResourceSchema.safeParse(value).success;
@@ -161,36 +241,20 @@ export function isEnqueueMessageResource(
   return enqueueMessageResourceSchema.safeParse(value).success;
 }
 
-export const contextFileResourceSchema = z.object({
-  id: z.string().min(1),
-  workspace_id: z.string().nullable(),
-  file_name: z.string(),
-  source_type: z.enum(['xlsx', 'pdf', 'image', 'zip', 'chat_text']),
-  storage_path: z.string().nullable(),
-  mime_type: z.string().nullable(),
-  file_size: z.number().nullable(),
-  content_hash: z.string(),
-  ai_status: z.enum(['pending', 'processing', 'completed', 'failed']),
-  error_message: z.string().nullable(),
-  created_at: z.string(),
-  updated_at: z.string(),
-});
-
-export type ContextFileResource = z.infer<typeof contextFileResourceSchema>;
-
-export const contextCreateResourceSchema = z.object({
-  item: contextFileResourceSchema,
-  is_duplicate: z.boolean(),
-  duplicate_warning: z.string().nullable(),
-  duplicate_of_id: z.string().nullable(),
-});
-
-export type ContextCreateResource = z.infer<typeof contextCreateResourceSchema>;
+export function isWorkspacePoliciesList(
+  value: unknown,
+): value is WorkspacePoliciesList {
+  return workspacePoliciesListSchema.safeParse(value).success;
+}
 
 export function isContextCreateResource(
   value: unknown,
 ): value is ContextCreateResource {
   return contextCreateResourceSchema.safeParse(value).success;
+}
+
+export function isNullData(value: unknown): value is null {
+  return value === null;
 }
 
 export function isActiveRunStatus(status: AgentRunStatus | null | undefined): boolean {
@@ -208,4 +272,15 @@ export function extractDraftIdFromSummary(
     return direct.trim();
   }
   return null;
+}
+
+export function extractAskUserFromMetadata(
+  metadata: Record<string, unknown> | null | undefined,
+): AskUserPayload | null {
+  if (metadata === null || metadata === undefined) {
+    return null;
+  }
+  const raw = metadata.ask_user;
+  const parsed = askUserPayloadSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }

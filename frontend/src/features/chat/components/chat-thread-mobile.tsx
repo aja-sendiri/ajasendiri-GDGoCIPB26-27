@@ -9,25 +9,32 @@ import {
 import {
   isActiveRunStatus,
   type AgentRunStatus,
+  type AskUserPayload,
   type ChatDraftSummary,
   type ChatMessageResource,
   type ChatTraceStep,
 } from '../types/schema';
+import { ChatAskUserCard } from './chat-ask-user-card';
 import { ChatDraftCard } from './chat-draft-card';
 import { ChatMessageItem } from './chat-message-item';
 import { ChatErrorAlert, ChatLoadingSpinner } from './chat-states';
 import { ChatTracePanel } from './chat-trace-panel';
 
 export interface ChatThreadMobileProps {
+  readonly workspaceId: string | null;
   readonly messages: readonly ChatMessageResource[];
   readonly loading: boolean;
   readonly error: string | null;
   readonly onRetry: () => void;
+  readonly onRetryStream: () => void;
   readonly runStatus: AgentRunStatus | null;
   readonly traceSteps: readonly ChatTraceStep[];
   readonly latestDrafts: readonly ChatDraftSummary[];
+  readonly activeAskUser: AskUserPayload | null;
+  readonly isStreaming: boolean;
   readonly streamError: string | null;
-  readonly onUndoMessage?: (message: ChatMessageResource) => void;
+  readonly onAnswerAskUser: (answer: string) => Promise<void>;
+  readonly onDraftDecision: () => void;
 }
 
 function findLastAssistantIndex(messages: readonly ChatMessageResource[]): number {
@@ -40,15 +47,20 @@ function findLastAssistantIndex(messages: readonly ChatMessageResource[]): numbe
 }
 
 export function ChatThreadMobile({
+  workspaceId,
   messages,
   loading,
   error,
   onRetry,
+  onRetryStream,
   runStatus,
   traceSteps,
   latestDrafts,
+  activeAskUser,
+  isStreaming,
   streamError,
-  onUndoMessage,
+  onAnswerAskUser,
+  onDraftDecision,
 }: ChatThreadMobileProps) {
   if (loading && messages.length === 0) {
     return <ChatLoadingSpinner label="Memuat percakapan" />;
@@ -91,15 +103,16 @@ export function ChatThreadMobile({
                   {isLatestAssistant ? (
                     <ChatTracePanel runStatus={runStatus} steps={traceSteps} />
                   ) : null}
-                  <ChatMessageItem
-                    message={message}
-                    isMobile
-                    onUndoMessage={onUndoMessage}
-                  />
+                  <ChatMessageItem message={message} isMobile />
                   {isLatestAssistant && latestDrafts.length > 0 ? (
                     <div className="flex flex-col gap-2">
                       {latestDrafts.map((draft) => (
-                        <ChatDraftCard key={draft.draftId} draft={draft} />
+                        <ChatDraftCard
+                          key={draft.draftId}
+                          draft={draft}
+                          workspaceId={workspaceId}
+                          onDecisionComplete={onDraftDecision}
+                        />
                       ))}
                     </div>
                   ) : null}
@@ -113,10 +126,25 @@ export function ChatThreadMobile({
                 {latestDrafts.length > 0 ? (
                   <div className="flex flex-col gap-2">
                     {latestDrafts.map((draft) => (
-                      <ChatDraftCard key={draft.draftId} draft={draft} />
+                      <ChatDraftCard
+                        key={draft.draftId}
+                        draft={draft}
+                        workspaceId={workspaceId}
+                        onDecisionComplete={onDraftDecision}
+                      />
                     ))}
                   </div>
                 ) : null}
+              </MessageScrollerItem>
+            ) : null}
+
+            {activeAskUser !== null ? (
+              <MessageScrollerItem>
+                <ChatAskUserCard
+                  askUser={activeAskUser}
+                  disabled={isStreaming}
+                  onAnswer={onAnswerAskUser}
+                />
               </MessageScrollerItem>
             ) : null}
 
@@ -125,7 +153,7 @@ export function ChatThreadMobile({
                 <ChatErrorAlert
                   title="Koneksi pembaruan terganggu"
                   message={streamError}
-                  onRetry={onRetry}
+                  onRetry={onRetryStream}
                 />
               </MessageScrollerItem>
             ) : null}

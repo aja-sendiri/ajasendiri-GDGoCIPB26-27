@@ -1,10 +1,14 @@
 import type { Attachment, ComposerValue } from '@mirayavandiepen/bricka';
 import { ChatComposerPrimitive } from '@/components/custom/chat-composer-primitive';
 import { cn } from '@/lib/utils';
+import type { UseChatPoliciesResult } from '../hooks/useChatPolicies';
+import type { AgentMode } from '../types/schema';
 import {
   CHAT_ACCEPTED_FILE_TYPES,
   CHAT_MAX_MESSAGE_LENGTH,
 } from '../utils/chat-commands';
+import { ChatModeSelector } from './chat-mode-selector';
+import { ChatPoliciesPopover } from './chat-policies-popover';
 
 export interface ChatComposerMobileProps {
   readonly value: ComposerValue;
@@ -12,6 +16,10 @@ export interface ChatComposerMobileProps {
   readonly attachments: Attachment[];
   readonly onAttachmentsChange: (attachments: Attachment[]) => void;
   readonly onFiles: (files: File[]) => void;
+  readonly duplicateWarning?: string | null;
+  readonly mode: AgentMode;
+  readonly onModeChange: (mode: AgentMode) => void;
+  readonly policiesState: UseChatPoliciesResult;
   readonly charCount: number;
   readonly isOverLimit: boolean;
   readonly isSubmitting: boolean;
@@ -31,6 +39,10 @@ export function ChatComposerMobile({
   attachments,
   onAttachmentsChange,
   onFiles,
+  duplicateWarning = null,
+  mode,
+  onModeChange,
+  policiesState,
   charCount,
   isOverLimit,
   isSubmitting,
@@ -46,8 +58,33 @@ export function ChatComposerMobile({
   return (
     <div className="shrink-0 bg-transparent px-3 pt-2 pb-safe">
       <div className="flex w-full flex-col gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-1.5">
+            <ChatModeSelector
+              mode={mode}
+              onModeChange={onModeChange}
+              disabled={disabled || isStreaming || isSubmitting}
+            />
+            <ChatPoliciesPopover policiesState={policiesState} />
+          </div>
+          {showCounter ? (
+            <span
+              className={cn(
+                'shrink-0 text-xs tabular-nums',
+                isOverLimit ? 'font-medium text-destructive' : 'text-muted-foreground',
+              )}
+            >
+              {charCount}/{CHAT_MAX_MESSAGE_LENGTH}
+            </span>
+          ) : null}
+        </div>
+        {duplicateWarning !== null ? (
+          <p role="status" className="px-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+            {duplicateWarning}
+          </p>
+        ) : null}
         {submitError !== null ? (
-          <p role="alert" className="text-xs font-medium text-destructive">
+          <p role="alert" className="px-1 text-xs font-medium text-destructive">
             {submitError}
           </p>
         ) : null}
@@ -67,18 +104,6 @@ export function ChatComposerMobile({
           onStop={onStop}
           touchFriendly
           inputClassName="text-base"
-          footerStart={
-            showCounter ? (
-              <span
-                className={cn(
-                  'shrink-0 text-xs tabular-nums',
-                  isOverLimit ? 'font-medium text-destructive' : 'text-muted-foreground',
-                )}
-              >
-                {charCount}/{CHAT_MAX_MESSAGE_LENGTH}
-              </span>
-            ) : undefined
-          }
         />
       </div>
     </div>

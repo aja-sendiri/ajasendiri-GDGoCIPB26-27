@@ -19,7 +19,7 @@ export function ChatLoadingSpinner({
     <div className="flex flex-1 items-center justify-center p-6">
       <Spinner
         aria-label={label}
-        className="size-6 text-black dark:text-white"
+        className="size-6 text-foreground"
       />
     </div>
   );

@@ -10,7 +10,6 @@ import type { UseChatResult } from '../hooks/useChat';
 import { ChatComposerMobile } from './chat-composer-mobile';
 import { ChatHeaderMobile } from './chat-header-mobile';
 import { ChatHistoryPanelMobile } from './chat-history-panel-mobile';
-import { ChatMessageUndoDialog } from './chat-message-undo-dialog';
 import { ChatErrorAlert } from './chat-states';
 import { ChatThreadMobile } from './chat-thread-mobile';
 import { ChatWelcomeMobile } from './chat-welcome-mobile';
@@ -64,15 +63,20 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
         </div>
       ) : (
         <ChatThreadMobile
+          workspaceId={chat.activeWorkspaceId}
           messages={chat.messages}
           loading={chat.detailLoading}
           error={chat.detailError}
           onRetry={chat.retryLoadConversation}
+          onRetryStream={chat.retryStream}
           runStatus={chat.runStatus}
           traceSteps={chat.traceSteps}
           latestDrafts={chat.latestDrafts}
+          activeAskUser={chat.activeAskUser}
+          isStreaming={chat.isStreaming}
           streamError={chat.streamError}
-          onUndoMessage={chat.requestUndo}
+          onAnswerAskUser={chat.answerAskUser}
+          onDraftDecision={chat.notifyDraftDecision}
         />
       )}
 
@@ -82,6 +86,10 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
         attachments={composer.attachments}
         onAttachmentsChange={composer.setAttachments}
         onFiles={composer.handleFiles}
+        duplicateWarning={composer.duplicateWarning}
+        mode={chat.mode}
+        onModeChange={chat.setMode}
+        policiesState={chat.policiesState}
         charCount={composer.charCount}
         isOverLimit={composer.isOverLimit}
         isSubmitting={composer.isSubmitting}
@@ -112,20 +120,9 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
             }}
             onSelectConversation={chat.selectConversation}
             onNewConversation={chat.startNewConversation}
-            onRenameConversation={chat.renameConversation}
-            onCopyConversation={(id) => {
-              void chat.copyConversation(id);
-            }}
-            onDeleteConversation={chat.deleteConversation}
           />
         </SheetContent>
       </Sheet>
-
-      <ChatMessageUndoDialog
-        target={chat.undoTarget}
-        onClose={chat.cancelUndo}
-        onConfirm={chat.confirmUndo}
-      />
     </div>
   );
 }
