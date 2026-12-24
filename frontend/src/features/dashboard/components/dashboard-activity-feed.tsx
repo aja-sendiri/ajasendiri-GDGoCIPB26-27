@@ -46,7 +46,13 @@ export function DashboardActivityFeed({ items }: DashboardActivityFeedProps) {
               key={item.id}
               className="flex items-start gap-3 rounded-lg border border-border bg-card p-3.5"
             >
-              <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+              <span
+                className={
+                  item.icon === 'triangle-alert'
+                    ? 'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-terracotta-soft text-terracotta'
+                    : 'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground'
+                }
+              >
                 <Icon className="size-4" />
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-1">

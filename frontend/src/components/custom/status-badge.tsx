@@ -10,7 +10,7 @@ export type SemanticStatus =
   | 'failed'
   | 'active';
 
-type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
+type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'warning' | 'outline';
 
 interface StatusConfig {
   readonly label: string;
@@ -18,7 +18,7 @@ interface StatusConfig {
 }
 
 const STATUS_CONFIG: Record<SemanticStatus, StatusConfig> = {
-  pending: { label: 'Menunggu', variant: 'outline' },
+  pending: { label: 'Menunggu', variant: 'warning' },
   approved: { label: 'Disetujui', variant: 'default' },
   executing: { label: 'Dieksekusi', variant: 'secondary' },
   rejected: { label: 'Ditolak', variant: 'destructive' },

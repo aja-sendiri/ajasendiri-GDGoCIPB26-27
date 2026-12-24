@@ -123,7 +123,7 @@ export function ApprovalDetailSheet({
           {!isLoading && errorMessage === null && draft !== null && (
             <div className="flex flex-col gap-5">
               {draft.duplicate_warning !== null && (
-                <Alert>
+                <Alert variant="warning">
                   <TriangleAlertIcon />
                   <AlertTitle>Potensi duplikat</AlertTitle>
                   <AlertDescription>{draft.duplicate_warning}</AlertDescription>

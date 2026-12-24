@@ -91,7 +91,7 @@ export function ApprovalCard({
       {hasBodyContent && (
         <CardContent className="flex flex-col gap-4">
           {draft.duplicate_warning !== null && (
-            <Alert>
+            <Alert variant="warning">
               <TriangleAlertIcon />
               <AlertTitle>Potensi duplikat</AlertTitle>
               <AlertDescription>{draft.duplicate_warning}</AlertDescription>

@@ -1,20 +1,24 @@
-import { MessageSquareIcon } from 'lucide-react';
-import { FeaturePlaceholder } from '@/components/custom/feature-placeholder';
+import { useWorkspace } from '@/features/workspaces';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { ChatShell } from '../components/chat-shell';
+import { ChatShellMobile } from '../components/chat-shell-mobile';
+import { useChat } from '../hooks/useChat';
 
-const PLANNED_ITEMS = [
-  'Percakapan dengan asisten AI operasional berbasis konteks dokumen bisnis.',
-  'Pemecahan instruksi bertahap menjadi usulan aksi terstruktur.',
-  'Pengiriman draf otomatis ke antrean Approval sebelum dieksekusi.',
-] as const;
+export interface ChatPageProps {
+  readonly onDraftCreated?: () => void;
+}
 
-export function ChatPage() {
-  return (
-    <FeaturePlaceholder
-      title="Chat AI"
-      description="Ruang percakapan asisten operasional untuk analisis dan pembuatan draf aksi."
-      icon={MessageSquareIcon}
-      moduleSummary="Antarmuka percakapan AI yang terhubung ke sistem belakang dan antrean tinjauan manusia akan segera tersedia."
-      plannedItems={PLANNED_ITEMS}
-    />
-  );
+export function ChatPage({ onDraftCreated }: ChatPageProps) {
+  const isMobile = useIsMobile();
+  const { activeWorkspaceId } = useWorkspace();
+  const chat = useChat({
+    activeWorkspaceId,
+    onDraftCreated,
+  });
+
+  if (isMobile) {
+    return <ChatShellMobile chat={chat} />;
+  }
+
+  return <ChatShell chat={chat} />;
 }

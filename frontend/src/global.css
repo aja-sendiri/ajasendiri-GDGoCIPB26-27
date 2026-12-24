@@ -22,6 +22,10 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-terracotta: var(--terracotta);
+  --color-terracotta-foreground: var(--terracotta-foreground);
+  --color-terracotta-soft: var(--terracotta-soft);
+  --color-terracotta-soft-foreground: var(--terracotta-soft-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -93,11 +97,15 @@
   --accent-foreground: oklch(0.4318 0.0865 166.9128);
   --destructive: oklch(0.5771 0.2152 27.3250);
   --destructive-foreground: oklch(1.0000 0 0);
+  --terracotta: oklch(0.553 0.195 38.402);
+  --terracotta-foreground: oklch(1.0000 0 0);
+  --terracotta-soft: oklch(0.98 0.016 73.684);
+  --terracotta-soft-foreground: oklch(0.47 0.157 37.304);
   --border: oklch(0.9288 0.0126 255.5078);
   --input: oklch(0.9288 0.0126 255.5078);
   --ring: oklch(0.508 0.118 165.612);
   --chart-1: oklch(0.508 0.118 165.612);
-  --chart-2: oklch(0.6959 0.1491 162.4796);
+  --chart-2: var(--terracotta);
   --chart-3: oklch(0.4318 0.0865 166.9128);
   --chart-4: oklch(0.5544 0.0407 257.4166);
   --chart-5: oklch(0.7107 0.0351 256.7878);
@@ -126,6 +134,30 @@
   --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
   --tracking-normal: 0em;
   --spacing: 0.25rem;
+  --bricka-font: var(--font-sans);
+  --bricka-font-mono: var(--font-mono);
+  --bricka-font-size: 0.875rem;
+  --bricka-radius: var(--radius-xl);
+  --bricka-radius-sm: var(--radius-md);
+  --bricka-max-height: 240px;
+  --bricka-bg: var(--card);
+  --bricka-fg: var(--foreground);
+  --bricka-muted: var(--muted-foreground);
+  --bricka-faint: var(--muted-foreground);
+  --bricka-border: var(--border);
+  --bricka-border-strong: var(--input);
+  --bricka-hover: var(--muted);
+  --bricka-selected: var(--accent);
+  --bricka-accent: var(--primary);
+  --bricka-accent-fg: var(--primary-foreground);
+  --bricka-focus: color-mix(in oklch, var(--ring) 25%, transparent);
+  --bricka-danger: var(--destructive);
+  --bricka-shadow: 0 0 0 1px var(--border), var(--shadow-xs);
+  --bricka-popover-bg: var(--popover);
+  --bricka-popover-shadow: 0 0 0 1px var(--border), var(--shadow-lg);
+  --bricka-token-bg: var(--accent);
+  --bricka-token-fg: var(--accent-foreground);
+  --bricka-token-selected: color-mix(in oklch, var(--accent) 85%, var(--primary) 15%);
 }
 
 .dark {
@@ -146,11 +178,15 @@
   --accent-foreground: oklch(0.9793 0.0207 166.1129);
   --destructive: oklch(0.6368 0.2078 25.3313);
   --destructive-foreground: oklch(0.1448 0 0);
+  --terracotta: oklch(0.75 0.183 55.934);
+  --terracotta-foreground: oklch(0.266 0.079 36.259);
+  --terracotta-soft: oklch(0.266 0.079 36.259);
+  --terracotta-soft-foreground: oklch(0.837 0.128 66.29);
   --border: oklch(0.2686 0 0);
   --input: oklch(0.3012 0 0);
   --ring: oklch(0.6959 0.1491 162.4796);
   --chart-1: oklch(0.6959 0.1491 162.4796);
-  --chart-2: oklch(0.508 0.118 165.612);
+  --chart-2: var(--terracotta);
   --chart-3: oklch(0.85 0.09 165);
   --chart-4: oklch(0.7155 0 0);
   --chart-5: oklch(0.45 0 0);
@@ -177,6 +213,24 @@
   --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 4px 6px -1px hsl(0 0% 0% / 0.10);
   --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 8px 10px -1px hsl(0 0% 0% / 0.10);
   --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
+  --bricka-bg: var(--card);
+  --bricka-fg: var(--foreground);
+  --bricka-muted: var(--muted-foreground);
+  --bricka-faint: var(--muted-foreground);
+  --bricka-border: var(--border);
+  --bricka-border-strong: var(--input);
+  --bricka-hover: var(--muted);
+  --bricka-selected: var(--accent);
+  --bricka-accent: var(--primary);
+  --bricka-accent-fg: var(--primary-foreground);
+  --bricka-focus: color-mix(in oklch, var(--ring) 30%, transparent);
+  --bricka-danger: var(--destructive);
+  --bricka-shadow: 0 0 0 1px var(--border);
+  --bricka-popover-bg: var(--popover);
+  --bricka-popover-shadow: 0 0 0 1px var(--border), var(--shadow-xl);
+  --bricka-token-bg: var(--accent);
+  --bricka-token-fg: var(--accent-foreground);
+  --bricka-token-selected: color-mix(in oklch, var(--accent) 80%, var(--primary) 20%);
 }
 
 @layer base {
@@ -332,9 +386,137 @@ html[data-theme-transition="to-light"]::view-transition-new(theme-emerald-sweep)
   animation-fill-mode: both, both;
 }
 
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+@keyframes navbar-title-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.navbar-title-enter {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: navbar-title-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+.bg-artha-welcome-wash {
+  background-color: var(--card);
+  background-image:
+    radial-gradient(
+      ellipse 70% 58% at 16% 14%,
+      color-mix(in oklch, var(--primary) 16%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 68% 56% at 86% 84%,
+      color-mix(in oklch, var(--primary) 13%, transparent),
+      transparent 74%
+    ),
+    linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--primary) 4%, transparent) 0%,
+      transparent 48%,
+      color-mix(in oklch, var(--primary) 5%, transparent) 100%
+    );
+}
+
+.scrollbar-thin {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-button,
+.scrollbar-thin::-webkit-scrollbar-button:single-button,
+.scrollbar-thin::-webkit-scrollbar-button:start:decrement,
+.scrollbar-thin::-webkit-scrollbar-button:end:increment {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background-color: color-mix(in oklch, var(--foreground) 24%, transparent);
+  background-clip: content-box;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklch, var(--foreground) 40%, transparent);
+}
+
+.scrollbar-thin::-webkit-scrollbar-track {
+  margin-block: 8px;
+  background: transparent;
+}
+
+@media (prefers-contrast: more) {
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: var(--foreground);
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: var(--background);
+  }
+}
+
+@supports (-moz-appearance: none) {
+  .scrollbar-thin {
+    --scrollbar-thumb: color-mix(in oklch, var(--foreground) 28%, transparent);
+    --scrollbar-track: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  @media (prefers-contrast: more) {
+    .scrollbar-thin {
+      --scrollbar-thumb: var(--foreground);
+      --scrollbar-track: var(--background);
+    }
+  }
+}
+
+.bricka-composer {
+  min-width: 0;
+  border-radius: var(--radius-xl);
+  background: var(--bricka-bg);
+  color: var(--bricka-fg);
+}
+
+.bricka-input {
+  max-height: 10rem;
+  overflow-y: auto;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+@media (min-width: 768px) {
+  .bricka-input {
+    font-size: 0.875rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html[data-theme-transition]::view-transition-new(root),
   html[data-theme-transition]::view-transition-new(theme-emerald-sweep) {
     animation: none;
+  }
+  .bricka-composer,
+  .bricka-composer * {
+    transition-duration: 0.01ms;
+    animation-duration: 0.01ms;
   }
 }

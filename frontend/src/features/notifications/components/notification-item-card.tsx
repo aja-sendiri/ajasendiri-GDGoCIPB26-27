@@ -28,7 +28,7 @@ export function NotificationItemCard({
       className={
         item.is_read
           ? 'flex flex-col gap-3 rounded-lg border border-border bg-card p-4 transition-colors sm:flex-row sm:items-start sm:justify-between'
-          : 'flex flex-col gap-3 rounded-lg border border-primary/30 bg-card p-4 shadow-xs transition-colors sm:flex-row sm:items-start sm:justify-between'
+          : 'flex flex-col gap-3 rounded-lg border border-terracotta/30 bg-card p-4 shadow-xs transition-colors sm:flex-row sm:items-start sm:justify-between'
       }
     >
       <button
@@ -41,7 +41,7 @@ export function NotificationItemCard({
           className={
             item.is_read
               ? 'mt-1.5 size-2.5 shrink-0 rounded-full bg-muted'
-              : 'mt-1.5 size-2.5 shrink-0 rounded-full bg-primary'
+              : 'mt-1.5 size-2.5 shrink-0 rounded-full bg-terracotta'
           }
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -56,7 +56,7 @@ export function NotificationItemCard({
               {item.title}
             </h3>
             {!item.is_read ? (
-              <Badge variant="default" className="text-[11px]">
+              <Badge variant="warning" className="text-[11px]">
                 Belum dibaca
               </Badge>
             ) : null}
