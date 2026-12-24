@@ -69,7 +69,6 @@ function AuthenticatedShell() {
       user={user}
       onSignOut={user !== null ? handleSignOut : undefined}
       fullHeight={isChatRoute}
-      hideSidebar={isChatRoute}
     >
       <AppRoutes approvals={approvals} notifications={notifications} />
     </MainLayout>
