@@ -72,7 +72,7 @@ export function NotificationBellPopover({ notifications }: NotificationBellPopov
           variant="ghost"
           size="icon"
           aria-label={ariaLabel}
-          className="relative size-10 cursor-pointer rounded-full hover:bg-primary/15 hover:text-primary aria-expanded:bg-primary/15 aria-expanded:text-primary sm:size-8 dark:hover:bg-primary/20 dark:hover:text-primary dark:aria-expanded:bg-primary/20 dark:aria-expanded:text-primary"
+          className="relative size-10 cursor-pointer rounded-lg hover:bg-primary/15 hover:text-primary aria-expanded:bg-primary/15 aria-expanded:text-primary sm:size-8 dark:hover:bg-primary/20 dark:hover:text-primary dark:aria-expanded:bg-primary/20 dark:aria-expanded:text-primary"
         >
           <BellIcon />
           {badgeText !== null ? (

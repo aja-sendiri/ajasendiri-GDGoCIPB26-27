@@ -10,6 +10,7 @@ import type {
   EnqueueMessageDto,
   EnqueueMessageResult,
 } from './chat.dto.js';
+import { attachContextFilesToMessages } from './chat-attachments.helper.js';
 import {
   AGENT_RUN_COLUMNS,
   CONVERSATION_COLUMNS,
@@ -97,6 +98,30 @@ export const defaultChatRepository: ChatRepository = {
     return parsed.data;
   },
 
+  async renameConversation(id, userId, workspaceId, title) {
+    const sql = getJobSqlClient();
+    const executor = createBunSqlExecutor(sql);
+    const rows = await executor.query(
+      `update public.conversations
+       set title = $1,
+           metadata = coalesce(metadata, '{}'::jsonb) || '{"title_source":"manual"}'::jsonb,
+           updated_at = now()
+       where id = $2
+         and user_id = $3
+         and workspace_id = $4
+       returning ${CONVERSATION_COLUMNS}`,
+      [title, id, userId, workspaceId],
+    );
+    if (rows[0] === undefined) {
+      return null;
+    }
+    const parsed = conversationRowSchema.safeParse(rows[0]);
+    if (!parsed.success) {
+      throw new AppException(500, 'Database row for conversations failed validation.');
+    }
+    return parsed.data;
+  },
+
   async listMessages(conversationId, userId, workspaceId, limit) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
@@ -116,7 +141,7 @@ export const defaultChatRepository: ChatRepository = {
     if (!parsed.success) {
       throw new AppException(500, 'Database rows for chat_messages failed validation.');
     }
-    return [...parsed.data].reverse();
+    return attachContextFilesToMessages(supabase, userId, workspaceId, [...parsed.data].reverse());
   },
 
   async findLatestRunForConversation(conversationId, userId, workspaceId) {

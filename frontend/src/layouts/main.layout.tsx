@@ -1,35 +1,46 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
+  BugIcon,
+  CheckIcon,
+  LogOutIcon,
+  MonitorIcon,
+  MoonIcon,
   SettingsIcon,
+  SunIcon,
+  UserIcon,
+  type LucideIcon,
 } from 'lucide-react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { AppSidebar } from '@/components/custom/app-sidebar';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { ConfirmActionDialog } from '@/components/custom/confirm-action-dialog';
 import { Button } from '@/components/ui/button';
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
-import { Separator } from '@/components/ui/separator';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuPortal,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
-  useSidebar,
 } from '@/components/ui/sidebar';
+import { useTheme, type ThemePreference } from '@/hooks/useTheme';
+import { HeaderBreadcrumb } from '@/layouts/header-breadcrumb';
+import {
+  HeaderBreadcrumbContext,
+  type HeaderBreadcrumbDetail,
+} from '@/layouts/header-breadcrumb-context';
 import {
   resolveSidebarUserProfile,
   type UserDisplaySource,
 } from '@/lib/user-display';
-import { cn } from '@/lib/utils';
-import {
-  NavbarLeadingSlotContext,
-  NavbarRailOpenSetterContext,
-  NavbarTitleSetterContext,
-} from '@/layouts/navbar-slot-context';
 
 interface MainLayoutProps {
   readonly children: ReactNode;
@@ -39,84 +50,149 @@ interface MainLayoutProps {
   readonly user?: UserDisplaySource | null;
   readonly onSignOut?: () => void;
   readonly fullHeight?: boolean;
-  readonly hideSidebar?: boolean;
 }
 
-function NavbarSidebarToggle() {
-  const { state, toggleSidebar } = useSidebar();
-  const isCollapsed = state === 'collapsed';
-
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-xs"
-      onClick={toggleSidebar}
-      aria-label={isCollapsed ? 'Buka sidebar' : 'Tutup sidebar'}
-      aria-expanded={!isCollapsed}
-      className="relative hidden size-auto cursor-pointer rounded-xs bg-transparent p-0 text-muted-foreground after:absolute after:-inset-2 hover:bg-transparent hover:text-primary focus-visible:text-primary dark:hover:bg-transparent md:inline-flex"
-    >
-      {isCollapsed ? (
-        <ChevronRightIcon className="size-4" aria-hidden="true" />
-      ) : (
-        <ChevronLeftIcon className="size-4" aria-hidden="true" />
-      )}
-    </Button>
-  );
+interface ThemeMenuOption {
+  readonly value: ThemePreference;
+  readonly label: string;
+  readonly icon: LucideIcon;
 }
 
-function NavbarProfilePopover({ user }: { readonly user: UserDisplaySource | null }) {
+const BUG_REPORT_URL = 'https://github.com/aja-sendiri/artha/issues/new';
+
+const THEME_MENU_OPTIONS: readonly ThemeMenuOption[] = [
+  { value: 'system', label: 'Sistem', icon: MonitorIcon },
+  { value: 'light', label: 'Terang', icon: SunIcon },
+  { value: 'dark', label: 'Gelap', icon: MoonIcon },
+];
+
+function NavbarProfileMenu({
+  user,
+  onSignOut,
+}: {
+  readonly user: UserDisplaySource | null;
+  readonly onSignOut?: () => void;
+}) {
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const profile = resolveSidebarUserProfile(user);
+  const { preference, setThemePreference } = useTheme();
+  const activeOption =
+    THEME_MENU_OPTIONS.find((option) => option.value === preference) ??
+    THEME_MENU_OPTIONS[0];
+  const ActiveThemeIcon = activeOption?.icon ?? MonitorIcon;
 
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Profil akun"
-          className="relative size-8 cursor-pointer rounded-full p-0 ring-1 ring-border transition-opacity after:absolute after:-inset-1.5 hover:bg-transparent hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-transparent"
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Menu akun"
+            className="relative size-10 cursor-pointer rounded-lg text-foreground after:absolute after:-inset-0.5 hover:bg-primary/15 hover:text-primary aria-expanded:bg-primary/15 aria-expanded:text-primary focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-primary/20 dark:hover:text-primary dark:aria-expanded:bg-primary/20 dark:aria-expanded:text-primary md:size-8 md:after:hidden"
+          >
+            <UserIcon className="size-4" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          sideOffset={8}
+          className="w-60 rounded-lg"
+          onCloseAutoFocus={(event) => event.preventDefault()}
         >
-          <Avatar size="default" className="size-8">
-            {profile.avatarUrl !== null ? (
-              <AvatarImage
-                src={profile.avatarUrl}
-                alt={profile.displayName}
-                referrerPolicy="no-referrer"
-              />
-            ) : null}
-            <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
-              {profile.initials}
-            </AvatarFallback>
-          </Avatar>
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={8} className="w-64 p-3">
-        <div className="flex items-center gap-3">
-          <Avatar size="lg" className="size-10 shrink-0 ring-1 ring-border">
-            {profile.avatarUrl !== null ? (
-              <AvatarImage
-                src={profile.avatarUrl}
-                alt={profile.displayName}
-                referrerPolicy="no-referrer"
-              />
-            ) : null}
-            <AvatarFallback className="bg-primary/10 text-sm font-medium text-primary">
-              {profile.initials}
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-foreground">
+          <DropdownMenuLabel className="flex flex-col gap-0.5 py-2 font-normal">
+            <span className="truncate text-sm font-semibold text-foreground">
               {profile.displayName}
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
+            </span>
+            <span className="truncate text-xs text-muted-foreground">
               {profile.email}
-            </p>
-          </div>
-        </div>
-      </PopoverContent>
-    </Popover>
+            </span>
+          </DropdownMenuLabel>
+
+          <DropdownMenuSeparator />
+
+          <DropdownMenuItem asChild className="min-h-11 gap-2 md:min-h-9">
+            <Link to="/settings">
+              <SettingsIcon className="size-4" aria-hidden="true" />
+              <span>Pengaturan</span>
+            </Link>
+          </DropdownMenuItem>
+
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger className="min-h-11 gap-2 md:min-h-9">
+              <ActiveThemeIcon className="size-4" aria-hidden="true" />
+              <span>Tampilan</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuPortal>
+              <DropdownMenuSubContent className="min-w-40 rounded-lg">
+                {THEME_MENU_OPTIONS.map((option) => {
+                  const Icon = option.icon;
+                  const isSelected = preference === option.value;
+                  return (
+                    <DropdownMenuItem
+                      key={option.value}
+                      onSelect={(event) => {
+                        event.preventDefault();
+                        setThemePreference(option.value);
+                      }}
+                      className="min-h-11 gap-2 md:min-h-9"
+                    >
+                      <Icon className="size-4" aria-hidden="true" />
+                      <span>{option.label}</span>
+                      {isSelected ? (
+                        <CheckIcon
+                          className="ml-auto size-4 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuSubContent>
+            </DropdownMenuPortal>
+          </DropdownMenuSub>
+
+          <DropdownMenuSeparator />
+
+          <DropdownMenuItem asChild className="min-h-11 gap-2 md:min-h-9">
+            <a href={BUG_REPORT_URL} target="_blank" rel="noopener noreferrer">
+              <BugIcon className="size-4" aria-hidden="true" />
+              <span>Laporkan bug</span>
+            </a>
+          </DropdownMenuItem>
+
+          {onSignOut !== undefined ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => setLogoutOpen(true)}
+                className="min-h-11 gap-2 hover:bg-destructive/10 hover:text-red-700 focus:bg-destructive/10 focus:text-red-700 dark:hover:bg-destructive/20 dark:hover:text-red-400 dark:focus:bg-destructive/20 dark:focus:text-red-400 md:min-h-9"
+              >
+                <LogOutIcon className="size-4" aria-hidden="true" />
+                <span>Keluar</span>
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {onSignOut !== undefined ? (
+        <ConfirmActionDialog
+          open={logoutOpen}
+          onOpenChange={setLogoutOpen}
+          title="Keluar dari Artha?"
+          description="Sesi Anda pada perangkat ini akan diakhiri. Anda perlu masuk kembali untuk mengakses workspace."
+          confirmLabel="Keluar"
+          cancelLabel="Batal"
+          variant="destructive"
+          onConfirm={() => {
+            setLogoutOpen(false);
+            onSignOut();
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -128,179 +204,76 @@ export function MainLayout({
   user = null,
   onSignOut,
   fullHeight = false,
-  hideSidebar = false,
 }: MainLayoutProps) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const [leadingSlot, setLeadingSlot] = useState<HTMLDivElement | null>(null);
-  const [navbarTitle, setNavbarTitle] = useState<string | null>(null);
-  const [isNavbarRailOpen, setIsNavbarRailOpen] = useState(false);
-  const lastNonChatPathRef = useRef('/');
-
-  useEffect(() => {
-    if (!hideSidebar) {
-      lastNonChatPathRef.current = `${location.pathname}${location.search}${location.hash}`;
-    }
-  }, [hideSidebar, location.hash, location.pathname, location.search]);
-
-  const handleBack = useCallback(() => {
-    navigate(lastNonChatPathRef.current);
-  }, [navigate]);
-
-  const hasActiveChatTitle = navbarTitle !== null;
-  const alignTitleWithRail = isNavbarRailOpen && hasActiveChatTitle;
-  const displayTitle = navbarTitle ?? pageTitle;
-
-  const layoutContent = (
-    <>
-      <div className={hideSidebar ? undefined : 'sticky top-0 z-20 bg-background pt-2'}>
-        <header
-          className={cn(
-            'flex shrink-0 items-center justify-between',
-            hideSidebar
-              ? hasActiveChatTitle
-                ? 'min-h-14 gap-3 bg-background px-3 py-2'
-                : 'min-h-14 gap-2 bg-background px-4 py-2'
-              : 'relative mx-2 h-14 gap-2 rounded-2xl border border-border bg-card px-5 shadow-sm md:mr-2 md:ml-0 md:rounded-tl-none md:rounded-tr-lg md:rounded-br-lg md:rounded-bl-none md:border-l-0 md:shadow-none',
-          )}
-        >
-        {!hideSidebar ? (
-          <>
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-px bottom-px -left-0.5 z-10 hidden w-[3px] bg-card md:block"
-            />
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 17 17"
-              className="pointer-events-none absolute -bottom-[17px] -left-px z-10 hidden size-[17px] md:block"
-            >
-              <path
-                d="M 0 0 L 17 0 L 17 0.5 A 16.5 16.5 0 0 0 0.5 17 L 0 17 Z"
-                fill="var(--card)"
-              />
-              <path
-                d="M 17 0.5 A 16.5 16.5 0 0 0 0.5 17"
-                fill="none"
-                stroke="var(--border)"
-                strokeWidth="1"
-              />
-            </svg>
-          </>
-        ) : null}
-        {hideSidebar ? (
-          <div
-            className={cn(
-              'flex min-w-0 flex-1 items-center',
-              hasActiveChatTitle ? 'gap-3' : 'gap-2',
-            )}
-          >
-            <div
-              className={cn(
-                'flex shrink-0 items-center gap-2',
-                hasActiveChatTitle &&
-                  'motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-linear',
-                hasActiveChatTitle && (isNavbarRailOpen ? 'lg:w-66' : 'lg:w-21'),
-              )}
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={handleBack}
-                aria-label="Kembali"
-                className="size-10 shrink-0 rounded-full hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/20 dark:hover:text-primary sm:size-8"
-              >
-                <ChevronLeftIcon aria-hidden="true" />
-              </Button>
-              <div ref={setLeadingSlot} className="contents" />
-              <Separator
-                orientation="vertical"
-                aria-hidden={alignTitleWithRail}
-                className={cn(
-                  'h-4 data-vertical:self-center motion-safe:transition-opacity motion-safe:duration-200 motion-safe:ease-linear',
-                  alignTitleWithRail ? 'opacity-0' : 'opacity-100',
-                )}
-              />
-            </div>
-            <span
-              key={displayTitle}
-              className="navbar-title-enter min-w-0 flex-1 break-words text-sm font-medium leading-snug text-muted-foreground"
-            >
-              {displayTitle}
-            </span>
-          </div>
-        ) : (
-          <div className="flex min-w-0 items-center">
-            <SidebarTrigger className="size-11 rounded-full hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/20 dark:hover:text-primary md:hidden" />
-            <NavbarSidebarToggle />
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          {notificationsSlot}
-          <Button
-            asChild
-            variant="ghost"
-            size="icon"
-            className="size-11 rounded-full hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/20 dark:hover:text-primary sm:size-8"
-          >
-            <Link to="/settings" aria-label="Pengaturan" title="Pengaturan">
-              <SettingsIcon aria-hidden="true" />
-            </Link>
-          </Button>
-          <NavbarProfilePopover user={user} />
-        </div>
-        </header>
-      </div>
-      <main
-        className={
-          fullHeight
-            ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-0'
-            : 'flex flex-1 flex-col gap-6 p-4 md:px-6 md:pt-4 md:pb-6 lg:px-8 lg:pt-5 lg:pb-8'
-        }
-      >
-        <div
-          className={
-            fullHeight
-              ? 'flex min-h-0 w-full min-w-0 flex-1 flex-col'
-              : 'flex w-full min-w-0 flex-col gap-6'
-          }
-        >
-          {children}
-        </div>
-      </main>
-    </>
+  const [breadcrumbDetail, setBreadcrumbDetail] =
+    useState<HeaderBreadcrumbDetail | null>(null);
+  const breadcrumbContextValue = useMemo(
+    () => ({ detail: breadcrumbDetail, setDetail: setBreadcrumbDetail }),
+    [breadcrumbDetail],
   );
 
-  if (hideSidebar) {
-    return (
-      <NavbarRailOpenSetterContext.Provider value={setIsNavbarRailOpen}>
-        <NavbarTitleSetterContext.Provider value={setNavbarTitle}>
-          <NavbarLeadingSlotContext.Provider value={leadingSlot}>
+  return (
+    <HeaderBreadcrumbContext.Provider value={breadcrumbContextValue}>
+      <SidebarProvider className="[&>[data-slot=sidebar]]:[--sidebar-width:14.5rem] [&>[data-slot=sidebar]]:[--sidebar-width-icon:3.25rem] [&_[data-slot=sidebar-container]]:md:group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(2))+2px)] [&_[data-slot=sidebar-gap]]:md:group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(2))+2px)]">
+        <AppSidebar pendingApprovalCount={pendingApprovalCount} />
+        <SidebarInset
+          className={
+            fullHeight
+              ? 'flex h-dvh min-w-0 flex-col overflow-hidden'
+              : 'min-w-0'
+          }
+        >
+          <div className="sticky top-0 z-20 shrink-0 bg-background pt-2">
+            <header className="relative mx-2 flex h-14 shrink-0 items-center justify-between gap-2 rounded-2xl border border-border bg-card px-5 shadow-sm md:mr-2 md:ml-0 md:rounded-tl-none md:rounded-tr-lg md:rounded-br-lg md:rounded-bl-none md:border-l-0 md:shadow-none">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-px bottom-px -left-0.5 z-10 hidden w-[3px] bg-card md:block"
+              />
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 17 17"
+                className="pointer-events-none absolute -bottom-[17px] -left-px z-10 hidden size-[17px] md:block"
+              >
+                <path
+                  d="M 0 0 L 17 0 L 17 0.5 A 16.5 16.5 0 0 0 0.5 17 L 0 17 Z"
+                  fill="var(--card)"
+                />
+                <path
+                  d="M 17 0.5 A 16.5 16.5 0 0 0 0.5 17"
+                  fill="none"
+                  stroke="var(--border)"
+                  strokeWidth="1"
+                />
+              </svg>
+              <div className="flex min-w-0 items-center gap-2">
+                <SidebarTrigger className="size-11 rounded-lg hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/20 dark:hover:text-primary md:hidden" />
+                <HeaderBreadcrumb pageTitle={pageTitle} detail={breadcrumbDetail} />
+              </div>
+              <div className="flex items-center gap-2">
+                {notificationsSlot}
+                <NavbarProfileMenu user={user} onSignOut={onSignOut} />
+              </div>
+            </header>
+          </div>
+          <main
+            className={
+              fullHeight
+                ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-0'
+                : 'flex flex-1 flex-col gap-6 p-4 md:px-6 md:pt-4 md:pb-6 lg:px-8 lg:pt-5 lg:pb-8'
+            }
+          >
             <div
               className={
                 fullHeight
-                  ? 'flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-background'
-                  : 'flex min-h-dvh w-full min-w-0 flex-col bg-background'
+                  ? 'flex min-h-0 w-full min-w-0 flex-1 flex-col'
+                  : 'flex w-full min-w-0 flex-col gap-6'
               }
             >
-              {layoutContent}
+              {children}
             </div>
-          </NavbarLeadingSlotContext.Provider>
-        </NavbarTitleSetterContext.Provider>
-      </NavbarRailOpenSetterContext.Provider>
-    );
-  }
-
-  return (
-    <SidebarProvider className="[&>[data-slot=sidebar]]:[--sidebar-width:14.5rem] [&_[data-slot=sidebar-container]]:md:group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(2))+2px)] [&_[data-slot=sidebar-gap]]:md:group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(2))+2px)]">
-      <AppSidebar
-        pendingApprovalCount={pendingApprovalCount}
-        onSignOut={onSignOut}
-      />
-      <SidebarInset className="min-w-0">
-        {layoutContent}
-      </SidebarInset>
-    </SidebarProvider>
+          </main>
+        </SidebarInset>
+      </SidebarProvider>
+    </HeaderBreadcrumbContext.Provider>
   );
 }

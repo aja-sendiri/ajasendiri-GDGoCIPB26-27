@@ -19,10 +19,14 @@ export function createChatRouter(
   router.post('/conversations', auth, workspace, handlers.handleCreateConversation);
   router.get('/conversations', auth, workspace, handlers.handleListConversations);
   router.get('/conversations/:id', auth, workspace, handlers.handleGetConversation);
+  router.patch('/conversations/:id', auth, workspace, handlers.handleRenameConversation);
+  router.post('/autocomplete', auth, workspace, handlers.handleAutocomplete);
   router.post('/messages', auth, workspace, handlers.handleEnqueueMessage);
   router.get('/runs/:runId', auth, workspace, handlers.handleGetRun);
   router.post('/runs/:runId/cancel', auth, workspace, handlers.handleCancelRun);
   router.get('/runs/:runId/events', auth, workspace, handlers.handleStreamRunEvents);
+  router.get('/policies', auth, workspace, handlers.handleListPolicies);
+  router.delete('/policies/:actionType', auth, workspace, handlers.handleDeletePolicy);
 
   return router;
 }

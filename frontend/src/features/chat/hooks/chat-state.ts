@@ -1,6 +1,9 @@
 import {
+  askUserPayloadSchema,
   extractDraftIdFromSummary,
   type AgentRunStatus,
+  type AskUserPayload,
+  type AttachedContextFile,
   type ChatMessageResource,
   type ChatTraceStep,
   type ConversationResource,
@@ -91,6 +94,7 @@ export function appendOptimisticUserMessage(
   conversationId: string,
   messageId: string,
   content: string,
+  contextFiles: readonly AttachedContextFile[] = [],
 ): readonly ChatMessageResource[] {
   if (messages.some((message) => message.id === messageId)) {
     return messages;
@@ -101,9 +105,54 @@ export function appendOptimisticUserMessage(
     role: 'user',
     content,
     parts: [{ type: 'text', text: content }],
+    context_files: [...contextFiles],
     created_at: new Date().toISOString(),
   };
   return [...messages, optimistic];
+}
+
+export const OPTIMISTIC_MESSAGE_ID_PREFIX = 'optimistic-';
+
+export function buildOptimisticMessageId(idempotencyKey: string): string {
+  return `${OPTIMISTIC_MESSAGE_ID_PREFIX}${idempotencyKey}`;
+}
+
+export function isOptimisticMessage(message: ChatMessageResource): boolean {
+  return message.id.startsWith(OPTIMISTIC_MESSAGE_ID_PREFIX);
+}
+
+export function findLastConfirmedMessage(
+  messages: readonly ChatMessageResource[],
+): ChatMessageResource | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message !== undefined && !isOptimisticMessage(message)) {
+      return message;
+    }
+  }
+  return undefined;
+}
+
+export const PENDING_NEW_CONVERSATION_ID = 'pending-conversation';
+export const MAX_CONVERSATION_TITLE_CHARS = 100;
+
+export function rebindMessageConversationId(
+  messages: readonly ChatMessageResource[],
+  messageId: string,
+  conversationId: string,
+): readonly ChatMessageResource[] {
+  return messages.map((message) =>
+    message.id === messageId
+      ? { ...message, conversation_id: conversationId }
+      : message,
+  );
+}
+
+export function removeMessageById(
+  messages: readonly ChatMessageResource[],
+  messageId: string,
+): readonly ChatMessageResource[] {
+  return messages.filter((message) => message.id !== messageId);
 }
 
 function readStringField(
@@ -137,6 +186,21 @@ export interface StreamEventReduceResult {
   readonly steps: readonly ChatTraceStep[];
   readonly statusOverride: AgentRunStatus | null;
   readonly draftIdCreated: string | null;
+  readonly askUserRequested: AskUserPayload | null;
+  readonly conversationUpdatedTitle: string | null;
+}
+
+function reduceResult(
+  steps: readonly ChatTraceStep[],
+  overrides: Partial<Omit<StreamEventReduceResult, 'steps'>> = {},
+): StreamEventReduceResult {
+  return {
+    steps,
+    statusOverride: overrides.statusOverride ?? null,
+    draftIdCreated: overrides.draftIdCreated ?? null,
+    askUserRequested: overrides.askUserRequested ?? null,
+    conversationUpdatedTitle: overrides.conversationUpdatedTitle ?? null,
+  };
 }
 
 export function applyRunEventToTraceSteps(
@@ -145,20 +209,31 @@ export function applyRunEventToTraceSteps(
 ): StreamEventReduceResult {
   const { event_type: eventType, payload } = event;
 
+  if (eventType === 'conversation_updated') {
+    const rawTitle = readStringField(payload, 'title');
+    const clampedTitle =
+      rawTitle !== null ? rawTitle.slice(0, MAX_CONVERSATION_TITLE_CHARS).trim() : null;
+    return reduceResult(currentSteps, {
+      conversationUpdatedTitle: clampedTitle !== null && clampedTitle !== '' ? clampedTitle : null,
+    });
+  }
   if (eventType === 'run_started') {
-    return { steps: currentSteps, statusOverride: 'running', draftIdCreated: null };
+    return reduceResult(currentSteps, { statusOverride: 'running' });
   }
-
   if (eventType === 'run_completed') {
-    return { steps: currentSteps, statusOverride: 'completed', draftIdCreated: null };
+    return reduceResult(currentSteps, { statusOverride: 'completed' });
   }
-
   if (eventType === 'run_failed') {
-    return { steps: currentSteps, statusOverride: 'failed', draftIdCreated: null };
+    return reduceResult(currentSteps, { statusOverride: 'failed' });
   }
-
   if (eventType === 'run_cancelled') {
-    return { steps: currentSteps, statusOverride: 'cancelled', draftIdCreated: null };
+    return reduceResult(currentSteps, { statusOverride: 'cancelled' });
+  }
+  if (eventType === 'ask_user_requested') {
+    const parsedAsk = askUserPayloadSchema.safeParse(payload);
+    return reduceResult(currentSteps, {
+      askUserRequested: parsedAsk.success ? parsedAsk.data : null,
+    });
   }
 
   if (eventType === 'tool_call_started') {
@@ -181,15 +256,11 @@ export function applyRunEventToTraceSteps(
       resultSummary: null,
     };
     if (existingIndex === -1) {
-      return {
-        steps: [...currentSteps, nextStep],
-        statusOverride: 'running',
-        draftIdCreated: null,
-      };
+      return reduceResult([...currentSteps, nextStep], { statusOverride: 'running' });
     }
     const updated = [...currentSteps];
     updated[existingIndex] = nextStep;
-    return { steps: updated, statusOverride: 'running', draftIdCreated: null };
+    return reduceResult(updated, { statusOverride: 'running' });
   }
 
   if (eventType === 'tool_call_completed' || eventType === 'tool_call_failed') {
@@ -198,7 +269,8 @@ export function applyRunEventToTraceSteps(
     const toolName = readStringField(payload, 'tool_name') ?? 'tool';
     const stepNumber = readNumberField(payload, 'step_number') ?? currentSteps.length + 1;
     const latencyMs = readNumberField(payload, 'latency_ms');
-    const errorMessage = readStringField(payload, 'error_message');
+    const errorMessage =
+      readStringField(payload, 'error_message') ?? readStringField(payload, 'error');
     const resultSummary = readRecordField(payload, 'result_summary');
     const isFailed = eventType === 'tool_call_failed';
 
@@ -226,8 +298,17 @@ export function applyRunEventToTraceSteps(
         ? extractDraftIdFromSummary(resultSummary)
         : null;
 
-    return { steps: nextSteps, statusOverride: 'running', draftIdCreated };
+    const askUserParsed =
+      !isFailed && toolName === 'ask_user' && resultSummary !== null && resultSummary.ok === true
+        ? askUserPayloadSchema.safeParse(resultSummary)
+        : null;
+
+    return reduceResult(nextSteps, {
+      statusOverride: 'running',
+      draftIdCreated,
+      askUserRequested: askUserParsed?.success ? askUserParsed.data : null,
+    });
   }
 
-  return { steps: currentSteps, statusOverride: null, draftIdCreated: null };
+  return reduceResult(currentSteps);
 }

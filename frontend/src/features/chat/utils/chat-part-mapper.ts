@@ -32,6 +32,16 @@ const TOOL_LABELS: Record<string, ToolLabelEntry> = {
     completed: 'Draf aksi dibuat',
     failed: 'Gagal membuat draf aksi',
   },
+  read_file_context: {
+    running: 'Membaca berkas lampiran konteks',
+    completed: 'Berkas lampiran dibaca',
+    failed: 'Gagal membaca berkas lampiran',
+  },
+  ask_user: {
+    running: 'Menyiapkan pertanyaan klarifikasi',
+    completed: 'Menunggu jawaban Anda',
+    failed: 'Gagal menyiapkan pertanyaan',
+  },
 };
 
 export function getToolStepLabel(
@@ -102,6 +112,9 @@ export function extractDraftSummaries(
       actionType: readOptionalString(step.resultSummary, 'action_type'),
       title: readOptionalString(step.resultSummary, 'title'),
       summary: readOptionalString(step.resultSummary, 'summary'),
+      status: readOptionalString(step.resultSummary, 'status'),
+      duplicateWarning: readOptionalString(step.resultSummary, 'duplicate_warning'),
+      autoApproved: step.resultSummary?.auto_approved === true,
     });
   }
 

@@ -1,20 +1,28 @@
 import { generateText, isStepCount, type LanguageModel } from 'ai';
 import { env } from '../../../config/env.js';
 import type { JobHandler } from '../../../jobs/worker-runner.js';
+import type { JobQueue } from '../../../jobs/job-queue.dto.js';
 import { getLanguageModel, toSanitizedAiException } from '../../../lib/ai.js';
 import { supabaseApprovalsRepository } from '../../approvals/approvals.service.js';
+import type { ActionPolicyRepository, AgentMode } from '../chat-policies.dto.js';
+import { defaultActionPolicyRepository } from '../chat-policies.repository.js';
+import type { AskUserPayload } from '../tools/ask-user.tool.js';
+import type { FileContextRepository } from '../tools/file-context.dto.js';
+import { createSupabaseFileContextRepository } from '../tools/file-context.repository.js';
 import {
   createSupabaseReadToolsRepositories,
   type ReadToolsRepositories,
 } from '../tools/read-tools.js';
 import type { AgentRunRepository } from './agent.dto.js';
 import { createSupabaseAgentRunRepository } from './agent.repository.js';
-import { AGENT_SYSTEM_INSTRUCTIONS, buildAgentMessages } from './prompts.js';
+import { buildAgentMessages, buildAgentSystemInstructions } from './prompts.js';
 import { createRunAbortGuard } from './run-abort-guard.js';
+import { generateAndPersistConversationTitle } from '../chat-title.service.js';
 import {
   agentRunJobPayloadSchema,
   buildOrchestratorTools,
   clampMaxSteps,
+  recordRunFailure,
 } from './run-orchestrator.helpers.js';
 
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -24,6 +32,9 @@ const DEFAULT_MAX_HISTORY_MESSAGES = 20;
 export interface AgentOrchestratorDependencies {
   readonly agentRepo: AgentRunRepository;
   readonly readRepos: ReadToolsRepositories;
+  readonly fileRepo?: FileContextRepository | undefined;
+  readonly policyRepo?: Pick<ActionPolicyRepository, 'isActionAllowed'> | undefined;
+  readonly jobQueue?: JobQueue | undefined;
   readonly getModel: () => LanguageModel;
   readonly providerName?: string | undefined;
   readonly modelName?: string | undefined;
@@ -73,6 +84,7 @@ export async function runAgentOrchestration(
 
   const providerName = deps.providerName ?? env.aiProvider;
   const modelName = deps.modelName ?? env.aiModel;
+  const runMode: AgentMode = existingRun.mode ?? 'manual';
   const maxSteps = clampMaxSteps(deps.maxSteps ?? env.aiMaxSteps);
   const timeoutMs = Math.max(100, Math.trunc(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS));
   const cancelPollMs = Math.max(
@@ -135,42 +147,35 @@ export async function runAgentOrchestration(
     const messages = buildAgentMessages(history, maxHistory);
     if (messages.length === 0) {
       const errorMessage = 'Tidak ada pesan pengguna untuk diproses.';
-      const failed = await deps.agentRepo.failRun(
-        input.runId,
-        input.userId,
-        input.workspaceId,
-        errorMessage,
-        0,
-      );
-      if (failed) {
-        await deps.agentRepo.appendEvent(
-          input.runId,
-          input.userId,
-          input.workspaceId,
-          'run_failed',
-          { error: errorMessage, steps_used: 0 },
-        );
-      }
+      await recordRunFailure(deps.agentRepo, input.runId, input.userId, input.workspaceId, errorMessage, 0);
       return { status: 'failed', stepsUsed: 0, errorMessage };
     }
 
+    let askUserPayload: AskUserPayload | null = null;
     const tools = buildOrchestratorTools({
       userId: input.userId,
       workspaceId: input.workspaceId,
       conversationId: input.conversationId,
       triggerMessageId: input.triggerMessageId,
       runId: input.runId,
+      mode: runMode,
       agentRepo: deps.agentRepo,
       readRepos: deps.readRepos,
+      fileRepo: deps.fileRepo,
+      policyRepo: deps.policyRepo,
+      jobQueue: deps.jobQueue,
+      onAskUserRequested: (payload) => {
+        askUserPayload = payload;
+      },
       getCurrentStep: () => stepsUsed + 1,
     });
 
     const result = await generateText({
       model: deps.getModel(),
-      instructions: AGENT_SYSTEM_INSTRUCTIONS,
+      instructions: buildAgentSystemInstructions(runMode),
       messages,
       tools,
-      stopWhen: isStepCount(maxSteps),
+      stopWhen: [isStepCount(maxSteps), () => askUserPayload !== null],
       abortSignal: abortGuard.signal,
       onStepEnd: async (event) => {
         stepsUsed += 1;
@@ -198,10 +203,13 @@ export async function runAgentOrchestration(
       return postExternalAbort;
     }
 
+    const capturedAskUser = askUserPayload as AskUserPayload | null;
     const finalText =
       result.text.trim() !== ''
         ? result.text.trim()
-        : 'Pemrosesan selesai. Silakan periksa halaman Persetujuan bila ada draf aksi baru.';
+        : capturedAskUser !== null
+          ? capturedAskUser.question
+          : 'Pemrosesan selesai. Silakan periksa halaman Persetujuan bila ada draf aksi baru.';
     const inputTokens = result.totalUsage.inputTokens ?? 0;
     const outputTokens = result.totalUsage.outputTokens ?? 0;
 
@@ -210,14 +218,35 @@ export async function runAgentOrchestration(
       return preSaveCancel;
     }
 
+    const messageMetadata: Record<string, unknown> = {
+      run_id: input.runId,
+      steps_used: stepsUsed,
+      provider: providerName,
+      model: modelName,
+      mode: runMode,
+      ...(capturedAskUser !== null ? { ask_user: capturedAskUser } : {}),
+    };
+
     const assistantMessage = await deps.agentRepo.saveAssistantMessage({
       conversation_id: input.conversationId,
       user_id: input.userId,
       workspace_id: input.workspaceId,
       content: finalText,
       parts: [{ type: 'text', text: finalText }],
-      metadata: { run_id: input.runId, steps_used: stepsUsed, provider: providerName, model: modelName },
+      metadata: messageMetadata,
       idempotency_key: `assistant:${input.runId}`,
+    });
+
+    await generateAndPersistConversationTitle({
+      agentRepo: deps.agentRepo,
+      runId: input.runId,
+      conversationId: input.conversationId,
+      userId: input.userId,
+      workspaceId: input.workspaceId,
+      history,
+      assistantMessage: finalText,
+      getModel: deps.getModel,
+      parentSignal: abortGuard.signal,
     });
 
     const completed = await deps.agentRepo.completeRun(
@@ -267,22 +296,7 @@ export async function runAgentOrchestration(
       ? 'Waktu eksekusi agen melebihi batas yang ditentukan.'
       : toSanitizedAiException(error, providerName).message;
 
-    const failed = await deps.agentRepo.failRun(
-      input.runId,
-      input.userId,
-      input.workspaceId,
-      errorMessage,
-      stepsUsed,
-    );
-    if (failed) {
-      await deps.agentRepo.appendEvent(
-        input.runId,
-        input.userId,
-        input.workspaceId,
-        'run_failed',
-        { error: errorMessage, steps_used: stepsUsed },
-      );
-    }
+    await recordRunFailure(deps.agentRepo, input.runId, input.userId, input.workspaceId, errorMessage, stepsUsed);
     return { status: 'failed', stepsUsed, errorMessage };
   } finally {
     abortGuard.cleanup();
@@ -298,6 +312,9 @@ export function createAgentRunJobHandler(
       ...createSupabaseReadToolsRepositories(),
       approvals: supabaseApprovalsRepository,
     },
+    fileRepo: deps?.fileRepo ?? createSupabaseFileContextRepository(),
+    policyRepo: deps?.policyRepo ?? defaultActionPolicyRepository,
+    jobQueue: deps?.jobQueue,
     getModel: deps?.getModel ?? (() => getLanguageModel()),
     providerName: deps?.providerName,
     modelName: deps?.modelName,

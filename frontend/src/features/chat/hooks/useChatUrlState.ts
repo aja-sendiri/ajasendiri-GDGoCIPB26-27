@@ -35,7 +35,7 @@ export function useChatUrlState(): UseChatUrlStateResult {
         void setConversationId(null, { history: 'replace', shallow: true });
         return;
       }
-      void setConversationId(normalized, { history: 'replace', shallow: true });
+      void setConversationId(normalized, { history: 'push', shallow: true });
     },
     [setConversationId],
   );

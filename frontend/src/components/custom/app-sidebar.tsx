@@ -1,4 +1,4 @@
-import { LogOutIcon } from 'lucide-react';
+import { PanelLeftIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 import {
   SIDEBAR_ICON_MAP,
@@ -17,19 +17,20 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarSeparator,
+  useSidebar,
 } from '@/components/ui/sidebar';
 
 export interface AppSidebarProps {
   readonly pendingApprovalCount: number;
-  readonly onSignOut?: () => void;
 }
 
-export function AppSidebar({
-  pendingApprovalCount,
-  onSignOut,
-}: AppSidebarProps) {
+export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
   const { pathname } = useLocation();
+  const { state, toggleSidebar } = useSidebar();
   const navItems = getOrderedSidebarItems();
+  const isCollapsed = state === 'collapsed';
+  const toggleLabel = isCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar';
 
   return (
     <Sidebar
@@ -37,12 +38,14 @@ export function AppSidebar({
       collapsible="icon"
       className="md:pr-0 [&_[data-slot=sidebar-inner]]:relative [&_[data-slot=sidebar-inner]]:rounded-lg [&_[data-slot=sidebar-inner]]:border [&_[data-slot=sidebar-inner]]:border-sidebar-border [&_[data-slot=sidebar-inner]]:bg-card [&_[data-slot=sidebar-inner]]:shadow-none [&_[data-slot=sidebar-inner]]:ring-0 [&_[data-slot=sidebar-inner]]:md:rounded-tr-none"
     >
-      <SidebarHeader className="shrink-0 justify-center px-2 pt-2.5 pb-1 group-data-[collapsible=icon]:px-2">
+      <SidebarHeader className="shrink-0 justify-center px-2.5 pt-2.5 pb-2">
         <WorkspaceSwitcher />
       </SidebarHeader>
 
+      <SidebarSeparator className="mx-2.5 data-horizontal:w-auto" />
+
       <SidebarContent>
-        <SidebarGroup className="pt-5 lg:pt-6">
+        <SidebarGroup className="px-2.5 pt-3 pb-2">
           <SidebarGroupContent>
             <SidebarMenu className="gap-1">
               {navItems.map((item) => {
@@ -57,20 +60,22 @@ export function AppSidebar({
                       asChild
                       tooltip={item.label}
                       isActive={isActive}
-                      className="h-11 cursor-pointer rounded-sm font-normal transition-colors duration-150 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-7! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-1.5! hover:bg-primary/10 hover:text-primary data-active:bg-primary data-active:font-normal data-active:text-primary-foreground data-active:hover:bg-primary data-active:hover:text-primary-foreground dark:hover:bg-primary/15 dark:hover:text-primary dark:data-active:hover:bg-primary dark:data-active:hover:text-primary-foreground sm:h-8 sm:px-2.5 sm:py-1 sm:text-[13px] sm:[&_svg]:size-4"
+                      className="h-11 w-full cursor-pointer gap-0 overflow-hidden rounded-md p-0! font-normal transition-[background-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-data-[collapsible=icon]:h-8! group-data-[collapsible=icon]:w-full! group-data-[collapsible=icon]:p-0! hover:bg-primary/10 hover:text-primary data-active:bg-primary data-active:font-normal data-active:text-primary-foreground data-active:hover:bg-primary data-active:hover:text-primary-foreground dark:hover:bg-primary/15 dark:hover:text-primary dark:data-active:hover:bg-primary dark:data-active:hover:text-primary-foreground sm:h-8 sm:text-[13px]"
                     >
                       <Link
                         to={item.path}
                         aria-current={isActive ? 'page' : undefined}
                       >
-                        <Icon />
-                        <span className="group-data-[collapsible=icon]:hidden">
+                        <span className="flex size-8 shrink-0 items-center justify-center">
+                          <Icon className="size-4" aria-hidden="true" />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate pr-2.5 whitespace-nowrap transition-[opacity,max-width,padding] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:pr-0 group-data-[collapsible=icon]:opacity-0">
                           {item.label}
                         </span>
                       </Link>
                     </SidebarMenuButton>
                     {badgeCount > 0 ? (
-                      <SidebarMenuBadge className="bg-terracotta-soft text-terracotta-soft-foreground text-[11px] tabular-nums peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2">
+                      <SidebarMenuBadge className="bg-terracotta-soft text-terracotta-soft-foreground text-[11px] tabular-nums transition-opacity duration-150 motion-reduce:transition-none peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:opacity-0">
                         {badgeCount}
                       </SidebarMenuBadge>
                     ) : null}
@@ -82,25 +87,26 @@ export function AppSidebar({
         </SidebarGroup>
       </SidebarContent>
 
-      {onSignOut !== undefined ? (
-        <SidebarFooter className="px-2 pt-1 pb-2.5">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                type="button"
-                tooltip="Keluar"
-                onClick={onSignOut}
-                className="h-11 cursor-pointer rounded-sm font-normal text-muted-foreground transition-colors duration-150 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-7! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-1.5! hover:bg-destructive/10 hover:text-red-700 focus-visible:ring-destructive/30 dark:hover:bg-destructive/20 dark:hover:text-red-400 sm:h-8 sm:px-2.5 sm:py-1 sm:text-[13px] sm:[&_svg]:size-4"
-              >
-                <LogOutIcon aria-hidden="true" />
-                <span className="group-data-[collapsible=icon]:hidden">
-                  Keluar
-                </span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarFooter>
-      ) : null}
+      <SidebarSeparator className="mx-2.5 hidden data-horizontal:w-auto md:block" />
+
+      <SidebarFooter className="hidden px-2.5 pt-2 pb-2.5 md:flex">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              type="button"
+              tooltip={toggleLabel}
+              aria-label={toggleLabel}
+              aria-expanded={!isCollapsed}
+              onClick={toggleSidebar}
+              className="size-8 cursor-pointer gap-0 overflow-hidden rounded-lg p-0! text-muted-foreground transition-[background-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0! hover:bg-primary/10 hover:text-primary dark:hover:bg-primary/15 dark:hover:text-primary"
+            >
+              <span className="flex size-8 shrink-0 items-center justify-center">
+                <PanelLeftIcon className="size-4" aria-hidden="true" />
+              </span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
     </Sidebar>
   );
 }

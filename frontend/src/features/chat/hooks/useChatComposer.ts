@@ -1,14 +1,27 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { getText, type Attachment, type ComposerValue } from '@mirayavandiepen/bricka';
-import type { ContextCreateResource } from '../types/schema';
 import {
+  contextCreateResourceSchema,
+  type AttachedContextFile,
+  type ContextCreateResource,
+} from '../types/schema';
+import {
+  CHAT_MAX_ATTACHMENTS,
   CHAT_MAX_MESSAGE_LENGTH,
   validateChatUploadFile,
 } from '../utils/chat-commands';
+import {
+  extractMentionedContextFiles,
+  mergeUniqueContextFiles,
+} from '../utils/chat-composer-triggers';
 
 export interface UseChatComposerOptions {
   readonly isStreaming: boolean;
-  readonly onSendMessage: (content: string, idempotencyKey: string) => Promise<void>;
+  readonly onSendMessage: (
+    content: string,
+    idempotencyKey: string,
+    contextFiles: readonly AttachedContextFile[],
+  ) => Promise<void>;
   readonly onUploadFile?: (file: File) => Promise<ContextCreateResource>;
 }
 
@@ -18,6 +31,7 @@ export interface UseChatComposerResult {
   readonly attachments: Attachment[];
   readonly setAttachments: (next: Attachment[]) => void;
   readonly handleFiles: (files: File[]) => void;
+  readonly duplicateWarning: string | null;
   readonly plainText: string;
   readonly charCount: number;
   readonly isOverLimit: boolean;
@@ -34,6 +48,30 @@ function createIdempotencyKey(): string {
     return crypto.randomUUID();
   }
   return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function extractAttachedContextFiles(
+  attachments: readonly Attachment[],
+): AttachedContextFile[] {
+  const files: AttachedContextFile[] = [];
+  for (const attachment of attachments) {
+    if (attachment.status !== 'ready') {
+      continue;
+    }
+    const parsed = contextCreateResourceSchema.safeParse(attachment.data);
+    if (!parsed.success) {
+      continue;
+    }
+    const item = parsed.data.item;
+    files.push({
+      id: item.id,
+      file_name: item.file_name,
+      mime_type: item.mime_type,
+      source_type: item.source_type,
+      size_bytes: item.file_size,
+    });
+  }
+  return files;
 }
 
 export function useChatComposer({
@@ -54,6 +92,15 @@ export function useChatComposer({
     () => attachments.some((item) => item.status === 'uploading'),
     [attachments],
   );
+  const duplicateWarning = useMemo(() => {
+    for (const attachment of attachments) {
+      const parsed = contextCreateResourceSchema.safeParse(attachment.data);
+      if (parsed.success && parsed.data.is_duplicate && parsed.data.duplicate_warning) {
+        return parsed.data.duplicate_warning;
+      }
+    }
+    return null;
+  }, [attachments]);
 
   const handleFiles = useCallback(
     (files: File[]) => {
@@ -62,7 +109,13 @@ export function useChatComposer({
       }
       setSubmitError(null);
 
-      for (const file of files) {
+      const remainingSlots = Math.max(0, CHAT_MAX_ATTACHMENTS - attachments.length);
+      if (remainingSlots === 0) {
+        setSubmitError(`Maksimal ${CHAT_MAX_ATTACHMENTS} berkas lampiran per pesan.`);
+        return;
+      }
+
+      for (const file of files.slice(0, remainingSlots)) {
         const validationError = validateChatUploadFile(file);
         if (validationError !== null) {
           setSubmitError(validationError);
@@ -84,7 +137,7 @@ export function useChatComposer({
             setAttachments((prev) =>
               prev.map((item) =>
                 item.id === attachmentId
-                  ? { ...item, status: 'ready', data: result.item }
+                  ? { ...item, status: 'ready', data: result }
                   : item,
               ),
             );
@@ -103,7 +156,7 @@ export function useChatComposer({
           });
       }
     },
-    [onUploadFile],
+    [attachments.length, onUploadFile],
   );
 
   const submitText = useCallback(
@@ -118,8 +171,11 @@ export function useChatComposer({
       pendingLockRef.current = true;
       setIsSubmitting(true);
       setSubmitError(null);
+      const uploadedFiles = extractAttachedContextFiles(attachments);
+      const mentionedFiles = extractMentionedContextFiles(value);
+      const contextFiles = mergeUniqueContextFiles(uploadedFiles, mentionedFiles);
       try {
-        await onSendMessage(trimmed, createIdempotencyKey());
+        await onSendMessage(trimmed, createIdempotencyKey(), contextFiles);
         setValue([]);
         setAttachments([]);
       } catch (err: unknown) {
@@ -131,7 +187,7 @@ export function useChatComposer({
         setIsSubmitting(false);
       }
     },
-    [isStreaming, isUploadingFiles, onSendMessage],
+    [attachments, isStreaming, isUploadingFiles, onSendMessage, value],
   );
 
   const clearError = useCallback(() => {
@@ -150,6 +206,7 @@ export function useChatComposer({
     attachments,
     setAttachments,
     handleFiles,
+    duplicateWarning,
     plainText,
     charCount,
     isOverLimit,

@@ -57,6 +57,22 @@ function StepIcon({ status }: { readonly status: ChatTraceStep['status'] }) {
   return <CheckCircle2Icon className="size-3.5 text-primary" />;
 }
 
+function formatSafeStepSummary(summary: Record<string, unknown> | null): string | null {
+  if (summary === null) {
+    return null;
+  }
+  if (typeof summary.message === 'string' && summary.message.trim() !== '') {
+    return summary.message.trim();
+  }
+  if (typeof summary.count === 'number' && Number.isFinite(summary.count)) {
+    return `${summary.count} data ditemukan`;
+  }
+  if (typeof summary.error === 'string' && summary.error.trim() !== '') {
+    return summary.error.trim();
+  }
+  return null;
+}
+
 export function ChatTracePanel({ runStatus, steps }: ChatTracePanelProps) {
   const isRunning = isActiveRunStatus(runStatus);
   const { isOpen, setUserExpanded } = useChatTraceExpansion(isRunning);
@@ -126,7 +142,12 @@ export function ChatTracePanel({ runStatus, steps }: ChatTracePanelProps) {
                     </TraceLine>
                     {step.errorMessage !== null ? (
                       <p className="pl-6 text-xs text-destructive">{step.errorMessage}</p>
-                    ) : null}
+                    ) : (() => {
+                      const summaryText = formatSafeStepSummary(step.resultSummary);
+                      return summaryText !== null ? (
+                        <p className="pl-6 text-[11px] text-muted-foreground">{summaryText}</p>
+                      ) : null;
+                    })()}
                   </div>
                 );
               })

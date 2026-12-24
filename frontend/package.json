@@ -15,7 +15,6 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@ai-sdk/react": "^4.0.212",
     "@fontsource-variable/geist": "^5.3.1",
     "@hookform/resolvers": "^7.0.24",
     "@mirayavandiepen/bricka": "^0.1.0",

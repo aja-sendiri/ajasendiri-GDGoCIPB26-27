@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useMemo, type ReactNode } from 'react';
 import {
   CodeBlock,
   CodeBlockActions,
@@ -10,26 +10,12 @@ import {
 } from '@/components/ui/code-block';
 import { useHighlightedCode } from '@/hooks/use-highlighted-code';
 import { cn } from '@/lib/utils';
-
-type MarkdownBlock =
-  | { readonly type: 'code'; readonly language: string; readonly content: string }
-  | { readonly type: 'heading'; readonly level: 1 | 2 | 3; readonly text: string }
-  | { readonly type: 'list'; readonly ordered: boolean; readonly items: readonly string[] }
-  | { readonly type: 'paragraph'; readonly lines: readonly string[] };
-
-const SAFE_LINK_PATTERN = /^(?:https?:\/\/|\/(?!\/))/i;
-
-function isSafeHref(rawHref: string): boolean {
-  const trimmed = rawHref.trim();
-  if (trimmed === '' || trimmed.includes('\\')) {
-    return false;
-  }
-  return SAFE_LINK_PATTERN.test(trimmed);
-}
+import { isSafeHref, parseMarkdownBlocks } from './chat-markdown-parser';
 
 function renderInlineTokens(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\([^)\s]+\))/g;
+  const pattern =
+    /(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|\[[^\]\n]+\]\([^)\s]+\))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let tokenIndex = 0;
@@ -59,6 +45,12 @@ function renderInlineTokens(text: string, keyPrefix: string): ReactNode[] {
         <strong key={`${keyPrefix}-b-${tokenIndex}`} className="font-semibold text-foreground">
           {token.slice(2, -2)}
         </strong>,
+      );
+    } else if (token.startsWith('~~') && token.endsWith('~~')) {
+      nodes.push(
+        <del key={`${keyPrefix}-s-${tokenIndex}`} className="text-muted-foreground line-through">
+          {token.slice(2, -2)}
+        </del>,
       );
     } else if (token.startsWith('*') && token.endsWith('*')) {
       nodes.push(
@@ -101,102 +93,13 @@ function renderInlineTokens(text: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
-function parseMarkdownBlocks(source: string): MarkdownBlock[] {
-  const normalized = source.replace(/\r\n/g, '\n');
-  const lines = normalized.split('\n');
-  const blocks: MarkdownBlock[] = [];
-  let index = 0;
-
-  while (index < lines.length) {
-    const line = lines[index] ?? '';
-    const trimmed = line.trim();
-
-    if (trimmed === '') {
-      index += 1;
-      continue;
-    }
-
-    const fenceMatch = /^```([a-zA-Z0-9_-]*)\s*$/.exec(trimmed);
-    if (fenceMatch !== null) {
-      const language = fenceMatch[1] ?? '';
-      const codeLines: string[] = [];
-      index += 1;
-      while (index < lines.length && !(lines[index] ?? '').trim().startsWith('```')) {
-        codeLines.push(lines[index] ?? '');
-        index += 1;
-      }
-      if (index < lines.length) {
-        index += 1;
-      }
-      blocks.push({
-        type: 'code',
-        language,
-        content: codeLines.join('\n'),
-      });
-      continue;
-    }
-
-    const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
-    if (headingMatch !== null) {
-      const marks = headingMatch[1] ?? '#';
-      const headingText = headingMatch[2] ?? '';
-      const level: 1 | 2 | 3 = marks.length === 1 ? 1 : marks.length === 2 ? 2 : 3;
-      blocks.push({ type: 'heading', level, text: headingText });
-      index += 1;
-      continue;
-    }
-
-    if (/^[-*]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (index < lines.length && /^[-*]\s+/.test((lines[index] ?? '').trim())) {
-        items.push((lines[index] ?? '').trim().replace(/^[-*]\s+/, ''));
-        index += 1;
-      }
-      blocks.push({ type: 'list', ordered: false, items });
-      continue;
-    }
-
-    if (/^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (index < lines.length && /^\d+\.\s+/.test((lines[index] ?? '').trim())) {
-        items.push((lines[index] ?? '').trim().replace(/^\d+\.\s+/, ''));
-        index += 1;
-      }
-      blocks.push({ type: 'list', ordered: true, items });
-      continue;
-    }
-
-    const paragraphLines: string[] = [];
-    while (index < lines.length) {
-      const current = lines[index] ?? '';
-      const currentTrimmed = current.trim();
-      if (
-        currentTrimmed === '' ||
-        /^```/.test(currentTrimmed) ||
-        /^#{1,3}\s+/.test(currentTrimmed) ||
-        /^[-*]\s+/.test(currentTrimmed) ||
-        /^\d+\.\s+/.test(currentTrimmed)
-      ) {
-        break;
-      }
-      paragraphLines.push(current);
-      index += 1;
-    }
-
-    if (paragraphLines.length > 0) {
-      blocks.push({ type: 'paragraph', lines: paragraphLines });
-    }
-  }
-
-  return blocks;
-}
-
-interface HighlightedCodePanelProps {
+function HighlightedCodePanel({
+  code,
+  language,
+}: {
   readonly code: string;
   readonly language: string;
-}
-
-function HighlightedCodePanel({ code, language }: HighlightedCodePanelProps) {
+}) {
   const highlightedLines = useHighlightedCode(code, language || 'text');
 
   return (
@@ -207,7 +110,7 @@ function HighlightedCodePanel({ code, language }: HighlightedCodePanelProps) {
           <CodeBlockCopyButton
             value={code}
             aria-label="Salin kode"
-            className="min-h-8 min-w-8"
+            className="min-h-11 min-w-11 md:min-h-8 md:min-w-8"
           />
         </CodeBlockActions>
       </CodeBlockHeader>
@@ -226,7 +129,7 @@ export interface ChatMarkdownProps {
 }
 
 export function ChatMarkdown({ content, className }: ChatMarkdownProps) {
-  const blocks = parseMarkdownBlocks(content);
+  const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
 
   return (
     <div className={cn('flex min-w-0 flex-col gap-2.5 text-sm leading-relaxed', className)}>
@@ -240,59 +143,89 @@ export function ChatMarkdown({ content, className }: ChatMarkdownProps) {
             />
           );
         }
-
+        if (block.type === 'table') {
+          return (
+            <div key={`table-${index}`} className="w-full overflow-x-auto rounded-lg border border-border">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="bg-muted/60">
+                  <tr>
+                    {block.headers.map((header, cellIdx) => (
+                      <th
+                        key={cellIdx}
+                        className="border-b border-border px-3 py-2 font-semibold text-foreground"
+                      >
+                        {renderInlineTokens(header, `th-${index}-${cellIdx}`)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rowIdx) => (
+                    <tr key={rowIdx} className="border-b border-border/60 last:border-b-0">
+                      {block.headers.map((_, cellIdx) => (
+                        <td key={cellIdx} className="px-3 py-2 text-foreground">
+                          {renderInlineTokens(row[cellIdx] ?? '', `td-${index}-${rowIdx}-${cellIdx}`)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+        if (block.type === 'blockquote') {
+          return (
+            <blockquote
+              key={`q-${index}`}
+              className="border-l-2 border-primary/50 pl-3 text-muted-foreground italic"
+            >
+              {block.lines.map((line, lineIndex) => (
+                <Fragment key={lineIndex}>
+                  {lineIndex > 0 ? <br /> : null}
+                  {renderInlineTokens(line, `q-${index}-${lineIndex}`)}
+                </Fragment>
+              ))}
+            </blockquote>
+          );
+        }
         if (block.type === 'heading') {
           const headingClass =
             block.level === 1
               ? 'text-base font-semibold tracking-tight text-foreground'
               : 'text-sm font-semibold text-foreground';
-          if (block.level === 1) {
-            return (
-              <h3 key={`h-${index}`} className={headingClass}>
-                {renderInlineTokens(block.text, `h-${index}`)}
-              </h3>
-            );
-          }
-          return (
+          return block.level === 1 ? (
+            <h3 key={`h-${index}`} className={headingClass}>
+              {renderInlineTokens(block.text, `h-${index}`)}
+            </h3>
+          ) : (
             <h4 key={`h-${index}`} className={headingClass}>
               {renderInlineTokens(block.text, `h-${index}`)}
             </h4>
           );
         }
-
         if (block.type === 'list') {
-          if (block.ordered) {
-            return (
-              <ol
-                key={`ol-${index}`}
-                className="flex list-decimal flex-col gap-1 pl-5 text-foreground marker:text-muted-foreground"
-              >
-                {block.items.map((item, itemIndex) => (
-                  <li key={`li-${index}-${itemIndex}`} className="wrap-break-word">
-                    {renderInlineTokens(item, `ol-${index}-${itemIndex}`)}
-                  </li>
-                ))}
-              </ol>
-            );
-          }
+          const ListTag = block.ordered ? 'ol' : 'ul';
           return (
-            <ul
-              key={`ul-${index}`}
-              className="flex list-disc flex-col gap-1 pl-5 text-foreground marker:text-muted-foreground"
+            <ListTag
+              key={`list-${index}`}
+              className={cn(
+                'flex flex-col gap-1 pl-5 text-foreground marker:text-muted-foreground',
+                block.ordered ? 'list-decimal' : 'list-disc',
+              )}
             >
               {block.items.map((item, itemIndex) => (
-                <li key={`li-${index}-${itemIndex}`} className="wrap-break-word">
-                  {renderInlineTokens(item, `ul-${index}-${itemIndex}`)}
+                <li key={itemIndex} className="wrap-break-word">
+                  {renderInlineTokens(item, `li-${index}-${itemIndex}`)}
                 </li>
               ))}
-            </ul>
+            </ListTag>
           );
         }
-
         return (
           <p key={`p-${index}`} className="wrap-break-word whitespace-pre-wrap text-foreground">
             {block.lines.map((line, lineIndex) => (
-              <Fragment key={`pl-${index}-${lineIndex}`}>
+              <Fragment key={lineIndex}>
                 {lineIndex > 0 ? <br /> : null}
                 {renderInlineTokens(line, `p-${index}-${lineIndex}`)}
               </Fragment>

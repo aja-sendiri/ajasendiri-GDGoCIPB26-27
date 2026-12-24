@@ -6,7 +6,7 @@ import { undoMessagesFromId } from '@/features/chat/hooks/chat-state';
 import {
   buildMockAssistantReply,
   MOCK_CONVERSATION_SEEDS,
-} from '@/features/chat/utils/chat-mock-data';
+} from './fixtures/chat-mock-data';
 import {
   CHAT_ACCEPTED_FILE_TYPES,
   CHAT_AUTO_TITLE_MAX_LENGTH,
@@ -198,12 +198,36 @@ describe('ChatMarkdown safe rendering', () => {
     expect(html).toContain('Bahaya');
     expect(html).toContain('Protokol');
   });
+
+  test('renders markdown tables, blockquotes, and strikethrough without raw HTML', () => {
+    const markdown = [
+      '> Catatan penting ~~lama~~ baru',
+      '',
+      '| Produk | Stok |',
+      '| --- | --- |',
+      '| Kopi Robusta | 4 kg |',
+      '| <script>alert(1)</script> | 2 kg |',
+    ].join('\n');
+
+    const html = renderToStaticMarkup(createElement(ChatMarkdown, { content: markdown }));
+    expect(html).toContain('<blockquote');
+    expect(html).toContain('<del');
+    expect(html).toContain('overflow-x-auto');
+    expect(html).toContain('<table');
+    expect(html).toContain('Kopi Robusta');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  });
 });
 
 describe('chat file upload validation', () => {
   test('accepts Excel, PDF, and image files within 15 MB and rejects invalid files', () => {
     expect(CHAT_ACCEPTED_FILE_TYPES).toContain('.xlsx');
+    expect(CHAT_ACCEPTED_FILE_TYPES).toContain('.csv');
     expect(CHAT_ACCEPTED_FILE_TYPES).toContain('.pdf');
+    expect(CHAT_ACCEPTED_FILE_TYPES).toContain('.zip');
+    expect(CHAT_ACCEPTED_FILE_TYPES).toContain('.txt');
+    expect(CHAT_ACCEPTED_FILE_TYPES).not.toContain('.xls,');
     expect(CHAT_ACCEPTED_FILE_TYPES).toContain('image/png');
 
     const pdf = new File(['%PDF-1.4'], 'laporan.pdf', { type: 'application/pdf' });
@@ -211,6 +235,8 @@ describe('chat file upload validation', () => {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
     const png = new File(['png'], 'nota.png', { type: 'image/png' });
+    const txt = new File(['catatan'], 'catatan.txt', { type: 'text/plain' });
+    const legacyXls = new File(['xls'], 'lama.xls', { type: 'application/vnd.ms-excel' });
     const exe = new File(['mz'], 'malware.exe', { type: 'application/x-msdownload' });
     const empty = new File([], 'kosong.pdf', { type: 'application/pdf' });
     const oversized = new File(['x'], 'besar.pdf', { type: 'application/pdf' });
@@ -219,6 +245,8 @@ describe('chat file upload validation', () => {
     expect(validateChatUploadFile(pdf)).toBeNull();
     expect(validateChatUploadFile(xlsx)).toBeNull();
     expect(validateChatUploadFile(png)).toBeNull();
+    expect(validateChatUploadFile(txt)).toBeNull();
+    expect(validateChatUploadFile(legacyXls)).toContain('tidak didukung');
     expect(validateChatUploadFile(exe)).toContain('tidak didukung');
     expect(validateChatUploadFile(empty)).toContain('kosong');
     expect(validateChatUploadFile(oversized)).toContain('15 MB');

@@ -55,7 +55,7 @@ Routes mount under `/api` in [backend/src/app.ts](../backend/src/app.ts) (`corsM
   - `GET /api/approvals` (supports `status`, `action_type`, escaped search `q`, `limit`, `offset`, returning `{ items, meta: { total, limit, offset, counts } }` with cross-status `counts` scoped to `(user_id, workspace_id)`)
   - `GET /api/approvals/:id` (returns enriched detail including concise `contact`, `context_file` metadata with 5-minute `signed_url` guarded by `isDeletableContextStoragePath` and omitting raw `storage_path`, plus sanitized `audit_trail`)
   - `POST /api/approvals` (validates `contact_id` and `context_file_id` inside active workspace)
-  - `PATCH /api/approvals/:id/decision` (`requireAuthStrict`, optional `decision_note` max 500 persisted as `rejection_reason` on reject, atomic outbox enqueue with `workspace_id` on approve)
+  - `PATCH /api/approvals/:id/decision` (`requireAuthStrict`, optional `decision_note` max 500 persisted as `rejection_reason` on reject, optional `permission_scope?: 'once' | 'session' | 'always'` on approve saved transactionally to `chat_session_policies`/`workspace_action_policies`, atomic outbox enqueue with `workspace_id` on approve)
   - `POST /api/approvals/:id/retry` (`requireAuthStrict`, atomic `failed -> approved` transition clearing `execution_error`, incrementing `retry_count`, logging `approval_retried`, and enqueueing with versioned `exec:<id>:retry:<retry_count>`)
   - `DELETE /api/approvals/:id`
 - `/api/background-jobs` ([background-jobs.route.ts](../backend/src/modules/background-jobs/background-jobs.route.ts), requires `requireAuth` + `requireWorkspace`):
@@ -64,11 +64,13 @@ Routes mount under `/api` in [backend/src/app.ts](../backend/src/app.ts) (`corsM
 - `/api/chat` ([chat.route.ts](../backend/src/modules/chat/chat.route.ts), requires `requireAuth` + `requireWorkspace`):
   - `POST /api/chat/conversations`
   - `GET /api/chat/conversations`
-  - `GET /api/chat/conversations/:id`
-  - `POST /api/chat/messages` (Postgres burst/daily `429` limits, atomic outbox `202 Accepted` with `workspace_id`)
+  - `GET /api/chat/conversations/:id` (includes `mode` and per-message `context_files` plus safe `metadata.ask_user`)
+  - `POST /api/chat/messages` (optional `mode: 'plan' | 'manual' | 'auto' | 'allow'`, optional `context_file_ids` max 5 validated against active workspace, Postgres burst/daily `429` limits, atomic outbox `202 Accepted` with `workspace_id`)
   - `GET /api/chat/runs/:runId`
   - `POST /api/chat/runs/:runId/cancel` (`409` on terminal state)
-  - `GET /api/chat/runs/:runId/events` (replayable SSE via `Last-Event-ID` / `?afterSeq=`)
+  - `GET /api/chat/runs/:runId/events` (replayable SSE via `Last-Event-ID` / `?afterSeq=`; includes `result_summary`, `error_message`/`error`, and `ask_user_requested`)
+  - `GET /api/chat/policies` (lists active `workspace_action_policies`)
+  - `DELETE /api/chat/policies/:actionType` (revokes an `always` workspace action policy)
 - `/api/contexts` ([contexts.route.ts](../backend/src/modules/contexts/contexts.route.ts), requires `requireAuth` + `requireWorkspace`):
   - `GET /api/contexts`
   - `GET /api/contexts/:id`

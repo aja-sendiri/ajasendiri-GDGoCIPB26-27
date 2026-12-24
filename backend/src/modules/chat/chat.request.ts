@@ -2,17 +2,46 @@ import { randomUUID } from 'node:crypto';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
-import type { CreateConversationDto, EnqueueMessageDto } from './chat.dto.js';
+import type { ApprovalActionType } from '../approvals/approvals.dto.js';
+import { approvalActionTypeSchema } from '../approvals/approvals.request.js';
+import { agentModeSchema } from './chat-policies.dto.js';
+import type {
+  ChatAutocompleteDto,
+  CreateConversationDto,
+  EnqueueMessageDto,
+  RenameConversationDto,
+} from './chat.dto.js';
+import {
+  MAX_GENERATED_TITLE_CHARS,
+  sanitizeConversationTitleText,
+} from './chat-title.service.js';
 
 const MAX_CONVERSATION_TITLE_LENGTH = 200;
 const MAX_MESSAGE_CONTENT_LENGTH = 4000;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+const MAX_CONTEXT_FILE_IDS = 5;
 const MAX_AFTER_SEQ = 1_000_000_000;
 
 const uuidParamSchema = z.uuid('Identifier must be a valid UUID.');
 
 const createConversationBodySchema = z.object({
   title: z.string().trim().max(MAX_CONVERSATION_TITLE_LENGTH).nullable().optional(),
+});
+
+const renameConversationBodySchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, 'Judul percakapan tidak boleh kosong.')
+    .max(MAX_GENERATED_TITLE_CHARS, `Judul maksimal ${MAX_GENERATED_TITLE_CHARS} karakter.`),
+});
+
+const autocompleteBodySchema = z.object({
+  text: z
+    .string()
+    .refine((val) => val.trim().length >= 4, 'Teks pelengkapan minimal 4 karakter.')
+    .max(500, 'Teks pelengkapan maksimal 500 karakter.'),
+  conversation_id: z.uuid('Field "conversation_id" must be a valid UUID.').optional(),
 });
 
 const enqueueMessageBodySchema = z.object({
@@ -27,6 +56,11 @@ const enqueueMessageBodySchema = z.object({
     .trim()
     .min(1, 'Field "idempotency_key" cannot be empty.')
     .max(MAX_IDEMPOTENCY_KEY_LENGTH)
+    .optional(),
+  mode: agentModeSchema.optional(),
+  context_file_ids: z
+    .array(z.uuid('Setiap ID berkas konteks harus berupa UUID valid.'))
+    .max(MAX_CONTEXT_FILE_IDS, `Maksimal ${MAX_CONTEXT_FILE_IDS} berkas konteks per pesan.`)
     .optional(),
 });
 
@@ -113,6 +147,32 @@ export async function parseCreateConversationRequest(
   return { title: normalizedTitle };
 }
 
+export async function parseRenameConversationRequest(
+  c: Context,
+): Promise<RenameConversationDto> {
+  const rawBody = await readJsonBody(c);
+  const parsed = renameConversationBodySchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppException(400, formatValidationMessage(parsed.error));
+  }
+  const sanitized = sanitizeConversationTitleText(parsed.data.title, MAX_GENERATED_TITLE_CHARS);
+  if (sanitized === null) {
+    throw new AppException(400, 'Judul percakapan tidak valid.');
+  }
+  return { title: sanitized };
+}
+
+export async function parseChatAutocompleteRequest(
+  c: Context,
+): Promise<ChatAutocompleteDto> {
+  const rawBody = await readJsonBody(c);
+  const parsed = autocompleteBodySchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppException(400, formatValidationMessage(parsed.error));
+  }
+  return parsed.data;
+}
+
 export function parseListConversationsLimit(c: Context): number {
   return parseBoundedIntQuery(c.req.query('limit'), 'limit', 20, 1, 50);
 }
@@ -127,11 +187,26 @@ export async function parseEnqueueMessageRequest(c: Context): Promise<EnqueueMes
   if (!parsed.success) {
     throw new AppException(400, formatValidationMessage(parsed.error));
   }
+  const uniqueFileIds =
+    parsed.data.context_file_ids !== undefined
+      ? Array.from(new Set(parsed.data.context_file_ids))
+      : undefined;
+
   return {
     conversation_id: parsed.data.conversation_id,
     content: parsed.data.content,
     idempotency_key: parsed.data.idempotency_key ?? randomUUID(),
+    mode: parsed.data.mode,
+    context_file_ids: uniqueFileIds,
   };
+}
+
+export function parseActionTypeParam(c: Context): ApprovalActionType {
+  const parsed = approvalActionTypeSchema.safeParse(c.req.param('actionType'));
+  if (!parsed.success) {
+    throw new AppException(400, 'Jenis aksi tidak valid.');
+  }
+  return parsed.data;
 }
 
 export function parseAfterSeq(c: Context): number {

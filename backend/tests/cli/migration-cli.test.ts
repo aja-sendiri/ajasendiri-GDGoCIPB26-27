@@ -200,6 +200,32 @@ describe('migration-files', () => {
       .filter((line) => line.startsWith('--') && line !== '-- @up' && line !== '-- @down');
     expect(approvalNotesCommentLines).toEqual([]);
 
+    const chatIntegrationMigration = realFiles.find((file) =>
+      file.name.endsWith('_add_chat_files_policies_and_modes.sql'),
+    );
+    expect(chatIntegrationMigration).toBeDefined();
+    expect(chatIntegrationMigration?.hasMarkers).toBe(true);
+    expect(chatIntegrationMigration?.upSql).toContain('public.chat_message_files');
+    expect(chatIntegrationMigration?.upSql).toContain('public.chat_session_policies');
+    expect(chatIntegrationMigration?.upSql).toContain('public.workspace_action_policies');
+    expect(chatIntegrationMigration?.upSql).toContain('references public.conversations(id)');
+    expect(chatIntegrationMigration?.upSql).not.toContain('chat_conversations');
+    expect(chatIntegrationMigration?.upSql).toContain('alter table public.agent_runs');
+    expect(chatIntegrationMigration?.upSql).toContain('alter table public.conversations');
+    expect(chatIntegrationMigration?.upSql).toContain('to service_role');
+    expect(chatIntegrationMigration?.downSql).toContain('drop table if exists public.chat_message_files');
+    expect(chatIntegrationMigration?.downSql).toContain('drop table if exists public.chat_session_policies');
+    expect(chatIntegrationMigration?.downSql).toContain('drop table if exists public.workspace_action_policies');
+    const rawChatIntegrationSql = await readFile(
+      join(DEFAULT_MIGRATIONS_DIR, chatIntegrationMigration?.name ?? ''),
+      'utf8',
+    );
+    const chatIntegrationComments = rawChatIntegrationSql
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('--') && line !== '-- @up' && line !== '-- @down');
+    expect(chatIntegrationComments).toEqual([]);
+
     const tempDir = await mkdtemp(join(tmpdir(), 'artha-migrations-'));
     try {
       await writeFile(join(tempDir, '2026-12-21_092030_second.sql'), '-- @up\nselect 2;\n-- @down\nselect 2;\n');

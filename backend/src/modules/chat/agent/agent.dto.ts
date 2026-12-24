@@ -1,3 +1,6 @@
+import type { AgentMode } from '../chat-policies.dto.js';
+import type { AttachedContextFileSummary } from '../tools/file-context.dto.js';
+
 export type AgentRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
 export interface AgentRunRecord {
@@ -8,6 +11,7 @@ export interface AgentRunRecord {
   readonly trigger_message_id: string | null;
   readonly assistant_message_id: string | null;
   readonly status: AgentRunStatus;
+  readonly mode?: AgentMode | undefined;
   readonly provider: string | null;
   readonly model: string | null;
   readonly steps_used: number;
@@ -59,6 +63,7 @@ export interface ChatMessageRecord {
   readonly content: string;
   readonly parts: readonly Record<string, unknown>[];
   readonly metadata: Record<string, unknown>;
+  readonly context_files?: readonly AttachedContextFileSummary[] | undefined;
   readonly idempotency_key: string | null;
   readonly created_at: string;
 }
@@ -92,6 +97,12 @@ export interface CompleteRunInput {
   readonly steps_used: number;
   readonly input_tokens: number;
   readonly output_tokens: number;
+}
+
+export interface ConversationTitleState {
+  readonly id: string;
+  readonly title: string | null;
+  readonly metadata: Record<string, unknown>;
 }
 
 export interface AgentRunRepository {
@@ -143,5 +154,17 @@ export interface AgentRunRepository {
     userId: string,
     workspaceId: string,
     stepsUsed: number,
+  ): Promise<boolean>;
+  getConversationTitleState?(
+    conversationId: string,
+    userId: string,
+    workspaceId: string,
+  ): Promise<ConversationTitleState | null>;
+  updateConversationTitle?(
+    conversationId: string,
+    userId: string,
+    workspaceId: string,
+    title: string,
+    titleSource: 'ai',
   ): Promise<boolean>;
 }

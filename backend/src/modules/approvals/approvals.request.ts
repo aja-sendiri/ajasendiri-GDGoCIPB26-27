@@ -65,6 +65,8 @@ const createApprovalBodySchema = z.object({
 
 export const MAX_DECISION_NOTE_LENGTH = 500;
 
+export const approvalPermissionScopeSchema = z.enum(['once', 'session', 'always']);
+
 const approvalDecisionBodySchema = z.object({
   decision: z.enum(['approve', 'reject']),
   decision_note: z
@@ -76,6 +78,7 @@ const approvalDecisionBodySchema = z.object({
     )
     .nullable()
     .optional(),
+  permission_scope: approvalPermissionScopeSchema.optional(),
 });
 
 function formatValidationMessage(error: z.ZodError): string {

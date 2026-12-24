@@ -115,6 +115,8 @@ export async function decideApproval(
   const rawNote = input.decision_note?.trim() ?? '';
   const decisionNote = rawNote === '' ? null : rawNote;
   const rejectionReason = nextStatus === 'rejected' ? decisionNote : null;
+  const permissionScope =
+    nextStatus === 'approved' ? input.permission_scope : undefined;
   const auditEntry: AuditLogInputDto = {
     user_id: userId,
     workspace_id: workspaceId,
@@ -127,6 +129,7 @@ export async function decideApproval(
       next_status: nextStatus,
       reviewed_at: reviewedAt,
       ...(decisionNote !== null ? { decision_note: decisionNote } : {}),
+      ...(permissionScope !== undefined ? { permission_scope: permissionScope } : {}),
     },
   };
 
@@ -139,6 +142,7 @@ export async function decideApproval(
     auditEntry,
     jobQueue,
     rejectionReason,
+    permissionScope,
   );
   if (updated === null) {
     const existing = await repo.findById(id, userId, workspaceId);

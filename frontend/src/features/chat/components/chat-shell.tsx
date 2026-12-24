@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
-import { createPortal } from 'react-dom';
-import { PanelLeftIcon } from 'lucide-react';
+import { PanelLeftCloseIcon, PanelLeftOpenIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -9,14 +8,17 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { useNavbarLeadingSlot } from '@/layouts/navbar-slot-context';
 import { cn } from '@/lib/utils';
 import type { UseChatResult } from '../hooks/useChat';
+import { useChatComposerFeatures } from '../hooks/useChatComposerFeatures';
+import { useChatFileDrop } from '../hooks/useChatFileDrop';
 import { useChatShellLayout } from '../hooks/useChatShellLayout';
+import { resolveFullChatTitle } from '../utils/chat-formatters';
 import { ChatComposer } from './chat-composer';
+import { ChatFileDropOverlay } from './chat-file-drop-overlay';
 import { ChatHistoryPanel } from './chat-history-panel';
 import { ChatHistoryPanelMobile } from './chat-history-panel-mobile';
-import { ChatMessageUndoDialog } from './chat-message-undo-dialog';
+import { ChatSessionTitle } from './chat-session-title';
 import { ChatErrorAlert } from './chat-states';
 import { ChatThread } from './chat-thread';
 import { ChatWelcome } from './chat-welcome';
@@ -26,13 +28,16 @@ export interface ChatShellProps {
 }
 
 export function ChatShell({ chat }: ChatShellProps) {
-  const { isWideDesktop } = useChatShellLayout({
-    activeConversation: chat.activeConversation,
-    messages: chat.messages,
-    isRailOpen: chat.isRailOpen,
-  });
-  const navbarLeadingSlot = useNavbarLeadingSlot();
+  const { isWideDesktop } = useChatShellLayout();
   const { conversationsState, composer } = chat;
+  const { triggers, autocomplete } = useChatComposerFeatures({
+    activeWorkspaceId: chat.activeWorkspaceId,
+    activeConversationId: chat.activeConversationId,
+  });
+  const { isDraggingFiles, dragHandlers } = useChatFileDrop({
+    onFiles: composer.handleFiles,
+    disabled: composer.isSubmitting || chat.isCancelling,
+  });
   const isHistoryOpen = isWideDesktop ? chat.isRailOpen : chat.isHistorySheetOpen;
 
   const handleToggleHistory = useCallback(() => {
@@ -54,10 +59,26 @@ export function ChatShell({ chat }: ChatShellProps) {
     void chat.stopRun();
   }, [chat]);
 
+  const activeConversationForRename = chat.activeConversation?.id ?? null;
+  const handleRename = useCallback(
+    async (nextTitle: string) => {
+      if (activeConversationForRename === null) {
+        return;
+      }
+      await chat.renameConversation(activeConversationForRename, nextTitle);
+    },
+    [activeConversationForRename, chat],
+  );
+
   const showWelcome =
     chat.activeConversationId === null &&
     chat.messages.length === 0 &&
     !chat.detailLoading;
+
+  const headerTitle =
+    chat.activeConversation !== null
+      ? resolveFullChatTitle(chat.activeConversation, chat.messages)
+      : 'Percakapan Baru';
 
   const composerNode = (
     <ChatComposer
@@ -66,6 +87,12 @@ export function ChatShell({ chat }: ChatShellProps) {
       attachments={composer.attachments}
       onAttachmentsChange={composer.setAttachments}
       onFiles={composer.handleFiles}
+      triggers={triggers}
+      autocomplete={autocomplete}
+      duplicateWarning={composer.duplicateWarning}
+      mode={chat.mode}
+      onModeChange={chat.setMode}
+      policiesState={chat.policiesState}
       charCount={composer.charCount}
       isOverLimit={composer.isOverLimit}
       isSubmitting={composer.isSubmitting}
@@ -77,45 +104,14 @@ export function ChatShell({ chat }: ChatShellProps) {
     />
   );
 
-  const navbarControls = (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      onClick={handleToggleHistory}
-      aria-expanded={isHistoryOpen}
-      aria-label="Riwayat percakapan"
-      className="size-10 shrink-0 rounded-full hover:bg-primary/15 hover:text-primary aria-expanded:bg-transparent aria-expanded:text-foreground aria-expanded:hover:bg-primary/15 aria-expanded:hover:text-primary sm:size-8 dark:hover:bg-primary/20 dark:hover:text-primary dark:aria-expanded:hover:bg-primary/20 dark:aria-expanded:hover:text-primary"
-    >
-      {isHistoryOpen ? (
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M5 3h4v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" fill="currentColor" stroke="none" />
-          <rect width="18" height="18" x="3" y="3" rx="2" />
-          <path d="M9 3v18" />
-        </svg>
-      ) : (
-        <PanelLeftIcon aria-hidden="true" />
-      )}
-    </Button>
-  );
-
   return (
     <div
+      {...dragHandlers}
       className={cn(
-        'flex min-h-0 w-full min-w-0 flex-1 overflow-hidden bg-background px-3 pt-1 pb-3',
-        isWideDesktop && chat.isRailOpen ? 'gap-3' : 'gap-0',
+        'relative flex min-h-0 w-full min-w-0 flex-1 overflow-hidden bg-background p-2',
+        isWideDesktop && chat.isRailOpen ? 'gap-2' : 'gap-0',
       )}
     >
-      {navbarLeadingSlot !== null ? createPortal(navbarControls, navbarLeadingSlot) : null}
-
       {isWideDesktop ? (
         <aside
           aria-label="Daftar riwayat percakapan"
@@ -123,18 +119,13 @@ export function ChatShell({ chat }: ChatShellProps) {
           inert={!chat.isRailOpen}
           data-state={chat.isRailOpen ? 'open' : 'collapsed'}
           className={cn(
-            'h-full shrink-0 self-stretch overflow-hidden bg-background transition-[width,opacity] duration-200 ease-linear motion-reduce:transition-none',
+            'h-full shrink-0 self-stretch overflow-hidden transition-[width,opacity] duration-200 ease-linear motion-reduce:transition-none',
             chat.isRailOpen
-              ? 'w-66 opacity-100'
+              ? 'w-64 opacity-100'
               : 'pointer-events-none w-0 opacity-0',
           )}
         >
-          <div
-            className={cn(
-              'h-full w-66 transition-transform duration-200 ease-linear motion-reduce:transition-none',
-              chat.isRailOpen ? 'translate-x-0' : '-translate-x-4',
-            )}
-          >
+          <div className="h-full w-64">
             <ChatHistoryPanel
               conversations={conversationsState.filteredConversations}
               activeConversationId={chat.activeConversationId}
@@ -147,19 +138,46 @@ export function ChatShell({ chat }: ChatShellProps) {
               }}
               onSelectConversation={chat.selectConversation}
               onNewConversation={chat.startNewConversation}
-              onRenameConversation={chat.renameConversation}
-              onCopyConversation={(id) => {
-                void chat.copyConversation(id);
-              }}
-              onDeleteConversation={chat.deleteConversation}
             />
           </div>
         </aside>
       ) : null}
 
-      <div className="bg-artha-welcome-wash relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/70 shadow-xs dark:border-border dark:shadow-sm">
+      <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs dark:border-border dark:shadow-sm">
+        <ChatFileDropOverlay visible={isDraggingFiles} />
+        <div
+          aria-hidden="true"
+          className={cn(
+            'bg-artha-welcome-wash pointer-events-none absolute inset-0 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+            showWelcome ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+
+        <div className="relative z-10 flex h-11 shrink-0 items-center gap-2 border-b border-border/60 bg-card/70 px-3 backdrop-blur-xs">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={handleToggleHistory}
+            aria-expanded={isHistoryOpen}
+            aria-label={isHistoryOpen ? 'Tutup riwayat percakapan' : 'Buka riwayat percakapan'}
+            className="size-11 shrink-0 cursor-pointer rounded-lg text-muted-foreground hover:bg-primary/10 hover:text-primary lg:size-8"
+          >
+            {isHistoryOpen ? (
+              <PanelLeftCloseIcon className="size-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftOpenIcon className="size-4" aria-hidden="true" />
+            )}
+          </Button>
+          <ChatSessionTitle
+            title={headerTitle}
+            conversationId={activeConversationForRename}
+            onRename={activeConversationForRename !== null ? handleRename : undefined}
+          />
+        </div>
+
         {chat.invalidConversationParam ? (
-          <div className="mx-auto w-full max-w-3xl px-4 pt-3">
+          <div className="relative z-10 mx-auto w-full max-w-3xl px-4 pt-3">
             <ChatErrorAlert
               title="Tautan percakapan tidak valid"
               message="Parameter percakapan pada URL tidak dikenali. Memulai dari layar awal."
@@ -167,34 +185,57 @@ export function ChatShell({ chat }: ChatShellProps) {
           </div>
         ) : null}
 
-        {showWelcome ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 overflow-y-auto py-8">
-            <ChatWelcome />
-            <div className="w-full">{composerNode}</div>
+        <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div
+            className={cn(
+              'flex min-h-0 flex-1 flex-col transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+              showWelcome ? 'pointer-events-none opacity-0' : 'opacity-100',
+            )}
+          >
+            {!showWelcome ? (
+              <ChatThread
+                workspaceId={chat.activeWorkspaceId}
+                messages={chat.messages}
+                loading={chat.detailLoading}
+                error={chat.detailError}
+                onRetry={chat.retryLoadConversation}
+                onRetryStream={chat.retryStream}
+                runStatus={chat.runStatus}
+                traceSteps={chat.traceSteps}
+                latestDrafts={chat.latestDrafts}
+                activeAskUser={chat.activeAskUser}
+                isStreaming={chat.isStreaming}
+                streamError={chat.streamError}
+                onAnswerAskUser={chat.answerAskUser}
+                onDraftDecision={chat.notifyDraftDecision}
+              />
+            ) : null}
           </div>
-        ) : (
-          <>
-            <ChatThread
-              messages={chat.messages}
-              loading={chat.detailLoading}
-              error={chat.detailError}
-              onRetry={chat.retryLoadConversation}
-              runStatus={chat.runStatus}
-              traceSteps={chat.traceSteps}
-              latestDrafts={chat.latestDrafts}
-              streamError={chat.streamError}
-              onUndoMessage={chat.requestUndo}
-            />
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
-              {composerNode}
+
+          <div
+            className={cn(
+              'pointer-events-none absolute inset-x-0 bottom-0 z-20 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+              showWelcome ? '-translate-y-[clamp(9.5rem,38dvh,25rem)]' : 'translate-y-0',
+            )}
+          >
+            <div
+              aria-hidden={!showWelcome}
+              inert={!showWelcome}
+              className={cn(
+                'pointer-events-none absolute inset-x-0 bottom-full mb-3 flex justify-center transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+                showWelcome ? 'translate-y-0 opacity-100' : '-translate-y-3 opacity-0',
+              )}
+            >
+              <ChatWelcome />
             </div>
-          </>
-        )}
+            {composerNode}
+          </div>
+        </div>
       </div>
 
       {!isWideDesktop ? (
         <Sheet open={chat.isHistorySheetOpen} onOpenChange={chat.setHistorySheetOpen}>
-          <SheetContent side="left" className="w-80 gap-0 p-0">
+          <SheetContent side="left" showCloseButton={false} className="w-80 gap-0 p-0">
             <SheetHeader className="sr-only">
               <SheetTitle>Riwayat percakapan</SheetTitle>
               <SheetDescription>
@@ -213,21 +254,10 @@ export function ChatShell({ chat }: ChatShellProps) {
               }}
               onSelectConversation={chat.selectConversation}
               onNewConversation={chat.startNewConversation}
-              onRenameConversation={chat.renameConversation}
-              onCopyConversation={(id) => {
-                void chat.copyConversation(id);
-              }}
-              onDeleteConversation={chat.deleteConversation}
             />
           </SheetContent>
         </Sheet>
       ) : null}
-
-      <ChatMessageUndoDialog
-        target={chat.undoTarget}
-        onClose={chat.cancelUndo}
-        onConfirm={chat.confirmUndo}
-      />
     </div>
   );
 }

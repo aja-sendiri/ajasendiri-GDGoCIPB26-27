@@ -1,12 +1,13 @@
 import { memo } from 'react';
-import {
-  CheckIcon,
-  CopyIcon,
-  ThumbsDownIcon,
-  ThumbsUpIcon,
-  Undo2Icon,
-} from 'lucide-react';
+import { CheckIcon, CopyIcon, FileTextIcon } from 'lucide-react';
 import { ChatMarkdown } from '@/components/custom/chat-markdown';
+import {
+  Attachment,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentMedia,
+  AttachmentTitle,
+} from '@/components/ui/attachment';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +23,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useChatMessageActions } from '../hooks/useChatMessageActions';
 import type { ChatMessageResource } from '../types/schema';
+import { formatFileSize } from '../utils/chat-commands';
 import {
   formatFullMessageDateTime,
   formatRelativeMessageTime,
@@ -30,17 +32,13 @@ import {
 export interface ChatMessageItemProps {
   readonly message: ChatMessageResource;
   readonly isMobile?: boolean;
-  readonly onUndoMessage?: (message: ChatMessageResource) => void;
 }
 
 export const ChatMessageItem = memo(function ChatMessageItem({
   message,
   isMobile = false,
-  onUndoMessage,
 }: ChatMessageItemProps) {
-  const { copied, feedback, handleCopy, handleFeedback } = useChatMessageActions(
-    message.content,
-  );
+  const { copied, handleCopy } = useChatMessageActions(message.content);
 
   if (message.role === 'system' || message.role === 'tool') {
     return null;
@@ -49,18 +47,36 @@ export const ChatMessageItem = memo(function ChatMessageItem({
   const isUser = message.role === 'user';
   const relativeTime = formatRelativeMessageTime(message.created_at);
   const fullDateTime = formatFullMessageDateTime(message.created_at);
-  const userIconClass = cn(
-    'cursor-pointer rounded-none border-0 p-0 text-terracotta hover:bg-transparent hover:text-terracotta dark:hover:bg-transparent',
-    isMobile ? 'size-11' : 'size-auto',
-  );
-  const assistantIconClass = cn(
-    'cursor-pointer rounded-full text-terracotta hover:bg-terracotta/15 hover:text-terracotta dark:hover:bg-terracotta/15',
-    isMobile ? 'size-11' : 'size-6',
+  const contextFiles = message.context_files ?? [];
+  const iconButtonClass = cn(
+    'cursor-pointer rounded-full text-muted-foreground hover:bg-muted hover:text-foreground',
+    isMobile ? 'min-h-11 min-w-11' : 'size-6',
   );
 
   return (
     <Message align={isUser ? 'end' : 'start'} className="w-full">
-      <MessageContent className={cn('gap-1', isUser ? 'items-end' : 'items-start')}>
+      <MessageContent className={cn('gap-1.5', isUser ? 'items-end' : 'items-start')}>
+        {isUser && contextFiles.length > 0 ? (
+          <div className="flex max-w-[85%] flex-wrap justify-end gap-1.5 md:max-w-[75%]">
+            {contextFiles.map((file) => {
+              const sizeLabel = formatFileSize(file.size_bytes);
+              return (
+                <Attachment key={file.id} size="xs" state="done" className="min-w-0 bg-card">
+                  <AttachmentMedia variant="icon">
+                    <FileTextIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  </AttachmentMedia>
+                  <AttachmentContent>
+                    <AttachmentTitle className="max-w-44">{file.file_name}</AttachmentTitle>
+                    {sizeLabel !== '' ? (
+                      <AttachmentDescription>{sizeLabel}</AttachmentDescription>
+                    ) : null}
+                  </AttachmentContent>
+                </Attachment>
+              );
+            })}
+          </div>
+        ) : null}
+
         <Bubble
           variant={isUser ? 'default' : 'ghost'}
           align={isUser ? 'end' : 'start'}
@@ -80,13 +96,12 @@ export const ChatMessageItem = memo(function ChatMessageItem({
             )}
           </BubbleContent>
         </Bubble>
+
         {isUser ? (
           <MessageFooter
             className={cn(
-              'flex items-center justify-end px-1 text-[11px] text-terracotta transition-opacity duration-150',
-              isMobile
-                ? 'min-h-11 gap-0.5 opacity-100'
-                : 'pointer-events-none h-5 gap-2 opacity-0 group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100',
+              'flex items-center justify-end px-1 text-[11px] text-muted-foreground opacity-100',
+              isMobile ? 'min-h-11 gap-0.5' : 'h-6 gap-2',
             )}
           >
             {relativeTime !== '' ? (
@@ -107,70 +122,30 @@ export const ChatMessageItem = memo(function ChatMessageItem({
               size="icon-xs"
               onClick={handleCopy}
               aria-label={copied ? 'Pesan disalin' : 'Salin pesan'}
-              className={userIconClass}
+              className={iconButtonClass}
             >
               {copied ? (
-                <CheckIcon aria-hidden="true" className="size-3" />
+                <CheckIcon aria-hidden="true" className="size-3.5" />
               ) : (
-                <CopyIcon aria-hidden="true" className="size-3" />
+                <CopyIcon aria-hidden="true" className="size-3.5" />
               )}
             </Button>
-            {onUndoMessage !== undefined ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => onUndoMessage(message)}
-                aria-label="Undo ke pesan ini"
-                className={userIconClass}
-              >
-                <Undo2Icon aria-hidden="true" className="size-3" />
-              </Button>
-            ) : null}
           </MessageFooter>
         ) : (
-          <MessageFooter className="flex items-center gap-0.5 px-0 text-terracotta">
+          <MessageFooter className="flex items-center gap-0.5 px-0 text-muted-foreground">
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
               onClick={handleCopy}
               aria-label={copied ? 'Pesan disalin' : 'Salin pesan'}
-              className={assistantIconClass}
+              className={iconButtonClass}
             >
               {copied ? (
-                <CheckIcon aria-hidden="true" className="size-3" />
+                <CheckIcon aria-hidden="true" className="size-3.5" />
               ) : (
-                <CopyIcon aria-hidden="true" className="size-3" />
+                <CopyIcon aria-hidden="true" className="size-3.5" />
               )}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => handleFeedback('good')}
-              aria-label="Respons baik"
-              aria-pressed={feedback === 'good'}
-              className={assistantIconClass}
-            >
-              <ThumbsUpIcon
-                aria-hidden="true"
-                className={cn('size-3', feedback === 'good' && 'fill-current')}
-              />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => handleFeedback('bad')}
-              aria-label="Respons kurang baik"
-              aria-pressed={feedback === 'bad'}
-              className={assistantIconClass}
-            >
-              <ThumbsDownIcon
-                aria-hidden="true"
-                className={cn('size-3', feedback === 'bad' && 'fill-current')}
-              />
             </Button>
           </MessageFooter>
         )}

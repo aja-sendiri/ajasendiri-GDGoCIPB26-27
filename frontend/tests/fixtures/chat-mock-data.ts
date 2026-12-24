@@ -2,7 +2,7 @@ import type {
   ChatMessageResource,
   ContextCreateResource,
   ConversationResource,
-} from '../types/schema';
+} from '@/features/chat/types/schema';
 
 export interface MockChatSeedEntry {
   readonly conversation: ConversationResource;
