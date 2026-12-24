@@ -80,16 +80,15 @@ function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
 }
 
 function App() {
-  const { theme, toggleTheme } = useTheme();
+  const { pathname } = useLocation();
+  const isAuthRoute = pathname === '/auth' || pathname.startsWith('/auth/');
+  const { theme, toggleTheme } = useTheme({ followSystem: isAuthRoute });
 
   return (
     <TooltipProvider>
       <Routes>
         <Route element={<PublicOnlyRoute />}>
-          <Route
-            path="/auth"
-            element={<AuthPage theme={theme} onToggleTheme={toggleTheme} />}
-          />
+          <Route path="/auth" element={<AuthPage />} />
         </Route>
         <Route path="/auth/callback" element={<AuthCallbackPage />} />
         <Route element={<ProtectedRoute />}>

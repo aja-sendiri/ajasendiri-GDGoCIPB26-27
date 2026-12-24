@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { resolveEffectiveTheme } from '@/hooks/useTheme';
 import {
   THEME_SWITCHING_CLASS,
   THEME_TRANSITION_DURATION_MS,
@@ -219,5 +220,12 @@ describe('theme transition helpers', () => {
     await Promise.resolve();
     expect(fake.sweeps[1]?.removed).toBe(true);
     expect(fake.dataset.themeTransition).toBeUndefined();
+  });
+
+  test('resolves system theme strictly on followSystemOnly routes like auth', () => {
+    expect(resolveEffectiveTheme('light', 'dark', true)).toBe('dark');
+    expect(resolveEffectiveTheme('dark', 'light', true)).toBe('light');
+    expect(resolveEffectiveTheme(null, 'dark', false)).toBe('dark');
+    expect(resolveEffectiveTheme('light', 'dark', false)).toBe('light');
   });
 });
