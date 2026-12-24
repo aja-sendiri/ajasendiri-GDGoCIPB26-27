@@ -23,13 +23,17 @@ Companion plan: [tasks/chat-integration-plan.md](chat-integration-plan.md).
 - [x] Semua file sumber tulisan tangan `<= 350` baris, nol komentar baru, nol `any` / `as unknown as` / `@ts-ignore`.
 - [x] Commit atomik lokal di `feat/chat-integration` dan laporkan SHA + kontrak baru ke coordinator.
 
-## Phase 2: Frontend Integration (Next Dispatch)
+## Phase 2: Frontend Integration
 
-- [ ] Sambungkan `useChatConversations.ts`, `useChat.ts`, dan `useChatStream.ts` ke API nyata.
-- [ ] Integrasi pemilih mode (`plan`, `manual`, `auto`, `allow`), `context_file_ids`, kartu `ask_user`, dan `permission_scope`.
-- [ ] Polish UX, *workspace switching*, `history: 'push'`, *touch target* mobile `>= 44px`, dan hapus mock data produksi.
+- [x] Hapus `@ai-sdk/react` yang tidak terpakai dan catat di `docs/competition.md`.
+- [x] Konsistenkan `AppSidebar` dan `MainLayout` header di `/chat` (tetap `fullHeight`, riwayat jadi panel inner collapsible / drawer mobile).
+- [x] Sinkronkan schema, API (`getChatPolicies`, `deleteChatPolicy`, `enqueueMessage`, `decideApproval` dengan `permission_scope`), dan ekstensi upload di `chat-commands.ts`.
+- [x] Sambungkan `useChatConversations.ts`, `useChatConversationDetail.ts`, `useChatStream.ts`, `useChatPolicies.ts`, `useChatComposer.ts`, dan `useChat.ts` ke API nyata (nol mock runtime, reset penuh saat switch workspace, `history: 'push'`).
+- [x] Implementasi `ChatModeSelector` (shadcn `Select`), `ChatPoliciesPopover`, `ChatDraftCard` (aksi inline `once`/`session`/`always`/`reject` + link `/approvals?draft=`), `ChatAskUserCard`, dan chip `Attachment` pada pesan user.
+- [x] Sembunyikan aksi mock tanpa backend, ganti `text-black dark:text-white` ke `text-foreground`, naikkan *touch target* mobile ke `>= 44px`, dan tambah tabel/blockquote/strikethrough + `useMemo` di `ChatMarkdown`.
 
 ## CP2: End-to-End Verification
 
-- [ ] `cd frontend && bun run test && bun run lint && bun run build` lulus.
-- [ ] Smoke test alur chat live bersama `bun run worker`.
+- [x] `cd frontend && bun run lint && bun run build && bun run test` lulus.
+- [x] `cd backend && bun run check:file-size` lulus untuk semua file baru/terubah (`<= 350` baris).
+- [ ] Penerapan migrasi SQL ke DB Supabase remote & smoke test *live* bersama `bun run worker`.
