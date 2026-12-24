@@ -353,6 +353,7 @@ describe('tool mapping, labels, and run event reducer', () => {
       statusOverride: 'running',
       draftIdCreated: null,
       askUserRequested: null,
+      conversationUpdatedTitle: null,
     });
 
     const toolStartEvent: RunEventSsePayload = {
@@ -439,6 +440,7 @@ describe('tool mapping, labels, and run event reducer', () => {
       statusOverride: null,
       draftIdCreated: null,
       askUserRequested: null,
+      conversationUpdatedTitle: null,
     });
   });
 

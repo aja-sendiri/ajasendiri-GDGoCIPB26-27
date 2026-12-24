@@ -24,32 +24,41 @@ export function ChatAskUserCard({
 }: ChatAskUserCardProps) {
   const [freeText, setFreeText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleSelectOption = async (label: string) => {
+  const submitAnswer = async (value: string, clearFreeText: boolean) => {
     if (disabled || submitting) {
       return;
     }
     setSubmitting(true);
+    setErrorMessage(null);
     try {
-      await onAnswer(label);
+      await onAnswer(value);
+      if (clearFreeText) {
+        setFreeText('');
+      }
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error && err.message.trim() !== ''
+          ? err.message
+          : 'Gagal mengirim jawaban. Silakan coba lagi.',
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleSelectOption = async (label: string) => {
+    await submitAnswer(label, false);
+  };
+
   const handleSubmitText = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = freeText.trim();
-    if (trimmed === '' || disabled || submitting) {
+    if (trimmed === '') {
       return;
     }
-    setSubmitting(true);
-    try {
-      await onAnswer(trimmed);
-      setFreeText('');
-    } finally {
-      setSubmitting(false);
-    }
+    await submitAnswer(trimmed, true);
   };
 
   const isBusy = disabled || submitting;
@@ -77,6 +86,12 @@ export function ChatAskUserCard({
           ) : null}
         </ItemContent>
       </div>
+
+      {errorMessage !== null ? (
+        <p role="alert" className="text-xs font-medium text-destructive">
+          {errorMessage}
+        </p>
+      ) : null}
 
       {askUser.options.length > 0 ? (
         <div className="flex flex-wrap gap-2">

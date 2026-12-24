@@ -36,13 +36,17 @@ export function ChatModeSelector({
         size="sm"
         aria-label="Mode agen"
         title={selected.description}
-        className="h-9 min-h-9 w-auto min-w-28 cursor-pointer rounded-full border-border bg-background/80 px-3 text-xs font-medium text-foreground shadow-none md:h-7 md:min-h-7"
+        className="h-11 min-h-11 w-auto min-w-24 max-w-32 shrink-0 cursor-pointer rounded-full border border-transparent bg-transparent px-3 text-xs font-medium text-foreground shadow-none transition-[border-color,background-color,color] duration-200 ease-in-out motion-reduce:transition-none hover:border-border hover:bg-muted/50 data-[state=open]:border-border data-[state=open]:bg-muted/50 dark:border-transparent dark:bg-transparent dark:hover:border-border dark:hover:bg-muted/50 dark:data-[state=open]:border-border dark:data-[state=open]:bg-muted/50 md:h-7 md:min-h-7"
       >
-        <SelectValue placeholder="Mode" />
+        <SelectValue placeholder="Mode">{selected.label}</SelectValue>
       </SelectTrigger>
-      <SelectContent align="start" className="w-72">
+      <SelectContent position="popper" side="top" sideOffset={6} align="start" className="w-72">
         {AGENT_MODE_OPTIONS.map((option) => (
-          <SelectItem key={option.value} value={option.value} className="cursor-pointer py-2">
+          <SelectItem
+            key={option.value}
+            value={option.value}
+            className="min-h-11 cursor-pointer py-2 md:min-h-0"
+          >
             <div className="flex flex-col gap-0.5">
               <span className="text-xs font-medium text-foreground">{option.label}</span>
               <span className="text-[11px] leading-snug text-muted-foreground">

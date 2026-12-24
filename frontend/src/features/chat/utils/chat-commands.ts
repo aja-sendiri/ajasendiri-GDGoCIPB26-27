@@ -80,3 +80,29 @@ export function formatFileSize(bytes: number | null | undefined): string {
   }
   return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
 }
+
+export function formatFriendlyFileType(
+  fileName: string,
+  mimeType: string | null | undefined,
+): string {
+  const lowerName = fileName.toLowerCase();
+  const extMatch = /\.([a-z0-9]{1,8})$/.exec(lowerName);
+  const ext = extMatch?.[1] ?? '';
+  if (ext === 'xlsx' || ext === 'xls') return 'XLSX';
+  if (ext === 'csv') return 'CSV';
+  if (ext === 'pdf') return 'PDF';
+  if (ext === 'docx' || ext === 'doc') return 'DOCX';
+  if (ext === 'txt' || ext === 'md' || ext === 'log') return 'TXT';
+  if (ext === 'zip') return 'ZIP';
+  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].includes(ext)) return 'IMG';
+
+  const mime = (mimeType ?? '').toLowerCase();
+  if (mime.includes('spreadsheet') || mime.includes('excel')) return 'XLSX';
+  if (mime === 'text/csv') return 'CSV';
+  if (mime === 'application/pdf') return 'PDF';
+  if (mime.includes('wordprocessingml') || mime === 'application/msword') return 'DOCX';
+  if (mime.startsWith('image/')) return 'IMG';
+  if (mime.startsWith('text/')) return 'TXT';
+  if (mime.includes('zip')) return 'ZIP';
+  return 'FILE';
+}

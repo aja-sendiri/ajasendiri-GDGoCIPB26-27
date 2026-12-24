@@ -49,7 +49,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({
   const fullDateTime = formatFullMessageDateTime(message.created_at);
   const contextFiles = message.context_files ?? [];
   const iconButtonClass = cn(
-    'cursor-pointer rounded-full text-terracotta hover:bg-terracotta/15 hover:text-terracotta dark:hover:bg-terracotta/15',
+    'cursor-pointer rounded-full text-muted-foreground hover:bg-muted hover:text-foreground',
     isMobile ? 'min-h-11 min-w-11' : 'size-6',
   );
 
@@ -100,10 +100,8 @@ export const ChatMessageItem = memo(function ChatMessageItem({
         {isUser ? (
           <MessageFooter
             className={cn(
-              'flex items-center justify-end px-1 text-[11px] text-terracotta transition-opacity duration-150',
-              isMobile
-                ? 'min-h-11 gap-0.5 opacity-100'
-                : 'pointer-events-none h-6 gap-2 opacity-0 group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100',
+              'flex items-center justify-end px-1 text-[11px] text-muted-foreground opacity-100',
+              isMobile ? 'min-h-11 gap-0.5' : 'h-6 gap-2',
             )}
           >
             {relativeTime !== '' ? (
@@ -134,7 +132,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({
             </Button>
           </MessageFooter>
         ) : (
-          <MessageFooter className="flex items-center gap-0.5 px-0 text-terracotta">
+          <MessageFooter className="flex items-center gap-0.5 px-0 text-muted-foreground">
             <Button
               type="button"
               variant="ghost"

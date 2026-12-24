@@ -120,14 +120,14 @@ export function ChatHistoryPanel({
                     <li key={conversation.id}>
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant={isActive ? 'default' : 'ghost'}
                         onClick={() => onSelectConversation(conversation.id)}
                         aria-current={isActive ? 'true' : undefined}
                         className={cn(
                           'h-auto min-h-8 w-full cursor-pointer justify-start rounded-sm px-2.5 py-1.5 text-left text-[13px] font-normal transition-colors',
                           isActive
-                            ? 'bg-primary font-medium text-primary-foreground hover:bg-primary hover:text-primary-foreground'
-                            : 'text-foreground hover:bg-primary/10 hover:text-primary',
+                            ? 'bg-primary font-medium text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground dark:hover:bg-primary/90 dark:hover:text-primary-foreground'
+                            : 'text-foreground hover:bg-primary/10 hover:text-primary dark:hover:bg-primary/15 dark:hover:text-primary',
                         )}
                       >
                         <span className="truncate">

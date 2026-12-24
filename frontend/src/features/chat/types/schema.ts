@@ -211,6 +211,18 @@ export const contextCreateResourceSchema = z.object({
 
 export type ContextCreateResource = z.infer<typeof contextCreateResourceSchema>;
 
+export const contextsListResourceSchema = z.object({
+  items: z.array(contextFileResourceSchema),
+});
+
+export type ContextsListResource = z.infer<typeof contextsListResourceSchema>;
+
+export const chatAutocompleteResourceSchema = z.object({
+  suggestions: z.array(z.string()),
+});
+
+export type ChatAutocompleteResource = z.infer<typeof chatAutocompleteResourceSchema>;
+
 export function isConversationResource(value: unknown): value is ConversationResource {
   return conversationResourceSchema.safeParse(value).success;
 }
@@ -251,6 +263,18 @@ export function isContextCreateResource(
   value: unknown,
 ): value is ContextCreateResource {
   return contextCreateResourceSchema.safeParse(value).success;
+}
+
+export function isContextsListResource(
+  value: unknown,
+): value is ContextsListResource {
+  return contextsListResourceSchema.safeParse(value).success;
+}
+
+export function isChatAutocompleteResource(
+  value: unknown,
+): value is ChatAutocompleteResource {
+  return chatAutocompleteResourceSchema.safeParse(value).success;
 }
 
 export function isNullData(value: unknown): value is null {

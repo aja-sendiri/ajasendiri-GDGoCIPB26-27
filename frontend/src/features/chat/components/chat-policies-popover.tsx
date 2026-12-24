@@ -23,7 +23,7 @@ export function ChatPoliciesPopover({ policiesState }: ChatPoliciesPopoverProps)
           type="button"
           variant="ghost"
           size="sm"
-          className="h-9 min-h-9 cursor-pointer gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground hover:bg-primary/10 hover:text-primary md:h-7 md:min-h-7"
+          className="h-11 min-h-11 cursor-pointer gap-1.5 rounded-full border border-transparent bg-transparent px-2.5 text-xs text-muted-foreground transition-[border-color,background-color,color] duration-200 ease-in-out motion-reduce:transition-none hover:border-border hover:bg-muted/50 hover:text-foreground data-[state=open]:border-border data-[state=open]:bg-muted/50 md:h-7 md:min-h-7"
         >
           <ShieldCheckIcon className="size-3.5" aria-hidden="true" />
           <span>Izin Aktif</span>
@@ -75,7 +75,7 @@ export function ChatPoliciesPopover({ policiesState }: ChatPoliciesPopoverProps)
                       onClick={() => {
                         void revokePolicy(policy.action_type);
                       }}
-                      className="min-h-8 shrink-0 cursor-pointer gap-1 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed"
+                      className="min-h-11 shrink-0 cursor-pointer gap-1 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed md:min-h-8"
                     >
                       <Trash2Icon className="size-3" aria-hidden="true" />
                       Cabut

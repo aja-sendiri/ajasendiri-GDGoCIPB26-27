@@ -95,7 +95,6 @@ export function useChatPolicies(
         setPolicies((prev) => prev.filter((item) => item.action_type !== actionType));
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : 'Gagal mencabut izin aksi.');
-        throw err;
       } finally {
         setRevokingActionType(null);
       }

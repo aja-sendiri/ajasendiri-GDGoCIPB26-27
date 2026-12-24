@@ -1,5 +1,6 @@
 import { SearchIcon, SquarePenIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SheetClose } from '@/components/ui/sheet';
 import {
   InputGroup,
   InputGroupAddon,
@@ -58,15 +59,28 @@ export function ChatHistoryPanelMobile({
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
       <div className="flex shrink-0 flex-col gap-2.5 border-b border-border p-3">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onNewConversation}
-          className="min-h-11 w-full cursor-pointer justify-center gap-2"
-        >
-          <SquarePenIcon className="size-4" aria-hidden="true" />
-          <span>Percakapan Baru</span>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onNewConversation}
+            className="min-h-11 flex-1 cursor-pointer justify-center gap-2"
+          >
+            <SquarePenIcon className="size-4" aria-hidden="true" />
+            <span>Percakapan Baru</span>
+          </Button>
+          <SheetClose asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Tutup riwayat percakapan"
+              className="size-11 shrink-0 cursor-pointer"
+            >
+              <XIcon className="size-4" aria-hidden="true" />
+            </Button>
+          </SheetClose>
+        </div>
         <form onSubmit={handleSearchSubmit}>
           <InputGroup className="h-11 rounded-md border-border bg-background shadow-xs">
             <InputGroupAddon align="inline-start">
@@ -120,14 +134,14 @@ export function ChatHistoryPanelMobile({
                     <li key={conversation.id}>
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant={isActive ? 'default' : 'ghost'}
                         onClick={() => onSelectConversation(conversation.id)}
                         aria-current={isActive ? 'true' : undefined}
                         className={cn(
                           'h-auto min-h-11 w-full cursor-pointer justify-start rounded-sm px-3 py-2 text-left text-sm font-normal transition-colors',
                           isActive
-                            ? 'bg-primary font-medium text-primary-foreground hover:bg-primary hover:text-primary-foreground'
-                            : 'text-foreground hover:bg-primary/10 hover:text-primary',
+                            ? 'bg-primary font-medium text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground dark:hover:bg-primary/90 dark:hover:text-primary-foreground'
+                            : 'text-foreground hover:bg-primary/10 hover:text-primary dark:hover:bg-primary/15 dark:hover:text-primary',
                         )}
                       >
                         <span className="truncate">

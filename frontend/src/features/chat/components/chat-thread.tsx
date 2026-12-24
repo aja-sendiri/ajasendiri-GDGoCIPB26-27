@@ -6,7 +6,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from '@/components/ui/message-scroller';
-import { useChatTurnNavigation } from '../hooks/useChatTurnNavigation';
 import {
   isActiveRunStatus,
   type AgentRunStatus,
@@ -20,7 +19,6 @@ import { ChatDraftCard } from './chat-draft-card';
 import { ChatMessageItem } from './chat-message-item';
 import { ChatErrorAlert, ChatLoadingSpinner } from './chat-states';
 import { ChatTracePanel } from './chat-trace-panel';
-import { ChatTurnNavigator } from './chat-turn-navigator';
 
 export interface ChatThreadProps {
   readonly workspaceId: string | null;
@@ -64,15 +62,6 @@ export function ChatThread({
   onAnswerAskUser,
   onDraftDecision,
 }: ChatThreadProps) {
-  const {
-    viewportRef,
-    turns,
-    activeTurnId,
-    hoveredTurnId,
-    setHoveredTurnId,
-    handleSelectTurn,
-  } = useChatTurnNavigation(messages);
-
   if (loading && messages.length === 0) {
     return <ChatLoadingSpinner label="Memuat percakapan" />;
   }
@@ -99,14 +88,7 @@ export function ChatThread({
   return (
     <MessageScrollerProvider>
       <MessageScroller className="min-h-0 flex-1">
-        <ChatTurnNavigator
-          turns={turns}
-          activeTurnId={activeTurnId}
-          hoveredTurnId={hoveredTurnId}
-          onHoverTurn={setHoveredTurnId}
-          onSelectTurn={handleSelectTurn}
-        />
-        <MessageScrollerViewport ref={viewportRef} className="px-4 py-6 md:pl-11">
+        <MessageScrollerViewport className="px-4 py-6">
           <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 pb-[32dvh]">
             {messages.map((message, index) => {
               const isLatestAssistant =
@@ -181,7 +163,7 @@ export function ChatThread({
         <MessageScrollerButton
           direction="end"
           aria-label="Lompat ke pesan terbaru"
-          className="size-9 rounded-full shadow-md data-[direction=end]:bottom-28"
+          className="start-auto inset-s-auto end-4 size-9 translate-x-0 rounded-full shadow-md data-[direction=end]:bottom-32"
         />
       </MessageScroller>
     </MessageScrollerProvider>

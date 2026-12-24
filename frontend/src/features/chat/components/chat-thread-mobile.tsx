@@ -162,7 +162,7 @@ export function ChatThreadMobile({
         <MessageScrollerButton
           direction="end"
           aria-label="Lompat ke pesan terbaru"
-          className="min-h-11 min-w-11 rounded-full shadow-md"
+          className="start-auto inset-s-auto end-4 min-h-11 min-w-11 translate-x-0 rounded-full shadow-md data-[direction=end]:bottom-4"
         />
       </MessageScroller>
     </MessageScrollerProvider>

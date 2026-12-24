@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { HistoryIcon, Loader2Icon, SquarePenIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -7,6 +8,7 @@ import {
   type ConversationResource,
 } from '../types/schema';
 import { resolveFullChatTitle } from '../utils/chat-formatters';
+import { ChatSessionTitle } from './chat-session-title';
 
 export interface ChatHeaderMobileProps {
   readonly activeConversation: ConversationResource | null;
@@ -15,6 +17,7 @@ export interface ChatHeaderMobileProps {
   readonly isHistoryOpen: boolean;
   readonly onOpenHistory: () => void;
   readonly onNewConversation: () => void;
+  readonly onRenameConversation?: (conversationId: string, title: string) => Promise<void>;
 }
 
 export function ChatHeaderMobile({
@@ -24,15 +27,27 @@ export function ChatHeaderMobile({
   isHistoryOpen,
   onOpenHistory,
   onNewConversation,
+  onRenameConversation,
 }: ChatHeaderMobileProps) {
   const title =
     activeConversation !== null
       ? resolveFullChatTitle(activeConversation, messages)
       : 'Percakapan Baru';
   const isRunning = isActiveRunStatus(runStatus);
+  const activeId = activeConversation?.id ?? null;
+
+  const handleRename = useCallback(
+    async (nextTitle: string) => {
+      if (activeId === null || onRenameConversation === undefined) {
+        return;
+      }
+      await onRenameConversation(activeId, nextTitle);
+    },
+    [activeId, onRenameConversation],
+  );
 
   return (
-    <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-2">
+    <div className="relative flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-2">
       <Button
         type="button"
         variant="ghost"
@@ -40,14 +55,21 @@ export function ChatHeaderMobile({
         onClick={onOpenHistory}
         aria-expanded={isHistoryOpen}
         aria-label="Riwayat percakapan"
-        className="min-h-11 min-w-11 shrink-0 cursor-pointer rounded-full hover:bg-primary/15 hover:text-primary"
+        className="min-h-11 min-w-11 shrink-0 cursor-pointer rounded-lg hover:bg-primary/15 hover:text-primary"
       >
         <HistoryIcon aria-hidden="true" className="size-5" />
       </Button>
       <div className="flex min-w-0 flex-1 flex-col items-center">
-        <h2 className="max-w-full truncate text-center text-sm font-semibold leading-snug text-foreground">
-          {title}
-        </h2>
+        <ChatSessionTitle
+          title={title}
+          conversationId={activeId}
+          onRename={
+            activeId !== null && onRenameConversation !== undefined
+              ? handleRename
+              : undefined
+          }
+          compact
+        />
         {isRunning ? (
           <span
             aria-live="polite"
@@ -64,7 +86,7 @@ export function ChatHeaderMobile({
         size="icon"
         onClick={onNewConversation}
         aria-label="Percakapan baru"
-        className="min-h-11 min-w-11 shrink-0 cursor-pointer rounded-full hover:bg-primary/15 hover:text-primary"
+        className="min-h-11 min-w-11 shrink-0 cursor-pointer rounded-lg hover:bg-primary/15 hover:text-primary"
       >
         <SquarePenIcon aria-hidden="true" className="size-5" />
       </Button>

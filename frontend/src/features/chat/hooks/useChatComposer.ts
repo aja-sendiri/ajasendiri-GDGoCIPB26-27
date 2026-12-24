@@ -10,6 +10,10 @@ import {
   CHAT_MAX_MESSAGE_LENGTH,
   validateChatUploadFile,
 } from '../utils/chat-commands';
+import {
+  extractMentionedContextFiles,
+  mergeUniqueContextFiles,
+} from '../utils/chat-composer-triggers';
 
 export interface UseChatComposerOptions {
   readonly isStreaming: boolean;
@@ -167,7 +171,9 @@ export function useChatComposer({
       pendingLockRef.current = true;
       setIsSubmitting(true);
       setSubmitError(null);
-      const contextFiles = extractAttachedContextFiles(attachments);
+      const uploadedFiles = extractAttachedContextFiles(attachments);
+      const mentionedFiles = extractMentionedContextFiles(value);
+      const contextFiles = mergeUniqueContextFiles(uploadedFiles, mentionedFiles);
       try {
         await onSendMessage(trimmed, createIdempotencyKey(), contextFiles);
         setValue([]);
@@ -181,7 +187,7 @@ export function useChatComposer({
         setIsSubmitting(false);
       }
     },
-    [attachments, isStreaming, isUploadingFiles, onSendMessage],
+    [attachments, isStreaming, isUploadingFiles, onSendMessage, value],
   );
 
   const clearError = useCallback(() => {

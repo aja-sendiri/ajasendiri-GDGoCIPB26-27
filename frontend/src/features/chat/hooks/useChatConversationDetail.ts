@@ -79,7 +79,7 @@ export function useChatConversationDetail({
     setActiveConversation(null);
     setMessages([]);
     setDetailError(null);
-    setDetailLoading(false);
+    setDetailLoading(activeWorkspaceId !== null && conversationId !== null);
   }
 
   if (prevConversationId !== conversationId) {

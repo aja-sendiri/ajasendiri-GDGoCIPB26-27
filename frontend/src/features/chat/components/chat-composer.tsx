@@ -1,4 +1,9 @@
-import type { Attachment, ComposerValue } from '@mirayavandiepen/bricka';
+import type {
+  Attachment,
+  AutocompleteOptions,
+  ComposerValue,
+  Trigger,
+} from '@mirayavandiepen/bricka';
 import { ChatComposerPrimitive } from '@/components/custom/chat-composer-primitive';
 import { cn } from '@/lib/utils';
 import type { UseChatPoliciesResult } from '../hooks/useChatPolicies';
@@ -16,6 +21,8 @@ export interface ChatComposerProps {
   readonly attachments: Attachment[];
   readonly onAttachmentsChange: (attachments: Attachment[]) => void;
   readonly onFiles: (files: File[]) => void;
+  readonly triggers?: Trigger[];
+  readonly autocomplete?: AutocompleteOptions;
   readonly duplicateWarning?: string | null;
   readonly mode: AgentMode;
   readonly onModeChange: (mode: AgentMode) => void;
@@ -39,6 +46,8 @@ export function ChatComposer({
   attachments,
   onAttachmentsChange,
   onFiles,
+  triggers,
+  autocomplete,
   duplicateWarning = null,
   mode,
   onModeChange,
@@ -70,7 +79,7 @@ export function ChatComposer({
         ) : null}
         <ChatComposerPrimitive
           maxLength={CHAT_MAX_MESSAGE_LENGTH}
-          placeholder="Tulis pesan..."
+          placeholder="@ untuk file, / untuk skills"
           disabled={disabled || isSubmitting || isCancelling}
           isStreaming={isStreaming}
           submitDisabled={isOverLimit || isSubmitting}
@@ -80,10 +89,12 @@ export function ChatComposer({
           onAttachmentsChange={onAttachmentsChange}
           acceptFiles={CHAT_ACCEPTED_FILE_TYPES}
           onFiles={onFiles}
+          triggers={triggers}
+          autocomplete={autocomplete}
           onSubmitText={onSubmitText}
           onStop={onStop}
           footerStart={
-            <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
               <ChatModeSelector
                 mode={mode}
                 onModeChange={onModeChange}

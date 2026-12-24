@@ -110,7 +110,7 @@ function HighlightedCodePanel({
           <CodeBlockCopyButton
             value={code}
             aria-label="Salin kode"
-            className="min-h-8 min-w-8"
+            className="min-h-11 min-w-11 md:min-h-8 md:min-w-8"
           />
         </CodeBlockActions>
       </CodeBlockHeader>

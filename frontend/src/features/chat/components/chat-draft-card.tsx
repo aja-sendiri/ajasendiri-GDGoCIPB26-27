@@ -57,7 +57,13 @@ export function ChatDraftCard({
   workspaceId = null,
   onDecisionComplete,
 }: ChatDraftCardProps) {
-  const [status, setStatus] = useState<string | null>(draft.status ?? 'pending_review');
+  const propStatus = draft.status ?? 'pending_review';
+  const [status, setStatus] = useState<string | null>(propStatus);
+  const [prevPropStatus, setPrevPropStatus] = useState<string | null>(propStatus);
+  if (prevPropStatus !== propStatus) {
+    setPrevPropStatus(propStatus);
+    setStatus(propStatus);
+  }
   const [showRejectInput, setShowRejectInput] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -170,6 +176,7 @@ export function ChatDraftCard({
               <Input
                 value={rejectReason}
                 onChange={(event) => setRejectReason(event.target.value)}
+                maxLength={500}
                 placeholder="Alasan penolakan (opsional)..."
                 aria-label="Alasan penolakan"
                 disabled={submitting}
