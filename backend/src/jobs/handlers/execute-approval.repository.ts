@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { approvalActionTypeSchema, approvalStatusSchema } from '../../modules/approvals/approvals.request.js';
 import { getJobSqlClient } from '../job-queue.js';
-import { createBunSqlExecutor } from '../postgres-job-queue.js';
+import { createBunSqlExecutor, createPostgresJobQueue } from '../postgres-job-queue.js';
 import type {
   ApprovalExecutorRepository,
   ApprovalExecutorTx,
@@ -189,6 +189,14 @@ export function buildExecutorTx(
           input.body,
         ],
       );
+    },
+
+    async enqueueContactEmail(draft) {
+      await createPostgresJobQueue(txExecutor).enqueueSendEmail({
+        draft_id: draft.id,
+        user_id: draft.user_id,
+        workspace_id: draft.workspace_id,
+      });
     },
   };
 }

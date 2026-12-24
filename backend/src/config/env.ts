@@ -11,6 +11,10 @@ export interface EnvConfig {
   readonly supabaseServiceRoleKey: string;
   readonly authVerifyMode: AuthVerifyMode;
   readonly appEncryptionKey: string;
+  readonly gmailUser: string;
+  readonly gmailAppPassword: string;
+  readonly googleClientId: string;
+  readonly googleClientSecret: string;
   readonly aiProvider: AiProvider;
   readonly aiBaseUrl: string;
   readonly aiApiKey: string;
@@ -162,6 +166,10 @@ export function loadEnvConfig(source: NodeJS.ProcessEnv = process.env): EnvConfi
     supabaseServiceRoleKey: source.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '',
     authVerifyMode: parseAuthVerifyMode(source.AUTH_VERIFY_MODE),
     appEncryptionKey: parseAppEncryptionKey(source.APP_ENCRYPTION_KEY),
+    gmailUser: source.GMAIL_USER?.trim() ?? '',
+    gmailAppPassword: source.GMAIL_APP_PASSWORD?.replace(/\s+/g, '') ?? '',
+    googleClientId: source.GOOGLE_CLIENT_ID?.trim() ?? '',
+    googleClientSecret: source.GOOGLE_CLIENT_SECRET?.trim() ?? '',
     aiProvider: parseAiProvider(source.AI_PROVIDER),
     aiBaseUrl: parseAiBaseUrl(source.AI_BASE_URL),
     aiApiKey: source.AI_API_KEY?.trim() ?? '',

@@ -177,6 +177,10 @@ async function executeRecordMutation(
   });
 }
 
+function isEmailFollowup(channel: unknown): boolean {
+  return typeof channel !== 'string' || ['', 'email'].includes(channel.trim().toLowerCase());
+}
+
 async function dispatchByActionType(
   tx: ApprovalExecutorTx,
   draft: ExecutableDraftRow,
@@ -194,12 +198,17 @@ async function dispatchByActionType(
       return;
     case 'purchase_order_draft':
       await executePurchaseOrderDraft(tx, draft, executedAt);
+      await tx.enqueueContactEmail(draft);
       return;
     case 'invoice_draft':
       await executeInvoiceDraft(tx, draft, executedAt);
+      await tx.enqueueContactEmail(draft);
       return;
     case 'followup_message':
       await executeFollowupMessage(tx, draft, executedAt);
+      if (isEmailFollowup(draft.payload.channel)) {
+        await tx.enqueueContactEmail(draft);
+      }
       return;
     default: {
       const exhaustiveCheck: never = draft.action_type;

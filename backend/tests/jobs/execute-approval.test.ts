@@ -53,6 +53,7 @@ function createFakeExecutorRepo(
   const movements: StockMovementInsertInput[] = [];
   const auditLogs: AuditLogInputDto[] = [];
   const notifications: NotificationInsertInput[] = [];
+  const queuedEmails: string[] = [];
   let failOnTransaction = false;
   let failMidTransaction = false;
   let markFailedCalls = 0;
@@ -162,6 +163,9 @@ function createFakeExecutorRepo(
         async insertNotification(input) {
           notifications.push(input);
         },
+        async enqueueContactEmail(draft) {
+          queuedEmails.push(draft.id);
+        },
       };
 
       try {
@@ -206,6 +210,7 @@ function createFakeExecutorRepo(
     movements,
     auditLogs,
     notifications,
+    queuedEmails,
     getMarkFailedCalls: () => markFailedCalls,
     triggerInfraError: () => {
       failOnTransaction = true;
@@ -276,7 +281,7 @@ describe('post-approval executor', () => {
     expect(adjEnv.transactions.get('d-adj')?.type).toBe('adjustment');
   });
 
-  test('executes purchase_order_draft, invoice_draft, and followup_message without external sending', async () => {
+  test('executes purchase_order_draft, invoice_draft, and followup_message and queues their emails', async () => {
     const env = createFakeExecutorRepo([
       makeDraft({ id: 'd-po', action_type: 'purchase_order_draft', title: 'PO Supplier' }),
       makeDraft({ id: 'd-inv', action_type: 'invoice_draft', title: 'Invoice A' }),
@@ -308,6 +313,23 @@ describe('post-approval executor', () => {
     expect(env.notifications.length).toBe(3);
     expect(env.notifications[2]?.channel).toBe('in_app');
     expect(env.notifications[2]?.body).toContain('mohon konfirmasi pembayaran');
+    expect(env.queuedEmails).toEqual(['d-po', 'd-inv', 'd-fu']);
+  });
+
+  test('does not queue emails for stock records or non-email followups', async () => {
+    const env = createFakeExecutorRepo([
+      makeDraft({ id: 'd-rec', action_type: 'record_purchase', payload: {} }),
+      makeDraft({
+        id: 'd-wa',
+        action_type: 'followup_message',
+        payload: { channel: 'whatsapp', message: 'Halo' },
+      }),
+    ]);
+    await executeApprovalDraft('d-rec', OWNER_ID, WORKSPACE_A, env.repo);
+    await executeApprovalDraft('d-wa', OWNER_ID, WORKSPACE_A, env.repo);
+    expect(env.drafts.get('d-rec')?.status).toBe('executed');
+    expect(env.drafts.get('d-wa')?.status).toBe('executed');
+    expect(env.queuedEmails).toEqual([]);
   });
 
   test('transitions missing, cross-tenant, and cross-workspace product plus insufficient stock to failed', async () => {

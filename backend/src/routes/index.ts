@@ -8,6 +8,7 @@ import { notificationsRoute } from '../modules/notifications/notifications.route
 import { auditLogsRoute } from '../modules/audit-logs/audit-logs.route.js';
 import { workspacesRoute } from '../modules/workspaces/workspaces.route.js';
 import { backgroundJobsRoute } from '../modules/background-jobs/background-jobs.route.js';
+import { gmailRoute } from '../modules/gmail/gmail.route.js';
 
 export const apiRoutes = new Hono();
 
@@ -20,3 +21,4 @@ apiRoutes.route('/notifications', notificationsRoute);
 apiRoutes.route('/audit-logs', auditLogsRoute);
 apiRoutes.route('/workspaces', workspacesRoute);
 apiRoutes.route('/background-jobs', backgroundJobsRoute);
+apiRoutes.route('/gmail', gmailRoute);

@@ -6,7 +6,7 @@ export const supabase: SupabaseClient | null =
     ? createClient(env.supabaseUrl, env.supabaseAnonKey, {
         auth: {
           flowType: 'pkce',
-          detectSessionInUrl: true,
+          detectSessionInUrl: globalThis.location?.pathname !== '/settings/gmail',
           persistSession: true,
           autoRefreshToken: true,
         },
