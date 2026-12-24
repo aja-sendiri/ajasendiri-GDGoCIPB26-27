@@ -3,9 +3,13 @@ import { cn } from '@/lib/utils';
 
 export interface ChatFileDropOverlayProps {
   readonly visible: boolean;
+  readonly label?: string;
 }
 
-export function ChatFileDropOverlay({ visible }: ChatFileDropOverlayProps) {
+export function ChatFileDropOverlay({
+  visible,
+  label = 'Lepas file untuk melampirkan',
+}: ChatFileDropOverlayProps) {
   return (
     <div
       aria-hidden={!visible}
@@ -18,9 +22,7 @@ export function ChatFileDropOverlay({ visible }: ChatFileDropOverlayProps) {
         <div className="flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
           <UploadCloudIcon className="size-5" aria-hidden="true" />
         </div>
-        <p className="text-sm font-medium text-foreground">
-          Lepas file untuk melampirkan
-        </p>
+        <p className="text-sm font-medium text-foreground">{label}</p>
       </div>
     </div>
   );
