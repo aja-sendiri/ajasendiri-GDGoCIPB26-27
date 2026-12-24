@@ -35,7 +35,10 @@ import {
   listApprovalsWithMeta,
   retryFailedApproval,
 } from '../../src/modules/approvals/approvals.service.js';
-import { buildRetryJobIdempotencyKey } from '../../src/modules/approvals/approvals.transactions.js';
+import {
+  buildRetryJobIdempotencyKey,
+  decideApprovalInTransaction,
+} from '../../src/modules/approvals/approvals.transactions.js';
 
 const OWNER_ID = '22222222-2222-4222-8222-222222222222';
 const OTHER_USER_ID = '44444444-4444-4444-8444-444444444444';
@@ -994,5 +997,79 @@ describe('approvals module', () => {
     );
     expect(txSource).toContain('public.chat_session_policies');
     expect(txSource).toContain('public.workspace_action_policies');
+  });
+
+  test('decideApprovalInTransaction returns 400 for session scope without session_id', async () => {
+    const queries: string[] = [];
+    const { queue, enqueued } = createFakeQueue();
+    const auditEntry: AuditLogInputDto = {
+      user_id: OWNER_ID,
+      workspace_id: WORKSPACE_A,
+      entity_type: 'action_draft',
+      entity_id: DRAFT_ID,
+      event: 'approval_approved',
+      metadata: { decision: 'approve', permission_scope: 'session' },
+    };
+
+    const txWithoutSession = {
+      async query(text: string) {
+        queries.push(text);
+        if (text.includes('update public.action_drafts')) {
+          return [makeDraftRow({ status: 'approved', session_id: null })];
+        }
+        return [];
+      },
+    };
+
+    await expect(
+      decideApprovalInTransaction(
+        txWithoutSession,
+        DRAFT_ID,
+        'approved',
+        '2026-12-24T10:00:00.000Z',
+        OWNER_ID,
+        WORKSPACE_A,
+        auditEntry,
+        queue,
+        null,
+        'session',
+      ),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(queries.some((q) => q.includes('insert into public.audit_logs'))).toBe(false);
+    expect(queries.some((q) => q.includes('public.chat_session_policies'))).toBe(false);
+    expect(enqueued).toHaveLength(0);
+
+    const sessionQueries: string[] = [];
+    const txWithSession = {
+      async query(text: string) {
+        sessionQueries.push(text);
+        if (text.includes('update public.action_drafts')) {
+          return [
+            makeDraftRow({
+              status: 'approved',
+              session_id: '77777777-7777-4777-8777-777777777777',
+            }),
+          ];
+        }
+        return [];
+      },
+    };
+
+    const approved = await decideApprovalInTransaction(
+      txWithSession,
+      DRAFT_ID,
+      'approved',
+      '2026-12-24T10:00:00.000Z',
+      OWNER_ID,
+      WORKSPACE_A,
+      auditEntry,
+      queue,
+      null,
+      'session',
+    );
+    expect(approved?.status).toBe('approved');
+    expect(sessionQueries.some((q) => q.includes('insert into public.audit_logs'))).toBe(true);
+    expect(sessionQueries.some((q) => q.includes('public.chat_session_policies'))).toBe(true);
+    expect(enqueued).toHaveLength(1);
   });
 });
