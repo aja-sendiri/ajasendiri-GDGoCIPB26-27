@@ -18,6 +18,8 @@ export type ApprovalActionType =
 
 export type ApprovalDecisionType = 'approve' | 'reject';
 
+export type ApprovalPermissionScope = 'once' | 'session' | 'always';
+
 export type ApprovalRiskLevel = 'low' | 'medium' | 'high';
 
 export interface ApprovalStatusCountsDto {
@@ -80,6 +82,7 @@ export interface CreateApprovalDto {
 export interface ApprovalDecisionDto {
   readonly decision: ApprovalDecisionType;
   readonly decision_note?: string | null | undefined;
+  readonly permission_scope?: ApprovalPermissionScope | undefined;
 }
 
 export interface ActionDraftRowDto {
@@ -175,6 +178,7 @@ export interface ApprovalsRepository {
     auditEntry: AuditLogInputDto,
     jobQueue?: JobQueue,
     rejectionReason?: string | null,
+    permissionScope?: ApprovalPermissionScope,
   ): Promise<ActionDraftRowDto | null>;
   retryFailedWithOutbox?(
     id: string,

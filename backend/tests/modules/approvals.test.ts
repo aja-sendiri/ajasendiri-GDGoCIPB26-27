@@ -886,4 +886,113 @@ describe('approvals module', () => {
     expect(txSource).toContain('execution_error = null');
     expect(txSource).toContain('buildRetryJobIdempotencyKey');
   });
+
+  test('decideApproval validates and forwards permission_scope for approved decisions', async () => {
+    const capturedScopes: Array<string | undefined> = [];
+    const base = createFakeRepo([
+      makeDraftRow({ session_id: '77777777-7777-4777-8777-777777777777' }),
+    ]);
+    const repo: ApprovalsRepository = {
+      ...base.repo,
+      async decideWithOutbox(
+        id,
+        nextStatus,
+        reviewedAt,
+        userId,
+        workspaceId,
+        auditEntry,
+        jobQueue,
+        rejectionReason,
+        permissionScope,
+      ) {
+        capturedScopes.push(permissionScope);
+        return base.repo.decideWithOutbox(
+          id,
+          nextStatus,
+          reviewedAt,
+          userId,
+          workspaceId,
+          auditEntry,
+          jobQueue,
+          rejectionReason,
+          permissionScope,
+        );
+      },
+    };
+    const { queue } = createFakeQueue();
+
+    await decideApproval(
+      DRAFT_ID,
+      { decision: 'approve', permission_scope: 'session' },
+      OWNER_ID,
+      WORKSPACE_A,
+      repo,
+      queue,
+    );
+    expect(capturedScopes).toEqual(['session']);
+    expect(base.auditLogs[0]?.metadata.permission_scope).toBe('session');
+
+    const rejectEnv = createFakeRepo([makeDraftRow()]);
+    const rejectScopes: Array<string | undefined> = [];
+    const rejectRepo: ApprovalsRepository = {
+      ...rejectEnv.repo,
+      async decideWithOutbox(
+        id,
+        nextStatus,
+        reviewedAt,
+        userId,
+        workspaceId,
+        auditEntry,
+        jobQueue,
+        rejectionReason,
+        permissionScope,
+      ) {
+        rejectScopes.push(permissionScope);
+        return rejectEnv.repo.decideWithOutbox(
+          id,
+          nextStatus,
+          reviewedAt,
+          userId,
+          workspaceId,
+          auditEntry,
+          jobQueue,
+          rejectionReason,
+          permissionScope,
+        );
+      },
+    };
+    await decideApproval(
+      DRAFT_ID,
+      { decision: 'reject', permission_scope: 'always' },
+      OWNER_ID,
+      WORKSPACE_A,
+      rejectRepo,
+      queue,
+    );
+    expect(rejectScopes).toEqual([undefined]);
+
+    const parserApp = new Hono();
+    parserApp.onError(errorHandler);
+    parserApp.patch('/approvals/:id/decision', async (c) => {
+      parseApprovalIdParam(c);
+      return c.json(await parseApprovalDecisionRequest(c));
+    });
+    expect(
+      (
+        await parserApp.request(`/approvals/${DRAFT_ID}/decision`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ decision: 'approve', permission_scope: 'forever' }),
+        })
+      ).status,
+    ).toBe(400);
+
+    const { readFile } = await import('node:fs/promises');
+    const txSource = await readFile(
+      new URL('../../src/modules/approvals/approvals.transactions.ts', import.meta.url),
+      'utf8',
+    );
+    expect(txSource).toContain('public.chat_session_policies');
+    expect(txSource).toContain('public.workspace_action_policies');
+  });
 });

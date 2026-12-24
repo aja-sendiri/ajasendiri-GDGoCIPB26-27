@@ -1,7 +1,11 @@
 import type { JobQueue } from '../../jobs/job-queue.dto.js';
 import { getJobQueue, getJobSqlClient } from '../../jobs/job-queue.js';
 import { createBunSqlExecutor } from '../../jobs/postgres-job-queue.js';
-import type { ActionDraftRowDto, AuditLogInputDto } from './approvals.dto.js';
+import type {
+  ActionDraftRowDto,
+  ApprovalPermissionScope,
+  AuditLogInputDto,
+} from './approvals.dto.js';
 import { ACTION_DRAFT_COLUMNS, parseActionDraftRow } from './approvals.mapper.js';
 
 export function buildRetryJobIdempotencyKey(draftId: string, retryCount: number): string {
@@ -17,6 +21,7 @@ export async function decideApprovalWithOutbox(
   auditEntry: AuditLogInputDto,
   jobQueue?: JobQueue,
   rejectionReason: string | null = null,
+  permissionScope?: ApprovalPermissionScope,
 ): Promise<ActionDraftRowDto | null> {
   const sql = getJobSqlClient();
   const queue = jobQueue ?? getJobQueue();
@@ -57,6 +62,26 @@ export async function decideApprovalWithOutbox(
     );
 
     if (nextStatus === 'approved') {
+      if (
+        permissionScope === 'session' &&
+        updated.session_id !== undefined &&
+        updated.session_id !== null
+      ) {
+        await txExecutor.query(
+          `insert into public.chat_session_policies (user_id, workspace_id, conversation_id, action_type)
+           values ($1, $2, $3, $4)
+           on conflict (conversation_id, action_type) do nothing`,
+          [updated.user_id, updated.workspace_id, updated.session_id, updated.action_type],
+        );
+      } else if (permissionScope === 'always') {
+        await txExecutor.query(
+          `insert into public.workspace_action_policies (user_id, workspace_id, action_type, allow_mode)
+           values ($1, $2, $3, 'always')
+           on conflict (workspace_id, action_type) do update set updated_at = now()`,
+          [updated.user_id, updated.workspace_id, updated.action_type],
+        );
+      }
+
       await queue.enqueueApprovedAction(
         {
           draft_id: updated.id,
