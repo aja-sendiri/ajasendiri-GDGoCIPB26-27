@@ -62,6 +62,30 @@ export function upsertConversation(
   );
 }
 
+export interface UndoChatResult {
+  readonly remainingMessages: readonly ChatMessageResource[];
+  readonly restoredContent: string | null;
+}
+
+export function undoMessagesFromId(
+  messages: readonly ChatMessageResource[],
+  messageId: string,
+): UndoChatResult {
+  const targetIndex = messages.findIndex(
+    (message) => message.id === messageId && message.role === 'user',
+  );
+  if (targetIndex === -1) {
+    return {
+      remainingMessages: messages,
+      restoredContent: null,
+    };
+  }
+  return {
+    remainingMessages: messages.slice(0, targetIndex),
+    restoredContent: messages[targetIndex]?.content ?? null,
+  };
+}
+
 export function appendOptimisticUserMessage(
   messages: readonly ChatMessageResource[],
   conversationId: string,

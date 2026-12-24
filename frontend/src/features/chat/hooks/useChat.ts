@@ -1,7 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { enqueueMessage } from '../api/enqueueMessage';
-import { getConversationById } from '../api/getConversationById';
-import { uploadContextFile } from '../api/uploadContextFile';
 import type {
   AgentRunStatus,
   ChatDraftSummary,
@@ -9,11 +6,19 @@ import type {
   ChatTraceStep,
   ConversationResource,
 } from '../types/schema';
-import { truncateAutoTitle } from '../utils/chat-formatters';
-import { extractDraftSummaries } from '../utils/chat-part-mapper';
+import {
+  formatConversationTranscript,
+  truncateAutoTitle,
+} from '../utils/chat-formatters';
+import {
+  buildMockAssistantReply,
+  createMockUploadResult,
+  MOCK_CONVERSATION_SEEDS,
+} from '../utils/chat-mock-data';
 import {
   appendOptimisticUserMessage,
   readRailOpenPreference,
+  undoMessagesFromId,
   writeRailOpenPreference,
 } from './chat-state';
 import { useChatComposer, type UseChatComposerResult } from './useChatComposer';
@@ -21,7 +26,6 @@ import {
   useChatConversations,
   type UseChatConversationsResult,
 } from './useChatConversations';
-import { useChatStream } from './useChatStream';
 import { useChatUrlState } from './useChatUrlState';
 
 export interface UseChatOptions {
@@ -50,251 +54,210 @@ export interface UseChatResult {
   readonly setHistorySheetOpen: (open: boolean) => void;
   readonly selectConversation: (conversationId: string) => void;
   readonly startNewConversation: () => void;
+  readonly renameConversation: (conversationId: string, title: string) => void;
+  readonly copyConversation: (conversationId: string) => Promise<void>;
+  readonly deleteConversation: (conversationId: string) => void;
+  readonly undoTarget: ChatMessageResource | null;
+  readonly requestUndo: (message: ChatMessageResource) => void;
+  readonly cancelUndo: () => void;
+  readonly confirmUndo: () => void;
   readonly retryLoadConversation: () => void;
   readonly stopRun: () => Promise<void>;
 }
 
+const EMPTY_TRACE_STEPS: readonly ChatTraceStep[] = [];
+const EMPTY_DRAFTS: readonly ChatDraftSummary[] = [];
+
+function createMockUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `22222222-2222-4222-8222-${Date.now().toString().padStart(12, '0').slice(-12)}`;
+}
+
 export function useChat({
   activeWorkspaceId,
-  onDraftCreated,
 }: UseChatOptions): UseChatResult {
   const urlState = useChatUrlState();
   const conversationsState = useChatConversations(activeWorkspaceId);
+
+  const messagesByConversationRef = useRef<Map<string, readonly ChatMessageResource[]>>(
+    new Map(
+      MOCK_CONVERSATION_SEEDS.map((entry) => [
+        entry.conversation.id,
+        entry.messages,
+      ]),
+    ),
+  );
 
   const [activeConversation, setActiveConversation] =
     useState<ConversationResource | null>(null);
   const [messages, setMessages] = useState<readonly ChatMessageResource[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [runStatus, setRunStatus] = useState<AgentRunStatus | null>(null);
+  const [isStreaming, setIsStreaming] = useState(false);
   const [isRailOpen, setIsRailOpen] = useState<boolean>(() => readRailOpenPreference());
   const [isHistorySheetOpen, setHistorySheetOpen] = useState(false);
+  const [undoTarget, setUndoTarget] = useState<ChatMessageResource | null>(null);
 
-  const prevWorkspaceRef = useRef<string | null>(activeWorkspaceId);
-  const [prevWorkspaceState, setPrevWorkspaceState] = useState<string | null>(
-    activeWorkspaceId,
-  );
   const [prevConversationIdState, setPrevConversationIdState] = useState<string | null>(
     urlState.conversationId,
   );
+  const skipNextLoadIdRef = useRef<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(urlState.conversationId);
-  const skipNextFetchIdRef = useRef<string | null>(null);
-  const loadRunSnapshotRef = useRef<
-    ((
-      run: NonNullable<Awaited<ReturnType<typeof getConversationById>>['latest_run']>,
-      signal?: AbortSignal,
-    ) => Promise<void>) | null
-  >(null);
-  const retryAbortRef = useRef<AbortController | null>(null);
+  const loadTimerRef = useRef<number | null>(null);
+  const replyTimerRef = useRef<number | null>(null);
 
-  if (prevWorkspaceState !== activeWorkspaceId) {
-    setPrevWorkspaceState(activeWorkspaceId);
-    setActiveConversation(null);
-    setMessages([]);
-    setDetailError(null);
-  }
+  useEffect(() => {
+    activeConversationIdRef.current = urlState.conversationId;
+  }, [urlState.conversationId]);
 
   if (prevConversationIdState !== urlState.conversationId) {
     setPrevConversationIdState(urlState.conversationId);
+    setUndoTarget(null);
     if (urlState.conversationId === null) {
       setActiveConversation(null);
       setMessages([]);
       setDetailError(null);
       setDetailLoading(false);
     } else if (activeConversation?.id !== urlState.conversationId) {
+      setMessages([]);
       setDetailLoading(true);
       setDetailError(null);
     }
   }
 
-  useEffect(() => {
-    activeConversationIdRef.current = urlState.conversationId;
-  }, [urlState.conversationId]);
-
-  const fetchConversationDetail = useCallback(
-    async (
-      conversationId: string,
-      workspaceId: string,
-      options?: { readonly signal?: AbortSignal; readonly syncRun?: boolean },
-    ) => {
-      const syncRun = options?.syncRun ?? true;
-      if (syncRun) {
-        setDetailLoading(true);
-      }
-      setDetailError(null);
-      try {
-        const detail = await getConversationById({
-          id: conversationId,
-          limit: 50,
-          workspaceId,
-          signal: options?.signal,
-        });
-        if (
-          options?.signal?.aborted ||
-          activeConversationIdRef.current !== conversationId
-        ) {
-          return;
-        }
-        setActiveConversation(detail.conversation);
-        setMessages(detail.messages);
-        conversationsState.upsertItem(detail.conversation);
-        if (syncRun && detail.latest_run !== null && loadRunSnapshotRef.current !== null) {
-          await loadRunSnapshotRef.current(detail.latest_run, options?.signal);
-        }
-      } catch (err: unknown) {
-        if (
-          options?.signal?.aborted ||
-          (err instanceof Error && err.name === 'AbortError')
-        ) {
-          return;
-        }
-        const message =
-          err instanceof Error ? err.message : 'Gagal memuat isi percakapan.';
-        setDetailError(message);
-      } finally {
-        if (!options?.signal?.aborted && syncRun) {
-          setDetailLoading(false);
-        }
-      }
-    },
-    [conversationsState],
-  );
-
-  const { upsertItem } = conversationsState;
-  const { clearConversationId } = urlState;
-
-  const stream = useChatStream({
-    activeWorkspaceId,
-    onDraftCreated,
-    onRunFinished: (conversationId) => {
-      if (activeWorkspaceId === null) {
-        return;
-      }
-      void fetchConversationDetail(conversationId, activeWorkspaceId, {
-        syncRun: false,
-      });
-    },
-  });
-  const { resetStream, loadRunSnapshot } = stream;
-
-  useEffect(() => {
-    loadRunSnapshotRef.current = loadRunSnapshot;
-  }, [loadRunSnapshot]);
-
-  useEffect(() => {
-    if (prevWorkspaceRef.current === activeWorkspaceId) {
-      return;
+  const clearMockTimers = useCallback(() => {
+    if (loadTimerRef.current !== null) {
+      window.clearTimeout(loadTimerRef.current);
+      loadTimerRef.current = null;
     }
-    prevWorkspaceRef.current = activeWorkspaceId;
-    clearConversationId(true);
-    resetStream();
-  }, [activeWorkspaceId, clearConversationId, resetStream]);
+    if (replyTimerRef.current !== null) {
+      window.clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearMockTimers, [clearMockTimers]);
+
+  const { conversations, upsertItem } = conversationsState;
 
   useEffect(() => {
     const conversationId = urlState.conversationId;
-    if (activeWorkspaceId === null || conversationId === null) {
-      if (conversationId === null) {
-        resetStream();
-      }
+    if (conversationId === null) {
+      return;
+    }
+    if (skipNextLoadIdRef.current === conversationId) {
+      skipNextLoadIdRef.current = null;
       return;
     }
 
-    if (skipNextFetchIdRef.current === conversationId) {
-      skipNextFetchIdRef.current = null;
-      return;
+    const foundConversation =
+      conversations.find((item) => item.id === conversationId) ?? null;
+    const foundMessages =
+      messagesByConversationRef.current.get(conversationId) ?? [];
+
+    if (loadTimerRef.current !== null) {
+      window.clearTimeout(loadTimerRef.current);
     }
 
-    const controller = new AbortController();
-    let active = true;
-    getConversationById({
-      id: conversationId,
-      limit: 50,
-      workspaceId: activeWorkspaceId,
-      signal: controller.signal,
-    })
-      .then(async (detail) => {
-        if (!active || controller.signal.aborted || activeConversationIdRef.current !== conversationId) {
-          return;
-        }
-        setActiveConversation(detail.conversation);
-        setMessages(detail.messages);
+    loadTimerRef.current = window.setTimeout(() => {
+      loadTimerRef.current = null;
+      if (foundConversation === null) {
+        setActiveConversation(null);
+        setMessages([]);
+        setDetailError('Percakapan tidak ditemukan pada data simulasi.');
+      } else {
+        setActiveConversation(foundConversation);
+        setMessages(foundMessages);
         setDetailError(null);
-        upsertItem(detail.conversation);
-        if (detail.latest_run !== null && loadRunSnapshotRef.current !== null) {
-          await loadRunSnapshotRef.current(detail.latest_run, controller.signal);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!active || controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
-          return;
-        }
-        const message =
-          err instanceof Error ? err.message : 'Gagal memuat isi percakapan.';
-        setDetailError(message);
-      })
-      .finally(() => {
-        if (active && !controller.signal.aborted) {
-          setDetailLoading(false);
-        }
-      });
+      }
+      setDetailLoading(false);
+    }, 160);
 
     return () => {
-      active = false;
-      controller.abort();
+      if (loadTimerRef.current !== null) {
+        window.clearTimeout(loadTimerRef.current);
+        loadTimerRef.current = null;
+      }
     };
-  }, [activeWorkspaceId, resetStream, upsertItem, urlState.conversationId]);
+  }, [conversations, urlState.conversationId]);
 
   const handleSendMessage = useCallback(
-    async (content: string, idempotencyKey: string) => {
-      if (activeWorkspaceId === null) {
-        throw new Error('Workspace aktif belum tersedia.');
-      }
+    async (content: string) => {
+      let targetConversation =
+        urlState.conversationId !== null
+          ? conversations.find((item) => item.id === urlState.conversationId) ??
+            activeConversation
+          : null;
 
-      let targetConversationId = urlState.conversationId;
-      if (targetConversationId === null) {
+      if (targetConversation === null) {
         const created = await conversationsState.createNew(truncateAutoTitle(content));
-        targetConversationId = created.id;
-        skipNextFetchIdRef.current = created.id;
+        targetConversation = created;
+        skipNextLoadIdRef.current = created.id;
         activeConversationIdRef.current = created.id;
         setActiveConversation(created);
         setMessages([]);
         urlState.selectConversationId(created.id);
       }
 
-      const enqueued = await enqueueMessage({
-        conversationId: targetConversationId,
+      const conversationId = targetConversation.id;
+      const userMessageId = createMockUuid();
+      const currentList = messagesByConversationRef.current.get(conversationId) ?? [];
+      const withUser = appendOptimisticUserMessage(
+        currentList,
+        conversationId,
+        userMessageId,
         content,
-        idempotencyKey,
-        workspaceId: activeWorkspaceId,
-      });
-
-      setMessages((prev) =>
-        appendOptimisticUserMessage(
-          prev,
-          enqueued.conversation_id,
-          enqueued.message_id,
-          content,
-        ),
       );
-      stream.startStream(enqueued.run_id, enqueued.conversation_id, enqueued.status, 0);
+      messagesByConversationRef.current.set(conversationId, withUser);
+      setMessages(withUser);
+
+      const updatedConv: ConversationResource = {
+        ...targetConversation,
+        updated_at: new Date().toISOString(),
+      };
+      setActiveConversation(updatedConv);
+      upsertItem(updatedConv);
+
+      setRunStatus('running');
+      setIsStreaming(true);
+
+      if (replyTimerRef.current !== null) {
+        window.clearTimeout(replyTimerRef.current);
+      }
+      replyTimerRef.current = window.setTimeout(() => {
+        replyTimerRef.current = null;
+        const replyText = buildMockAssistantReply(content);
+        const assistantMessage: ChatMessageResource = {
+          id: createMockUuid(),
+          conversation_id: conversationId,
+          role: 'assistant',
+          content: replyText,
+          parts: [{ type: 'text', text: replyText }],
+          created_at: new Date().toISOString(),
+        };
+        const latest = messagesByConversationRef.current.get(conversationId) ?? withUser;
+        const nextMessages = [...latest, assistantMessage];
+        messagesByConversationRef.current.set(conversationId, nextMessages);
+        if (activeConversationIdRef.current === conversationId) {
+          setMessages(nextMessages);
+          setRunStatus('completed');
+          setIsStreaming(false);
+        }
+      }, 420);
     },
-    [activeWorkspaceId, conversationsState, stream, urlState],
+    [activeConversation, conversations, conversationsState, upsertItem, urlState],
   );
 
   const handleUploadFile = useCallback(
-    async (file: File) => {
-      if (activeWorkspaceId === null) {
-        throw new Error('Workspace aktif belum tersedia.');
-      }
-      return uploadContextFile({
-        file,
-        workspaceId: activeWorkspaceId,
-      });
-    },
+    async (file: File) => createMockUploadResult(file, activeWorkspaceId),
     [activeWorkspaceId],
   );
 
   const composer = useChatComposer({
-    isStreaming: stream.isStreaming,
+    isStreaming,
     onSendMessage: handleSendMessage,
     onUploadFile: handleUploadFile,
   });
@@ -316,38 +279,130 @@ export function useChat({
   );
 
   const startNewConversation = useCallback(() => {
+    clearMockTimers();
+    setUndoTarget(null);
     setHistorySheetOpen(false);
-    stream.resetStream();
+    setIsStreaming(false);
+    setRunStatus(null);
     composer.resetComposer();
     setActiveConversation(null);
     setMessages([]);
     setDetailError(null);
     urlState.clearConversationId(false);
-  }, [composer, stream, urlState]);
+  }, [clearMockTimers, composer, urlState]);
 
   const retryLoadConversation = useCallback(() => {
-    if (activeWorkspaceId === null || urlState.conversationId === null) {
+    const conversationId = urlState.conversationId;
+    if (conversationId === null) {
       return;
     }
-    retryAbortRef.current?.abort();
-    const controller = new AbortController();
-    retryAbortRef.current = controller;
-    void fetchConversationDetail(urlState.conversationId, activeWorkspaceId, {
-      signal: controller.signal,
-      syncRun: true,
-    });
-  }, [activeWorkspaceId, fetchConversationDetail, urlState.conversationId]);
+    const found = conversations.find((item) => item.id === conversationId) ?? null;
+    if (found !== null) {
+      setActiveConversation(found);
+      setMessages(messagesByConversationRef.current.get(conversationId) ?? []);
+      setDetailError(null);
+    }
+  }, [conversations, urlState.conversationId]);
 
-  useEffect(() => {
-    return () => {
-      retryAbortRef.current?.abort();
-    };
+  const stopRun = useCallback(async () => {
+    if (replyTimerRef.current !== null) {
+      window.clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = null;
+    }
+    setIsStreaming(false);
+    setRunStatus('cancelled');
   }, []);
 
-  const latestDrafts = useMemo(
-    () => extractDraftSummaries(stream.traceSteps),
-    [stream.traceSteps],
+  const renameConversation = useCallback(
+    (conversationId: string, title: string) => {
+      const trimmed = title.trim();
+      if (trimmed === '') {
+        return;
+      }
+      conversationsState.renameItem(conversationId, trimmed);
+      setActiveConversation((prev) =>
+        prev?.id === conversationId ? { ...prev, title: trimmed } : prev,
+      );
+    },
+    [conversationsState],
   );
+
+  const copyConversation = useCallback(
+    async (conversationId: string) => {
+      const target = conversations.find((item) => item.id === conversationId);
+      if (target === undefined) {
+        return;
+      }
+      const list = messagesByConversationRef.current.get(conversationId) ?? [];
+      const text = formatConversationTranscript(target, list);
+      if (typeof navigator === 'undefined' || navigator.clipboard === undefined) {
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        return;
+      }
+    },
+    [conversations],
+  );
+
+  const deleteConversation = useCallback(
+    (conversationId: string) => {
+      messagesByConversationRef.current.delete(conversationId);
+      conversationsState.removeItem(conversationId);
+      if (activeConversationIdRef.current === conversationId) {
+        clearMockTimers();
+        setUndoTarget(null);
+        setIsStreaming(false);
+        setRunStatus(null);
+        setActiveConversation(null);
+        setMessages([]);
+        setDetailError(null);
+        urlState.clearConversationId(false);
+      }
+    },
+    [clearMockTimers, conversationsState, urlState],
+  );
+
+  const requestUndo = useCallback((message: ChatMessageResource) => {
+    if (message.role !== 'user') {
+      return;
+    }
+    setUndoTarget(message);
+  }, []);
+
+  const cancelUndo = useCallback(() => {
+    setUndoTarget(null);
+  }, []);
+
+  const confirmUndo = useCallback(() => {
+    const target = undoTarget;
+    if (target === null) {
+      return;
+    }
+    const conversationId =
+      activeConversationIdRef.current ?? activeConversation?.id ?? target.conversation_id;
+    const currentList = messagesByConversationRef.current.get(conversationId) ?? messages;
+    const { remainingMessages, restoredContent } = undoMessagesFromId(
+      currentList,
+      target.id,
+    );
+    setUndoTarget(null);
+    if (restoredContent === null) {
+      return;
+    }
+    clearMockTimers();
+    setIsStreaming(false);
+    setRunStatus(null);
+    messagesByConversationRef.current.set(conversationId, remainingMessages);
+    if ((activeConversationIdRef.current ?? activeConversation?.id) === conversationId) {
+      setMessages(remainingMessages);
+    }
+    composer.setValue([{ type: 'text', text: restoredContent }]);
+  }, [activeConversation?.id, clearMockTimers, composer, messages, undoTarget]);
+
+  const latestDrafts = useMemo(() => EMPTY_DRAFTS, []);
 
   return {
     conversationsState,
@@ -357,12 +412,12 @@ export function useChat({
     detailLoading,
     detailError,
     invalidConversationParam: urlState.paramState.isInvalidConversationParam,
-    runStatus: stream.runStatus,
-    traceSteps: stream.traceSteps,
+    runStatus,
+    traceSteps: EMPTY_TRACE_STEPS,
     latestDrafts,
-    isStreaming: stream.isStreaming,
-    isCancelling: stream.isCancelling,
-    streamError: stream.streamError,
+    isStreaming,
+    isCancelling: false,
+    streamError: null,
     composer,
     isRailOpen,
     toggleRail,
@@ -370,7 +425,14 @@ export function useChat({
     setHistorySheetOpen,
     selectConversation,
     startNewConversation,
+    renameConversation,
+    copyConversation,
+    deleteConversation,
+    undoTarget,
+    requestUndo,
+    cancelUndo,
+    confirmUndo,
     retryLoadConversation,
-    stopRun: stream.stopRun,
+    stopRun,
   };
 }

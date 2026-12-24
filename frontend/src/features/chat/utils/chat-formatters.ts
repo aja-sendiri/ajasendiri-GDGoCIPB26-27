@@ -1,27 +1,34 @@
-import { CHAT_AUTO_TITLE_MAX_LENGTH } from './chat-commands';
+import {
+  CHAT_AUTO_TITLE_MAX_LENGTH,
+  CHAT_AUTO_TITLE_MAX_WORDS,
+} from './chat-commands';
 import type { ChatMessageResource, ConversationResource } from '../types/schema';
 
-export type ConversationDateGroup = 'Hari Ini' | 'Kemarin' | 'Sebelumnya';
+export type ConversationDateGroup = string;
 
 export interface GroupedConversations {
-  readonly label: ConversationDateGroup;
+  readonly label: string;
   readonly items: readonly ConversationResource[];
 }
 
 export function truncateAutoTitle(
   text: string,
   maxLength = CHAT_AUTO_TITLE_MAX_LENGTH,
+  maxWords = CHAT_AUTO_TITLE_MAX_WORDS,
 ): string {
   const collapsed = text.replace(/\s+/g, ' ').trim();
   if (collapsed === '') {
     return 'Percakapan baru';
   }
-  if (collapsed.length <= maxLength) {
-    return collapsed;
+  const words = collapsed.split(' ');
+  const wordLimited =
+    words.length > maxWords ? words.slice(0, maxWords).join(' ') : collapsed;
+  if (wordLimited.length <= maxLength) {
+    return wordLimited;
   }
   const suffix = '...';
   const budget = Math.max(1, maxLength - suffix.length);
-  const sliced = collapsed.slice(0, budget);
+  const sliced = wordLimited.slice(0, budget);
   const lastSpaceIndex = sliced.lastIndexOf(' ');
   const cutoff = lastSpaceIndex >= Math.floor(budget * 0.6) ? lastSpaceIndex : budget;
   return `${sliced.slice(0, cutoff).trimEnd()}${suffix}`;
@@ -30,6 +37,28 @@ export function truncateAutoTitle(
 export function getConversationDisplayTitle(conversation: ConversationResource): string {
   const title = conversation.title?.trim() ?? '';
   return title !== '' ? title : 'Percakapan baru';
+}
+
+export function formatConversationTranscript(
+  conversation: ConversationResource,
+  messages: readonly ChatMessageResource[],
+): string {
+  const entries = messages
+    .filter(
+      (message) =>
+        (message.role === 'user' || message.role === 'assistant') &&
+        message.content.trim() !== '',
+    )
+    .map((message) => {
+      const speaker = message.role === 'user' ? 'Anda' : 'Artha';
+      return `${speaker}: ${message.content.trim()}`;
+    });
+
+  if (entries.length === 0) {
+    return getConversationDisplayTitle(conversation);
+  }
+
+  return entries.join('\n\n');
 }
 
 export function resolveFullChatTitle(
@@ -67,10 +96,16 @@ function getLocalDayKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+const DATE_GROUP_FORMATTER = new Intl.DateTimeFormat('id-ID', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+
 export function getDateGroupLabel(
   isoDate: string,
   now: Date = new Date(),
-): ConversationDateGroup {
+): string {
   const parsed = new Date(isoDate);
   if (Number.isNaN(parsed.getTime())) {
     return 'Sebelumnya';
@@ -85,28 +120,44 @@ export function getDateGroupLabel(
   if (targetKey === getLocalDayKey(yesterday)) {
     return 'Kemarin';
   }
-  return 'Sebelumnya';
+  return DATE_GROUP_FORMATTER.format(parsed);
 }
 
 export function groupConversationsByDate(
   conversations: readonly ConversationResource[],
   now: Date = new Date(),
 ): readonly GroupedConversations[] {
-  const buckets: Record<ConversationDateGroup, ConversationResource[]> = {
-    'Hari Ini': [],
-    Kemarin: [],
-    Sebelumnya: [],
-  };
+  const buckets = new Map<
+    string,
+    { label: string; items: ConversationResource[]; sortTime: number }
+  >();
 
   for (const conversation of conversations) {
     const label = getDateGroupLabel(conversation.updated_at, now);
-    buckets[label].push(conversation);
+    const parsedTime = Date.parse(conversation.updated_at);
+    const sortTime =
+      label === 'Hari Ini'
+        ? Number.MAX_SAFE_INTEGER
+        : label === 'Kemarin'
+          ? Number.MAX_SAFE_INTEGER - 1
+          : Number.isNaN(parsedTime)
+            ? -1
+            : parsedTime;
+
+    const existing = buckets.get(label);
+    if (existing !== undefined) {
+      existing.items.push(conversation);
+      if (sortTime > existing.sortTime) {
+        existing.sortTime = sortTime;
+      }
+    } else {
+      buckets.set(label, { label, items: [conversation], sortTime });
+    }
   }
 
-  const order: readonly ConversationDateGroup[] = ['Hari Ini', 'Kemarin', 'Sebelumnya'];
-  return order
-    .filter((label) => buckets[label].length > 0)
-    .map((label) => ({ label, items: buckets[label] }));
+  return Array.from(buckets.values())
+    .sort((left, right) => right.sortTime - left.sortTime)
+    .map(({ label, items }) => ({ label, items }));
 }
 
 export function formatMessageTime(isoDate: string): string {
@@ -115,6 +166,47 @@ export function formatMessageTime(isoDate: string): string {
     return '';
   }
   return new Intl.DateTimeFormat('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(parsed);
+}
+
+export function formatRelativeMessageTime(
+  isoDate: string,
+  now: Date = new Date(),
+): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) {
+    return '';
+  }
+  const diffSeconds = Math.max(
+    0,
+    Math.floor((now.getTime() - parsed.getTime()) / 1000),
+  );
+  if (diffSeconds < 60) {
+    return 'Baru saja';
+  }
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) {
+    return `${diffMinutes} mnt lalu`;
+  }
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) {
+    return `${diffHours} jam lalu`;
+  }
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays} hr lalu`;
+}
+
+export function formatFullMessageDateTime(isoDate: string): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) {
+    return '';
+  }
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   }).format(parsed);
@@ -169,4 +261,82 @@ export function getTimeGreeting(now: Date = new Date()): string {
     return 'Hai, selamat sore';
   }
   return 'Hai, selamat malam';
+}
+
+export interface ChatTurnItem {
+  readonly turnId: string;
+  readonly turnNumber: number;
+  readonly prompt: string;
+  readonly replyPreview: string;
+  readonly createdAt: string;
+}
+
+export interface TurnViewportPosition {
+  readonly turnId: string;
+  readonly offsetTop: number;
+}
+
+export function resolveActiveTurnId(
+  positions: readonly TurnViewportPosition[],
+  isAtBottom: boolean,
+): string | null {
+  if (positions.length === 0) {
+    return null;
+  }
+  if (isAtBottom) {
+    return positions[positions.length - 1]?.turnId ?? null;
+  }
+  let closestId = positions[0]?.turnId ?? null;
+  let closestDistance = Number.POSITIVE_INFINITY;
+  for (const position of positions) {
+    const distance = Math.abs(position.offsetTop - 24);
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestId = position.turnId;
+    }
+  }
+  return closestId;
+}
+
+function stripMarkdownPreview(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`>#-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildConversationTurns(
+  messages: readonly ChatMessageResource[],
+): ChatTurnItem[] {
+  const turns: ChatTurnItem[] = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (message === undefined || message.role !== 'user') {
+      continue;
+    }
+    let replyPreview = 'Menunggu balasan asisten...';
+    for (let next = index + 1; next < messages.length; next += 1) {
+      const candidate = messages[next];
+      if (candidate === undefined) {
+        continue;
+      }
+      if (candidate.role === 'user') {
+        break;
+      }
+      if (candidate.role === 'assistant' && candidate.content.trim() !== '') {
+        replyPreview = stripMarkdownPreview(candidate.content);
+        break;
+      }
+    }
+    turns.push({
+      turnId: message.id,
+      turnNumber: turns.length + 1,
+      prompt: message.content.trim(),
+      replyPreview,
+      createdAt: message.created_at,
+    });
+  }
+  return turns;
 }

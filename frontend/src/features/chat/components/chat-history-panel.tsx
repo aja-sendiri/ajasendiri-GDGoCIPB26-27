@@ -1,6 +1,13 @@
-import { useState, type FormEvent } from 'react';
-import { SearchIcon, SquarePenIcon, XIcon } from 'lucide-react';
+import {
+  CopyIcon,
+  PencilIcon,
+  SearchIcon,
+  SquarePenIcon,
+  Trash2Icon,
+  XIcon,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   InputGroup,
   InputGroupAddon,
@@ -8,15 +15,19 @@ import {
   InputGroupInput,
 } from '@/components/ui/input-group';
 import { cn } from '@/lib/utils';
+import { useChatHistorySearch } from '../hooks/useChatHistorySearch';
+import { useConversationItemActions } from '../hooks/useConversationItemActions';
 import type { ConversationResource } from '../types/schema';
+import { CHAT_AUTO_TITLE_MAX_LENGTH } from '../utils/chat-commands';
 import {
   getConversationDisplayTitle,
   groupConversationsByDate,
 } from '../utils/chat-formatters';
+import { ChatConversationDeleteDialog } from './chat-conversation-delete-dialog';
 import {
   ChatErrorAlert,
   ChatHistoryEmpty,
-  ChatHistorySkeleton,
+  ChatLoadingSpinner,
 } from './chat-states';
 
 export interface ChatHistoryPanelProps {
@@ -29,6 +40,9 @@ export interface ChatHistoryPanelProps {
   readonly onRetry: () => void;
   readonly onSelectConversation: (conversationId: string) => void;
   readonly onNewConversation: () => void;
+  readonly onRenameConversation: (conversationId: string, title: string) => void;
+  readonly onCopyConversation: (conversationId: string) => void;
+  readonly onDeleteConversation: (conversationId: string) => void;
 }
 
 export function ChatHistoryPanel({
@@ -41,21 +55,26 @@ export function ChatHistoryPanel({
   onRetry,
   onSelectConversation,
   onNewConversation,
+  onRenameConversation,
+  onCopyConversation,
+  onDeleteConversation,
 }: ChatHistoryPanelProps) {
-  const [draftQuery, setDraftQuery] = useState(searchQuery);
+  const {
+    draftQuery,
+    setDraftQuery,
+    hasInputValue,
+    handleSearchSubmit,
+    handleClearSearch,
+  } = useChatHistorySearch({
+    searchQuery,
+    onSearchChange,
+  });
+  const actions = useConversationItemActions({
+    onRenameConversation,
+    onDeleteConversation,
+  });
   const grouped = groupConversationsByDate(conversations);
   const isFiltered = searchQuery.trim() !== '';
-  const hasInputValue = draftQuery !== '' || searchQuery !== '';
-
-  function handleSearchSubmit(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    onSearchChange(draftQuery);
-  }
-
-  function handleClearSearch(): void {
-    setDraftQuery('');
-    onSearchChange('');
-  }
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-background">
@@ -89,9 +108,9 @@ export function ChatHistoryPanel({
         </InputGroup>
       </form>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-2">
+      <div className="scrollbar-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-2">
         {loading && conversations.length === 0 ? (
-          <ChatHistorySkeleton />
+          <ChatLoadingSpinner label="Memuat riwayat" />
         ) : error !== null ? (
           <ChatErrorAlert
             title="Riwayat gagal dimuat"
@@ -124,23 +143,96 @@ export function ChatHistoryPanel({
               <ul className="flex flex-col gap-0.5 pl-2">
                 {group.items.map((conversation) => {
                   const isActive = conversation.id === activeConversationId;
+                  const isEditing = actions.editingId === conversation.id;
+                  const actionBtnClass = isActive
+                    ? 'size-5 shrink-0 cursor-pointer rounded-full text-primary-foreground/85 hover:bg-primary-foreground/20 hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-primary-foreground dark:hover:bg-primary-foreground/20'
+                    : 'size-5 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-ring dark:hover:bg-primary';
+
                   return (
-                    <li key={conversation.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelectConversation(conversation.id)}
-                        aria-current={isActive ? 'true' : undefined}
-                        className={cn(
-                          'flex w-full items-center gap-2 rounded-sm border px-2.5 py-1 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          isActive
-                            ? 'border-primary bg-primary font-medium text-primary-foreground'
-                            : 'border-transparent text-foreground hover:bg-primary/10 hover:text-primary dark:hover:bg-primary/15 dark:hover:text-primary',
-                        )}
-                      >
-                        <span className="min-w-0 flex-1 truncate">
-                          {getConversationDisplayTitle(conversation)}
-                        </span>
-                      </button>
+                    <li
+                      key={conversation.id}
+                      className={cn(
+                        'group/item flex items-center gap-1 rounded-sm border transition-colors',
+                        isActive
+                          ? 'border-primary bg-primary font-medium text-primary-foreground'
+                          : 'border-transparent text-foreground hover:bg-primary/10 hover:text-primary dark:hover:bg-primary/15 dark:hover:text-primary',
+                      )}
+                    >
+                      {isEditing ? (
+                        <Input
+                          autoFocus
+                          value={actions.draftTitle}
+                          maxLength={CHAT_AUTO_TITLE_MAX_LENGTH}
+                          aria-label="Ubah judul percakapan"
+                          onFocus={(event) => event.currentTarget.select()}
+                          onChange={(event) => actions.setDraftTitle(event.target.value)}
+                          onBlur={actions.commitRename}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              actions.commitRename();
+                            } else if (event.key === 'Escape') {
+                              event.preventDefault();
+                              actions.cancelRename();
+                            }
+                          }}
+                          className={cn(
+                            'h-auto rounded-sm border-0 bg-transparent px-2.5 py-1 text-[13px] leading-normal shadow-none focus-visible:border-0 focus-visible:ring-0 md:text-[13px] dark:bg-transparent',
+                            isActive
+                              ? 'font-medium text-primary-foreground selection:bg-primary-foreground/30 selection:text-primary-foreground'
+                              : 'text-foreground selection:bg-primary/25',
+                          )}
+                        />
+                      ) : (
+                        <>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => onSelectConversation(conversation.id)}
+                            aria-current={isActive ? 'true' : undefined}
+                            className="h-auto min-w-0 flex-1 cursor-pointer justify-start rounded-none border-0 px-2.5 py-1 text-left text-[13px] font-normal hover:bg-transparent hover:text-current dark:hover:bg-transparent"
+                          >
+                            <span className="truncate">
+                              {getConversationDisplayTitle(conversation)}
+                            </span>
+                          </Button>
+                          <div className="hidden shrink-0 items-center gap-0.5 pr-1 group-hover/item:flex group-focus-within/item:flex">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() => actions.startRename(conversation)}
+                              aria-label="Ganti nama percakapan"
+                              title="Ganti nama"
+                              className={actionBtnClass}
+                            >
+                              <PencilIcon aria-hidden="true" className="size-3" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() => onCopyConversation(conversation.id)}
+                              aria-label="Salin percakapan"
+                              title="Salin"
+                              className={actionBtnClass}
+                            >
+                              <CopyIcon aria-hidden="true" className="size-3" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() => actions.setDeleteTarget(conversation)}
+                              aria-label="Hapus percakapan"
+                              title="Hapus"
+                              className={actionBtnClass}
+                            >
+                              <Trash2Icon aria-hidden="true" className="size-3" />
+                            </Button>
+                          </div>
+                        </>
+                      )}
                     </li>
                   );
                 })}
@@ -149,6 +241,12 @@ export function ChatHistoryPanel({
           ))
         )}
       </div>
+
+      <ChatConversationDeleteDialog
+        target={actions.deleteTarget}
+        onClose={() => actions.setDeleteTarget(null)}
+        onConfirm={actions.confirmDelete}
+      />
     </div>
   );
 }

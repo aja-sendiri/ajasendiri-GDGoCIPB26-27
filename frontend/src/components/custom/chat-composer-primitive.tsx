@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -17,8 +16,6 @@ import {
   type ComposerApi,
   type ComposerMessage,
   type ComposerValue,
-  type ContextItem,
-  type Trigger,
 } from '@mirayavandiepen/bricka';
 import '@mirayavandiepen/bricka/styles.css';
 import {
@@ -29,15 +26,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-export interface ChatComposerCommandOption {
-  readonly id: string;
-  readonly label: string;
-  readonly description: string;
-  readonly template: string;
-}
-
 export interface ChatComposerPrimitiveProps {
-  readonly commands: readonly ChatComposerCommandOption[];
   readonly maxLength?: number;
   readonly placeholder: string;
   readonly disabled?: boolean;
@@ -61,7 +50,6 @@ export interface ChatComposerPrimitiveProps {
 const DEFAULT_MAX_LENGTH = 4000;
 
 export function ChatComposerPrimitive({
-  commands,
   maxLength = DEFAULT_MAX_LENGTH,
   placeholder,
   disabled = false,
@@ -83,39 +71,6 @@ export function ChatComposerPrimitive({
 }: ChatComposerPrimitiveProps) {
   const composerRef = useRef<ComposerApi | null>(null);
   const [hasEditorLineBreak, setHasEditorLineBreak] = useState(false);
-
-  const commandItems = useMemo<ContextItem[]>(
-    () =>
-      commands.map((command) => ({
-        id: command.id,
-        label: command.label,
-        description: command.description,
-        type: 'command',
-        group: 'Perintah cepat',
-        data: { template: command.template },
-      })),
-    [commands],
-  );
-
-  const triggers = useMemo<Trigger[]>(
-    () => [
-      {
-        char: '/',
-        label: 'Perintah operasional',
-        items: commandItems,
-        emptyMessage: 'Perintah tidak ditemukan',
-        onSelect: (item, composer) => {
-          const matched = commands.find((command) => command.id === item.id);
-          if (matched === undefined) {
-            return false;
-          }
-          composer.insertText(matched.template);
-          return false;
-        },
-      },
-    ],
-    [commandItems, commands],
-  );
 
   const handleSubmit = useCallback(
     (message: ComposerMessage) => {
@@ -178,14 +133,7 @@ export function ChatComposerPrimitive({
         disabled={disabled}
         labels={{
           send: 'Kirim pesan',
-          loading: 'Memuat perintah',
-          noResults: 'Tidak ada perintah yang cocok',
-          loadFailed: 'Gagal memuat daftar perintah',
-          suggestionHint: 'Gunakan panah atas atau bawah untuk memilih perintah',
-          tokenAdded: (label) => `${label} ditambahkan`,
-          tokenRemoved: (label) => `${label} dihapus`,
           attachmentAdded: (name) => `${name} dilampirkan`,
-          results: (count) => `${count} perintah tersedia`,
         }}
         className="flex-col! items-stretch! gap-1.5 rounded-[28px]! px-3 py-2.5 [--bricka-accent:var(--primary)] [--bricka-accent-fg:var(--primary-foreground)] [--bricka-bg:transparent] [--bricka-focus:transparent] [--bricka-hover:var(--muted)] [--bricka-selected:var(--accent)] [--bricka-shadow:none] [--bricka-token-bg:var(--accent)] [--bricka-token-fg:var(--accent-foreground)] shadow-none! [&_.bricka-field]:min-w-0 [&_.bricka-field]:flex-1 [&_.bricka-token]:font-sans! [&_.bricka-token]:text-[1em]! [&_.bricka-token-char]:text-[1em]!"
       >
@@ -208,7 +156,6 @@ export function ChatComposerPrimitive({
           </Button>
           <ComposerInput
             placeholder={hasEditorLineBreak ? '' : placeholder}
-            triggers={triggers}
             submitKey="enter"
             autoFocus={autoFocus}
             onKeyDown={handleKeyDown}

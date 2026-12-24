@@ -8,39 +8,19 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 
-export function ChatHistorySkeleton() {
+export function ChatLoadingSpinner({
+  label = 'Memuat percakapan',
+}: {
+  readonly label?: string;
+}) {
   return (
-    <div className="flex flex-col gap-3 px-2 py-2" aria-busy="true" aria-label="Memuat riwayat">
-      <Skeleton className="h-3.5 w-16" />
-      <Skeleton className="h-10 w-full rounded-lg" />
-      <Skeleton className="h-10 w-full rounded-lg" />
-      <Skeleton className="h-3.5 w-20" />
-      <Skeleton className="h-10 w-full rounded-lg" />
-      <Skeleton className="h-10 w-full rounded-lg" />
-    </div>
-  );
-}
-
-export function ChatThreadSkeleton() {
-  return (
-    <div
-      className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6"
-      aria-busy="true"
-      aria-label="Memuat percakapan"
-    >
-      <div className="flex justify-end">
-        <Skeleton className="h-12 w-2/3 rounded-xl" />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-4 w-3/4" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-5/6" />
-      </div>
-      <div className="flex justify-end">
-        <Skeleton className="h-10 w-1/2 rounded-xl" />
-      </div>
+    <div className="flex flex-1 items-center justify-center p-6">
+      <Spinner
+        aria-label={label}
+        className="size-6 text-black dark:text-white"
+      />
     </div>
   );
 }

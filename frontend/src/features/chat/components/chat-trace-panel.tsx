@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { AlertCircleIcon, CheckCircle2Icon, Loader2Icon } from 'lucide-react';
 import {
   Trace,
@@ -10,6 +9,7 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace';
+import { useChatTraceExpansion } from '../hooks/useChatTraceExpansion';
 import {
   isActiveRunStatus,
   type AgentRunStatus,
@@ -59,19 +59,12 @@ function StepIcon({ status }: { readonly status: ChatTraceStep['status'] }) {
 
 export function ChatTracePanel({ runStatus, steps }: ChatTracePanelProps) {
   const isRunning = isActiveRunStatus(runStatus);
-  const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
-  const [prevRunning, setPrevRunning] = useState<boolean>(isRunning);
-
-  if (prevRunning !== isRunning) {
-    setPrevRunning(isRunning);
-    setUserExpanded(null);
-  }
+  const { isOpen, setUserExpanded } = useChatTraceExpansion(isRunning);
 
   if (!isRunning && steps.length === 0) {
     return null;
   }
 
-  const isOpen = userExpanded !== null ? userExpanded : isRunning;
   const summaryTitle = getSummaryTitle(runStatus, steps);
   const lineStatus = isRunning
     ? 'running'

@@ -10,6 +10,7 @@ import type { UseChatResult } from '../hooks/useChat';
 import { ChatComposerMobile } from './chat-composer-mobile';
 import { ChatHeaderMobile } from './chat-header-mobile';
 import { ChatHistoryPanelMobile } from './chat-history-panel-mobile';
+import { ChatMessageUndoDialog } from './chat-message-undo-dialog';
 import { ChatErrorAlert } from './chat-states';
 import { ChatThreadMobile } from './chat-thread-mobile';
 import { ChatWelcomeMobile } from './chat-welcome-mobile';
@@ -71,6 +72,7 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
           traceSteps={chat.traceSteps}
           latestDrafts={chat.latestDrafts}
           streamError={chat.streamError}
+          onUndoMessage={chat.requestUndo}
         />
       )}
 
@@ -110,9 +112,20 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
             }}
             onSelectConversation={chat.selectConversation}
             onNewConversation={chat.startNewConversation}
+            onRenameConversation={chat.renameConversation}
+            onCopyConversation={(id) => {
+              void chat.copyConversation(id);
+            }}
+            onDeleteConversation={chat.deleteConversation}
           />
         </SheetContent>
       </Sheet>
+
+      <ChatMessageUndoDialog
+        target={chat.undoTarget}
+        onClose={chat.cancelUndo}
+        onConfirm={chat.confirmUndo}
+      />
     </div>
   );
 }

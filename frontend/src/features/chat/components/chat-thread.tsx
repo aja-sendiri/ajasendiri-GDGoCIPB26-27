@@ -1,4 +1,3 @@
-import { Fragment } from 'react';
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -7,7 +6,7 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from '@/components/ui/message-scroller';
-import { Marker, MarkerContent } from '@/components/ui/marker';
+import { useChatTurnNavigation } from '../hooks/useChatTurnNavigation';
 import {
   isActiveRunStatus,
   type AgentRunStatus,
@@ -15,14 +14,11 @@ import {
   type ChatMessageResource,
   type ChatTraceStep,
 } from '../types/schema';
-import {
-  formatDayDividerLabel,
-  getDayDividerKey,
-} from '../utils/chat-formatters';
 import { ChatDraftCard } from './chat-draft-card';
 import { ChatMessageItem } from './chat-message-item';
-import { ChatErrorAlert, ChatThreadSkeleton } from './chat-states';
+import { ChatErrorAlert, ChatLoadingSpinner } from './chat-states';
 import { ChatTracePanel } from './chat-trace-panel';
+import { ChatTurnNavigator } from './chat-turn-navigator';
 
 export interface ChatThreadProps {
   readonly messages: readonly ChatMessageResource[];
@@ -33,6 +29,7 @@ export interface ChatThreadProps {
   readonly traceSteps: readonly ChatTraceStep[];
   readonly latestDrafts: readonly ChatDraftSummary[];
   readonly streamError: string | null;
+  readonly onUndoMessage?: (message: ChatMessageResource) => void;
 }
 
 function findLastAssistantIndex(messages: readonly ChatMessageResource[]): number {
@@ -53,13 +50,19 @@ export function ChatThread({
   traceSteps,
   latestDrafts,
   streamError,
+  onUndoMessage,
 }: ChatThreadProps) {
+  const {
+    viewportRef,
+    turns,
+    activeTurnId,
+    hoveredTurnId,
+    setHoveredTurnId,
+    handleSelectTurn,
+  } = useChatTurnNavigation(messages);
+
   if (loading && messages.length === 0) {
-    return (
-      <div className="flex min-h-0 flex-1 overflow-y-auto">
-        <ChatThreadSkeleton />
-      </div>
-    );
+    return <ChatLoadingSpinner label="Memuat percakapan" />;
   }
 
   if (error !== null && messages.length === 0) {
@@ -84,43 +87,38 @@ export function ChatThread({
   return (
     <MessageScrollerProvider>
       <MessageScroller className="min-h-0 flex-1">
-        <MessageScrollerViewport className="px-4 py-6">
-          <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 pb-8">
+        <ChatTurnNavigator
+          turns={turns}
+          activeTurnId={activeTurnId}
+          hoveredTurnId={hoveredTurnId}
+          onHoverTurn={setHoveredTurnId}
+          onSelectTurn={handleSelectTurn}
+        />
+        <MessageScrollerViewport ref={viewportRef} className="px-4 py-6 md:pl-11">
+          <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 pb-[28dvh]">
             {messages.map((message, index) => {
-              const prev = index > 0 ? messages[index - 1] : undefined;
-              const currentDayKey = getDayDividerKey(message.created_at);
-              const showDateDivider =
-                prev === undefined ||
-                getDayDividerKey(prev.created_at) !== currentDayKey;
               const isLatestAssistant =
                 hasTraceForLatestAssistant && index === lastAssistantIndex;
 
               return (
-                <Fragment key={message.id}>
-                  {showDateDivider ? (
-                    <Marker variant="separator" className="my-1 text-xs">
-                      <MarkerContent>
-                        {formatDayDividerLabel(message.created_at)}
-                      </MarkerContent>
-                    </Marker>
+                <MessageScrollerItem
+                  key={message.id}
+                  data-turn-id={message.role === 'user' ? message.id : undefined}
+                  scrollAnchor={message.role === 'user'}
+                  className="flex flex-col gap-3"
+                >
+                  {isLatestAssistant ? (
+                    <ChatTracePanel runStatus={runStatus} steps={traceSteps} />
                   ) : null}
-                  <MessageScrollerItem
-                    scrollAnchor={message.role === 'user'}
-                    className="flex flex-col gap-3"
-                  >
-                    {isLatestAssistant ? (
-                      <ChatTracePanel runStatus={runStatus} steps={traceSteps} />
-                    ) : null}
-                    <ChatMessageItem message={message} />
-                    {isLatestAssistant && latestDrafts.length > 0 ? (
-                      <div className="flex flex-col gap-2">
-                        {latestDrafts.map((draft) => (
-                          <ChatDraftCard key={draft.draftId} draft={draft} />
-                        ))}
-                      </div>
-                    ) : null}
-                  </MessageScrollerItem>
-                </Fragment>
+                  <ChatMessageItem message={message} onUndoMessage={onUndoMessage} />
+                  {isLatestAssistant && latestDrafts.length > 0 ? (
+                    <div className="flex flex-col gap-2">
+                      {latestDrafts.map((draft) => (
+                        <ChatDraftCard key={draft.draftId} draft={draft} />
+                      ))}
+                    </div>
+                  ) : null}
+                </MessageScrollerItem>
               );
             })}
 
@@ -151,7 +149,7 @@ export function ChatThread({
         <MessageScrollerButton
           direction="end"
           aria-label="Lompat ke pesan terbaru"
-          className="size-9 rounded-full shadow-md"
+          className="size-9 rounded-full shadow-md data-[direction=end]:bottom-24"
         />
       </MessageScroller>
     </MessageScrollerProvider>

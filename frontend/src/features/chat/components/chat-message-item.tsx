@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CheckIcon, CopyIcon } from 'lucide-react';
+import { memo } from 'react';
+import {
+  CheckIcon,
+  CopyIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
+  Undo2Icon,
+} from 'lucide-react';
 import { ChatMarkdown } from '@/components/custom/chat-markdown';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Button } from '@/components/ui/button';
@@ -8,55 +14,53 @@ import {
   MessageContent,
   MessageFooter,
 } from '@/components/ui/message';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { useChatMessageActions } from '../hooks/useChatMessageActions';
 import type { ChatMessageResource } from '../types/schema';
-import { formatMessageTime } from '../utils/chat-formatters';
+import {
+  formatFullMessageDateTime,
+  formatRelativeMessageTime,
+} from '../utils/chat-formatters';
 
 export interface ChatMessageItemProps {
   readonly message: ChatMessageResource;
   readonly isMobile?: boolean;
+  readonly onUndoMessage?: (message: ChatMessageResource) => void;
 }
 
-export function ChatMessageItem({
+export const ChatMessageItem = memo(function ChatMessageItem({
   message,
   isMobile = false,
+  onUndoMessage,
 }: ChatMessageItemProps) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setCopied(false);
-    }, 1800);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [copied]);
-
-  const handleCopy = useCallback(() => {
-    if (typeof navigator === 'undefined' || navigator.clipboard === undefined) {
-      return;
-    }
-    void navigator.clipboard
-      .writeText(message.content)
-      .then(() => {
-        setCopied(true);
-      })
-      .catch(() => undefined);
-  }, [message.content]);
+  const { copied, feedback, handleCopy, handleFeedback } = useChatMessageActions(
+    message.content,
+  );
 
   if (message.role === 'system' || message.role === 'tool') {
     return null;
   }
 
   const isUser = message.role === 'user';
-  const timeLabel = formatMessageTime(message.created_at);
+  const relativeTime = formatRelativeMessageTime(message.created_at);
+  const fullDateTime = formatFullMessageDateTime(message.created_at);
+  const userIconClass = cn(
+    'cursor-pointer rounded-none border-0 p-0 text-terracotta hover:bg-transparent hover:text-terracotta dark:hover:bg-transparent',
+    isMobile ? 'size-11' : 'size-auto',
+  );
+  const assistantIconClass = cn(
+    'cursor-pointer rounded-full text-terracotta hover:bg-terracotta/15 hover:text-terracotta dark:hover:bg-terracotta/15',
+    isMobile ? 'size-11' : 'size-6',
+  );
 
   return (
     <Message align={isUser ? 'end' : 'start'} className="w-full">
-      <MessageContent className={cn('gap-1.5', isUser ? 'items-end' : 'items-start')}>
+      <MessageContent className={cn('gap-1', isUser ? 'items-end' : 'items-start')}>
         <Bubble
           variant={isUser ? 'default' : 'ghost'}
           align={isUser ? 'end' : 'start'}
@@ -76,42 +80,101 @@ export function ChatMessageItem({
             )}
           </BubbleContent>
         </Bubble>
-        <MessageFooter
-          className={cn(
-            'flex items-center gap-2 text-xs text-muted-foreground',
-            isUser ? 'px-1' : 'px-0',
-          )}
-        >
-          {timeLabel !== '' ? (
-            <span className="tabular-nums">{timeLabel}</span>
-          ) : null}
-          {!isUser ? (
+        {isUser ? (
+          <MessageFooter
+            className={cn(
+              'flex items-center justify-end px-1 text-[11px] text-terracotta transition-opacity duration-150',
+              isMobile
+                ? 'min-h-11 gap-0.5 opacity-100'
+                : 'pointer-events-none h-5 gap-2 opacity-0 group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100',
+            )}
+          >
+            {relativeTime !== '' ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="cursor-default tabular-nums">{relativeTime}</span>
+                </TooltipTrigger>
+                {fullDateTime !== '' ? (
+                  <TooltipContent side="top" className="px-2 py-1 text-[11px]">
+                    {fullDateTime}
+                  </TooltipContent>
+                ) : null}
+              </Tooltip>
+            ) : null}
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="icon-xs"
               onClick={handleCopy}
               aria-label={copied ? 'Pesan disalin' : 'Salin pesan'}
-              className={cn(
-                'gap-1 text-xs text-muted-foreground hover:text-foreground',
-                isMobile ? 'min-h-11 px-2.5' : 'h-7 px-2',
-              )}
+              className={userIconClass}
             >
               {copied ? (
-                <>
-                  <CheckIcon className="size-3.5 text-primary" />
-                  Disalin
-                </>
+                <CheckIcon aria-hidden="true" className="size-3" />
               ) : (
-                <>
-                  <CopyIcon className="size-3.5" />
-                  Salin
-                </>
+                <CopyIcon aria-hidden="true" className="size-3" />
               )}
             </Button>
-          ) : null}
-        </MessageFooter>
+            {onUndoMessage !== undefined ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => onUndoMessage(message)}
+                aria-label="Undo ke pesan ini"
+                className={userIconClass}
+              >
+                <Undo2Icon aria-hidden="true" className="size-3" />
+              </Button>
+            ) : null}
+          </MessageFooter>
+        ) : (
+          <MessageFooter className="flex items-center gap-0.5 px-0 text-terracotta">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={handleCopy}
+              aria-label={copied ? 'Pesan disalin' : 'Salin pesan'}
+              className={assistantIconClass}
+            >
+              {copied ? (
+                <CheckIcon aria-hidden="true" className="size-3" />
+              ) : (
+                <CopyIcon aria-hidden="true" className="size-3" />
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => handleFeedback('good')}
+              aria-label="Respons baik"
+              aria-pressed={feedback === 'good'}
+              className={assistantIconClass}
+            >
+              <ThumbsUpIcon
+                aria-hidden="true"
+                className={cn('size-3', feedback === 'good' && 'fill-current')}
+              />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => handleFeedback('bad')}
+              aria-label="Respons kurang baik"
+              aria-pressed={feedback === 'bad'}
+              className={assistantIconClass}
+            >
+              <ThumbsDownIcon
+                aria-hidden="true"
+                className={cn('size-3', feedback === 'bad' && 'fill-current')}
+              />
+            </Button>
+          </MessageFooter>
+        )}
       </MessageContent>
     </Message>
   );
-}
+});

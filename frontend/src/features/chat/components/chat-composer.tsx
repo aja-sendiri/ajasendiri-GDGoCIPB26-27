@@ -4,7 +4,6 @@ import { cn } from '@/lib/utils';
 import {
   CHAT_ACCEPTED_FILE_TYPES,
   CHAT_MAX_MESSAGE_LENGTH,
-  CHAT_SLASH_COMMANDS,
 } from '../utils/chat-commands';
 
 export interface ChatComposerProps {
@@ -45,17 +44,16 @@ export function ChatComposer({
   const showCounter = charCount >= NEAR_LIMIT_THRESHOLD;
 
   return (
-    <div className="shrink-0 bg-transparent px-4 pt-2 pb-3.5">
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
+    <div className="pointer-events-none shrink-0 bg-transparent px-4 pt-2 pb-3.5">
+      <div className="pointer-events-auto mx-auto flex w-full max-w-xl flex-col gap-2">
         {submitError !== null ? (
           <p role="alert" className="text-xs font-medium text-destructive">
             {submitError}
           </p>
         ) : null}
         <ChatComposerPrimitive
-          commands={CHAT_SLASH_COMMANDS}
           maxLength={CHAT_MAX_MESSAGE_LENGTH}
-          placeholder="Tulis pesan atau ketik / untuk perintah cepat..."
+          placeholder="Tulis pesan..."
           disabled={disabled || isSubmitting || isCancelling}
           isStreaming={isStreaming}
           submitDisabled={isOverLimit || isSubmitting}

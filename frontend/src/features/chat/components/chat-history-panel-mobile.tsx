@@ -1,6 +1,20 @@
-import { useState, type FormEvent } from 'react';
-import { SearchIcon, SquarePenIcon, XIcon } from 'lucide-react';
+import {
+  CopyIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  SearchIcon,
+  SquarePenIcon,
+  Trash2Icon,
+  XIcon,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import {
   InputGroup,
   InputGroupAddon,
@@ -8,15 +22,19 @@ import {
   InputGroupInput,
 } from '@/components/ui/input-group';
 import { cn } from '@/lib/utils';
+import { useChatHistorySearch } from '../hooks/useChatHistorySearch';
+import { useConversationItemActions } from '../hooks/useConversationItemActions';
 import type { ConversationResource } from '../types/schema';
+import { CHAT_AUTO_TITLE_MAX_LENGTH } from '../utils/chat-commands';
 import {
   getConversationDisplayTitle,
   groupConversationsByDate,
 } from '../utils/chat-formatters';
+import { ChatConversationDeleteDialog } from './chat-conversation-delete-dialog';
 import {
   ChatErrorAlert,
   ChatHistoryEmpty,
-  ChatHistorySkeleton,
+  ChatLoadingSpinner,
 } from './chat-states';
 
 export interface ChatHistoryPanelMobileProps {
@@ -29,6 +47,9 @@ export interface ChatHistoryPanelMobileProps {
   readonly onRetry: () => void;
   readonly onSelectConversation: (conversationId: string) => void;
   readonly onNewConversation: () => void;
+  readonly onRenameConversation: (conversationId: string, title: string) => void;
+  readonly onCopyConversation: (conversationId: string) => void;
+  readonly onDeleteConversation: (conversationId: string) => void;
 }
 
 export function ChatHistoryPanelMobile({
@@ -41,21 +62,26 @@ export function ChatHistoryPanelMobile({
   onRetry,
   onSelectConversation,
   onNewConversation,
+  onRenameConversation,
+  onCopyConversation,
+  onDeleteConversation,
 }: ChatHistoryPanelMobileProps) {
-  const [draftQuery, setDraftQuery] = useState(searchQuery);
+  const {
+    draftQuery,
+    setDraftQuery,
+    hasInputValue,
+    handleSearchSubmit,
+    handleClearSearch,
+  } = useChatHistorySearch({
+    searchQuery,
+    onSearchChange,
+  });
+  const actions = useConversationItemActions({
+    onRenameConversation,
+    onDeleteConversation,
+  });
   const grouped = groupConversationsByDate(conversations);
   const isFiltered = searchQuery.trim() !== '';
-  const hasInputValue = draftQuery !== '' || searchQuery !== '';
-
-  function handleSearchSubmit(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    onSearchChange(draftQuery);
-  }
-
-  function handleClearSearch(): void {
-    setDraftQuery('');
-    onSearchChange('');
-  }
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
@@ -100,7 +126,7 @@ export function ChatHistoryPanelMobile({
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 pb-safe">
         {loading && conversations.length === 0 ? (
-          <ChatHistorySkeleton />
+          <ChatLoadingSpinner label="Memuat riwayat" />
         ) : error !== null ? (
           <ChatErrorAlert
             title="Riwayat gagal dimuat"
@@ -118,23 +144,105 @@ export function ChatHistoryPanelMobile({
               <ul className="flex flex-col gap-1 pl-2">
                 {group.items.map((conversation) => {
                   const isActive = conversation.id === activeConversationId;
+                  const isEditing = actions.editingId === conversation.id;
+
                   return (
-                    <li key={conversation.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelectConversation(conversation.id)}
-                        aria-current={isActive ? 'true' : undefined}
-                        className={cn(
-                          'flex min-h-11 w-full items-center gap-2 rounded-sm border px-3 py-1.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          isActive
-                            ? 'border-primary bg-primary font-medium text-primary-foreground'
-                            : 'border-transparent text-foreground hover:bg-primary/10 hover:text-primary active:bg-primary/15 dark:hover:bg-primary/15 dark:hover:text-primary',
-                        )}
-                      >
-                        <span className="min-w-0 flex-1 truncate">
-                          {getConversationDisplayTitle(conversation)}
-                        </span>
-                      </button>
+                    <li
+                      key={conversation.id}
+                      className={cn(
+                        'flex min-h-11 items-center gap-1 rounded-sm border transition-colors',
+                        isActive
+                          ? 'border-primary bg-primary font-medium text-primary-foreground'
+                          : 'border-transparent text-foreground hover:bg-primary/10 hover:text-primary active:bg-primary/15 dark:hover:bg-primary/15 dark:hover:text-primary',
+                      )}
+                    >
+                      {isEditing ? (
+                        <Input
+                          autoFocus
+                          value={actions.draftTitle}
+                          maxLength={CHAT_AUTO_TITLE_MAX_LENGTH}
+                          aria-label="Ubah judul percakapan"
+                          onFocus={(event) => event.currentTarget.select()}
+                          onChange={(event) => actions.setDraftTitle(event.target.value)}
+                          onBlur={actions.commitRename}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              actions.commitRename();
+                            } else if (event.key === 'Escape') {
+                              event.preventDefault();
+                              actions.cancelRename();
+                            }
+                          }}
+                          className={cn(
+                            'h-11 rounded-sm border-0 bg-transparent px-3 py-1.5 text-base shadow-none focus-visible:border-0 focus-visible:ring-0',
+                            isActive
+                              ? 'font-medium text-primary-foreground selection:bg-primary-foreground/30 selection:text-primary-foreground'
+                              : 'text-foreground selection:bg-primary/25',
+                          )}
+                        />
+                      ) : (
+                        <>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => onSelectConversation(conversation.id)}
+                            aria-current={isActive ? 'true' : undefined}
+                            className="h-auto min-h-11 min-w-0 flex-1 cursor-pointer justify-start rounded-none border-0 px-3 py-1.5 text-left text-[13px] font-normal hover:bg-transparent hover:text-current dark:hover:bg-transparent"
+                          >
+                            <span className="truncate">
+                              {getConversationDisplayTitle(conversation)}
+                            </span>
+                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Menu percakapan"
+                                className={cn(
+                                  'mr-1 min-h-9 min-w-9 shrink-0 cursor-pointer rounded-full',
+                                  isActive
+                                    ? 'text-primary-foreground/85 hover:bg-primary-foreground/20 hover:text-primary-foreground dark:hover:bg-primary-foreground/20'
+                                    : 'text-muted-foreground hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary',
+                                )}
+                              >
+                                <MoreHorizontalIcon aria-hidden="true" className="size-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent
+                              align="end"
+                              onCloseAutoFocus={(event) => {
+                                if (actions.editingId !== null) {
+                                  event.preventDefault();
+                                }
+                              }}
+                              className="w-40"
+                            >
+                              <DropdownMenuItem
+                                onSelect={() => actions.startRename(conversation)}
+                              >
+                                <PencilIcon className="size-4" />
+                                Ganti nama
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onSelect={() => onCopyConversation(conversation.id)}
+                              >
+                                <CopyIcon className="size-4" />
+                                Salin
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onSelect={() => actions.setDeleteTarget(conversation)}
+                              >
+                                <Trash2Icon className="size-4" />
+                                Hapus
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </>
+                      )}
                     </li>
                   );
                 })}
@@ -143,6 +251,12 @@ export function ChatHistoryPanelMobile({
           ))
         )}
       </div>
+
+      <ChatConversationDeleteDialog
+        target={actions.deleteTarget}
+        onClose={() => actions.setDeleteTarget(null)}
+        onConfirm={actions.confirmDelete}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { PanelLeftIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,79 +9,31 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import {
-  useNavbarLeadingSlot,
-  useSetNavbarRailOpen,
-  useSetNavbarTitle,
-} from '@/layouts/navbar-slot-context';
+import { useNavbarLeadingSlot } from '@/layouts/navbar-slot-context';
 import { cn } from '@/lib/utils';
 import type { UseChatResult } from '../hooks/useChat';
-import { resolveFullChatTitle } from '../utils/chat-formatters';
+import { useChatShellLayout } from '../hooks/useChatShellLayout';
 import { ChatComposer } from './chat-composer';
 import { ChatHistoryPanel } from './chat-history-panel';
 import { ChatHistoryPanelMobile } from './chat-history-panel-mobile';
+import { ChatMessageUndoDialog } from './chat-message-undo-dialog';
 import { ChatErrorAlert } from './chat-states';
 import { ChatThread } from './chat-thread';
 import { ChatWelcome } from './chat-welcome';
-
-const DESKTOP_RAIL_MEDIA_QUERY = '(min-width: 1024px)';
-
-function subscribeDesktopRail(callback: () => void): () => void {
-  const mediaQuery = window.matchMedia(DESKTOP_RAIL_MEDIA_QUERY);
-  mediaQuery.addEventListener('change', callback);
-  return () => {
-    mediaQuery.removeEventListener('change', callback);
-  };
-}
-
-function getDesktopRailSnapshot(): boolean {
-  return window.innerWidth >= 1024;
-}
-
-function getDesktopRailServerSnapshot(): boolean {
-  return true;
-}
 
 export interface ChatShellProps {
   readonly chat: UseChatResult;
 }
 
 export function ChatShell({ chat }: ChatShellProps) {
-  const isWideDesktop = useSyncExternalStore(
-    subscribeDesktopRail,
-    getDesktopRailSnapshot,
-    getDesktopRailServerSnapshot,
-  );
+  const { isWideDesktop } = useChatShellLayout({
+    activeConversation: chat.activeConversation,
+    messages: chat.messages,
+    isRailOpen: chat.isRailOpen,
+  });
   const navbarLeadingSlot = useNavbarLeadingSlot();
-  const setNavbarTitle = useSetNavbarTitle();
-  const setNavbarRailOpen = useSetNavbarRailOpen();
   const { conversationsState, composer } = chat;
   const isHistoryOpen = isWideDesktop ? chat.isRailOpen : chat.isHistorySheetOpen;
-  const isDesktopRailVisible = isWideDesktop && chat.isRailOpen;
-  const activeChatTitle =
-    chat.activeConversation !== null
-      ? resolveFullChatTitle(chat.activeConversation, chat.messages)
-      : null;
-
-  useEffect(() => {
-    if (setNavbarTitle === null) {
-      return;
-    }
-    setNavbarTitle(activeChatTitle);
-    return () => {
-      setNavbarTitle(null);
-    };
-  }, [activeChatTitle, setNavbarTitle]);
-
-  useEffect(() => {
-    if (setNavbarRailOpen === null) {
-      return;
-    }
-    setNavbarRailOpen(isDesktopRailVisible);
-    return () => {
-      setNavbarRailOpen(false);
-    };
-  }, [isDesktopRailVisible, setNavbarRailOpen]);
 
   const handleToggleHistory = useCallback(() => {
     if (isWideDesktop) {
@@ -195,12 +147,17 @@ export function ChatShell({ chat }: ChatShellProps) {
               }}
               onSelectConversation={chat.selectConversation}
               onNewConversation={chat.startNewConversation}
+              onRenameConversation={chat.renameConversation}
+              onCopyConversation={(id) => {
+                void chat.copyConversation(id);
+              }}
+              onDeleteConversation={chat.deleteConversation}
             />
           </div>
         </aside>
       ) : null}
 
-      <div className="bg-artha-welcome-wash flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/70 shadow-xs dark:border-border dark:shadow-sm">
+      <div className="bg-artha-welcome-wash relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/70 shadow-xs dark:border-border dark:shadow-sm">
         {chat.invalidConversationParam ? (
           <div className="mx-auto w-full max-w-3xl px-4 pt-3">
             <ChatErrorAlert
@@ -226,8 +183,11 @@ export function ChatShell({ chat }: ChatShellProps) {
               traceSteps={chat.traceSteps}
               latestDrafts={chat.latestDrafts}
               streamError={chat.streamError}
+              onUndoMessage={chat.requestUndo}
             />
-            {composerNode}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
+              {composerNode}
+            </div>
           </>
         )}
       </div>
@@ -253,10 +213,21 @@ export function ChatShell({ chat }: ChatShellProps) {
               }}
               onSelectConversation={chat.selectConversation}
               onNewConversation={chat.startNewConversation}
+              onRenameConversation={chat.renameConversation}
+              onCopyConversation={(id) => {
+                void chat.copyConversation(id);
+              }}
+              onDeleteConversation={chat.deleteConversation}
             />
           </SheetContent>
         </Sheet>
       ) : null}
+
+      <ChatMessageUndoDialog
+        target={chat.undoTarget}
+        onClose={chat.cancelUndo}
+        onConfirm={chat.confirmUndo}
+      />
     </div>
   );
 }

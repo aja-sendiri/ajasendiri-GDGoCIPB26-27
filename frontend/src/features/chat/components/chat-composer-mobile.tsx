@@ -4,7 +4,6 @@ import { cn } from '@/lib/utils';
 import {
   CHAT_ACCEPTED_FILE_TYPES,
   CHAT_MAX_MESSAGE_LENGTH,
-  CHAT_SLASH_COMMANDS,
 } from '../utils/chat-commands';
 
 export interface ChatComposerMobileProps {
@@ -53,9 +52,8 @@ export function ChatComposerMobile({
           </p>
         ) : null}
         <ChatComposerPrimitive
-          commands={CHAT_SLASH_COMMANDS}
           maxLength={CHAT_MAX_MESSAGE_LENGTH}
-          placeholder="Tulis pesan atau /..."
+          placeholder="Tulis pesan..."
           disabled={disabled || isSubmitting || isCancelling}
           isStreaming={isStreaming}
           submitDisabled={isOverLimit || isSubmitting}
