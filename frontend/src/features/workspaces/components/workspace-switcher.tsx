@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import {
-  ArrowRightLeftIcon,
   CheckIcon,
+  ChevronsUpDownIcon,
   PlusIcon,
   RefreshCwIcon,
   SettingsIcon,
 } from 'lucide-react';
 import { Link } from 'react-router';
-import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,62 +56,47 @@ export function WorkspaceSwitcher() {
       <SidebarMenu>
         <SidebarMenuItem>
           <DropdownMenu>
-            {isCollapsed ? (
-              <DropdownMenuTrigger asChild>
-                <SidebarMenuButton
-                  size="lg"
-                  tooltip={`Workspace: ${activeLabel}`}
-                  className="justify-center gap-0 hover:bg-transparent active:bg-transparent data-[state=open]:bg-transparent"
-                  aria-label={`Ganti workspace aktif (${activeLabel})`}
-                >
-                  <WorkspaceIconBadge
-                    icon={activeWorkspace?.icon}
-                    tone="primary"
-                    className="size-7 rounded-sm [&_svg]:size-4"
-                  />
-                </SidebarMenuButton>
-              </DropdownMenuTrigger>
-            ) : (
-              <div className="flex min-h-11 w-full items-center gap-2 py-1.5 sm:h-10 sm:min-h-0">
+            <DropdownMenuTrigger asChild>
+              <SidebarMenuButton
+                size="lg"
+                tooltip={`Workspace: ${activeLabel}`}
+                aria-label={`Ganti workspace aktif (${activeLabel})`}
+                className="h-11 min-h-11 w-full cursor-pointer gap-0 overflow-hidden rounded-md p-0! transition-[background-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-data-[collapsible=icon]:h-10! group-data-[collapsible=icon]:w-full! group-data-[collapsible=icon]:p-0! data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground sm:h-10 sm:min-h-0"
+              >
                 <WorkspaceIconBadge
                   icon={activeWorkspace?.icon}
                   tone="primary"
-                  className="size-7 rounded-sm [&_svg]:size-4"
+                  className="size-8 shrink-0 rounded-lg"
                 />
-                {loading && activeWorkspace === null ? (
-                  <div className="flex flex-1 flex-col gap-1">
-                    <Skeleton className="h-3 w-14" />
-                    <Skeleton className="h-3.5 w-24" />
-                  </div>
-                ) : (
-                  <div className="grid min-w-0 flex-1 text-left text-[13px] leading-tight">
-                    <span className="truncate text-[11px] leading-tight text-muted-foreground">
-                      {activeSubtitle}
-                    </span>
-                    <span className="truncate font-heading font-semibold text-sidebar-foreground">
-                      {activeLabel}
-                    </span>
-                  </div>
-                )}
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={`Ganti workspace aktif (${activeLabel})`}
-                    className="ml-auto size-11 shrink-0 cursor-pointer rounded-sm text-muted-foreground hover:bg-primary/10 hover:text-primary data-[state=open]:bg-primary/10 data-[state=open]:text-primary dark:hover:bg-primary/15 dark:hover:text-primary dark:data-[state=open]:bg-primary/15 dark:data-[state=open]:text-primary sm:mr-1.5 sm:size-7"
-                  >
-                    <ArrowRightLeftIcon className="size-3.5" aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-              </div>
-            )}
+                <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden pr-1.5 pl-2.5 whitespace-nowrap transition-[opacity,max-width,padding] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:opacity-0">
+                  {loading && activeWorkspace === null ? (
+                    <div className="flex flex-1 flex-col gap-1">
+                      <Skeleton className="h-3 w-16" />
+                      <Skeleton className="h-3.5 w-24" />
+                    </div>
+                  ) : (
+                    <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+                      <span className="truncate text-xs text-muted-foreground">
+                        {activeSubtitle}
+                      </span>
+                      <span className="truncate font-heading font-semibold text-sidebar-foreground">
+                        {activeLabel}
+                      </span>
+                    </div>
+                  )}
+                  <ChevronsUpDownIcon
+                    aria-hidden="true"
+                    className="ml-auto size-4 shrink-0 text-muted-foreground"
+                  />
+                </div>
+              </SidebarMenuButton>
+            </DropdownMenuTrigger>
 
             <DropdownMenuContent
-              className="min-w-60 rounded-lg"
-              align={isMobile ? 'end' : 'start'}
+              className="w-(--radix-dropdown-menu-trigger-width) min-w-60 rounded-lg"
+              align="start"
               side={menuSide}
-              sideOffset={isMobile ? 4 : 8}
+              sideOffset={isCollapsed ? 8 : 4}
               onCloseAutoFocus={(event) => event.preventDefault()}
             >
               <DropdownMenuLabel className="text-xs text-muted-foreground">
