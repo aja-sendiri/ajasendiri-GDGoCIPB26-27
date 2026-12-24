@@ -1,4 +1,4 @@
-export type JobType = 'agent_run' | 'execute_approved_action' | 'send_email';
+export type JobType = 'agent_run' | 'execute_approved_action' | 'send_email' | 'sync_gmail';
 
 export type JobStatus = 'queued' | 'running' | 'retrying' | 'completed' | 'dead';
 
@@ -21,6 +21,16 @@ export interface SendEmailJobPayload {
   readonly user_id: string;
   readonly workspace_id: string;
   readonly notification_id?: string | undefined;
+}
+
+export interface SyncGmailJobPayload {
+  readonly user_id: string;
+  readonly workspace_id: string | null;
+}
+
+export interface EnqueueSyncGmailResult {
+  readonly job: JobRecord;
+  readonly alreadyQueued: boolean;
 }
 
 export interface JobRecord {
@@ -68,6 +78,7 @@ export interface JobQueue {
     options?: EnqueueJobOptions,
   ): Promise<JobRecord>;
   enqueueSendEmail(payload: SendEmailJobPayload): Promise<JobRecord>;
+  enqueueSyncGmail?(payload: SyncGmailJobPayload): Promise<EnqueueSyncGmailResult>;
   updateProgress(jobId: string, workerId: string, progress: number): Promise<void>;
   claimNextJob(workerId: string, leaseSeconds: number): Promise<JobRecord | null>;
   completeJob(jobId: string, workerId: string): Promise<boolean>;
