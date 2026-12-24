@@ -13,22 +13,20 @@ import {
 } from '../src/lib/user-display';
 
 describe('navigation config', () => {
-  test('exposes the 5 approved sidebar items in order', () => {
+  test('exposes the 4 approved sidebar items in order', () => {
     const items = getOrderedSidebarItems();
-    expect(SIDEBAR_NAV_ITEMS).toHaveLength(5);
+    expect(SIDEBAR_NAV_ITEMS).toHaveLength(4);
     expect(items.map((item) => item.id)).toEqual([
       'dashboard',
       'chat',
       'approvals',
       'files',
-      'settings',
     ]);
     expect(items.map((item) => item.label)).toEqual([
       'Dashboard',
       'Chat AI',
       'Approval',
       'Files',
-      'Pengaturan',
     ]);
     expect(getDefaultRoutePath()).toBe('/');
   });
@@ -53,7 +51,7 @@ describe('navigation config', () => {
     expect(findNavItemByPath('/files')?.id).toBe('files');
     expect(findNavItemByPath('/files/upload')?.id).toBe('files');
     expect(findNavItemByPath('/notifications')).toBeUndefined();
-    expect(findNavItemByPath('/settings')?.id).toBe('settings');
+    expect(findNavItemByPath('/settings')).toBeUndefined();
     expect(findNavItemByPath('/unknown')).toBeUndefined();
     expect(findNavItemByPath('')).toBeUndefined();
   });

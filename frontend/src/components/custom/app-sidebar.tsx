@@ -1,67 +1,48 @@
-import { useState } from 'react';
+import { LogOutIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 import {
   SIDEBAR_ICON_MAP,
   getOrderedSidebarItems,
   isNavItemActive,
 } from '@/config/navigation';
-import { useAuth } from '@/context/auth-context';
 import { WorkspaceSwitcher } from '@/features/workspaces/components/workspace-switcher';
-import { resolveSidebarUserProfile } from '@/lib/user-display';
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarRail,
-  SidebarSeparator,
 } from '@/components/ui/sidebar';
 
 export interface AppSidebarProps {
   readonly pendingApprovalCount: number;
+  readonly onSignOut?: () => void;
 }
 
-const EMPTY_FAILED_AVATAR_URLS: readonly string[] = [];
-
-interface FailedAvatarState {
-  readonly key: string;
-  readonly urls: readonly string[];
-}
-
-export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
+export function AppSidebar({
+  pendingApprovalCount,
+  onSignOut,
+}: AppSidebarProps) {
   const { pathname } = useLocation();
-  const { user } = useAuth();
   const navItems = getOrderedSidebarItems();
-  const profile = resolveSidebarUserProfile(user);
-  const profileIdentityKey = `${user?.id ?? 'anon'}::${profile.avatarUrls.join('|')}`;
-  const [failedAvatarState, setFailedAvatarState] = useState<FailedAvatarState>({
-    key: profileIdentityKey,
-    urls: EMPTY_FAILED_AVATAR_URLS,
-  });
-  const failedAvatarUrls =
-    failedAvatarState.key === profileIdentityKey
-      ? failedAvatarState.urls
-      : EMPTY_FAILED_AVATAR_URLS;
-  const activeAvatarUrl =
-    profile.avatarUrls.find((url) => !failedAvatarUrls.includes(url)) ?? null;
 
   return (
-    <Sidebar collapsible="icon">
-      <SidebarHeader className="h-[55px] shrink-0 justify-center py-0">
+    <Sidebar
+      variant="floating"
+      collapsible="icon"
+      className="md:pr-0 [&_[data-slot=sidebar-inner]]:relative [&_[data-slot=sidebar-inner]]:rounded-lg [&_[data-slot=sidebar-inner]]:border [&_[data-slot=sidebar-inner]]:border-sidebar-border [&_[data-slot=sidebar-inner]]:bg-card [&_[data-slot=sidebar-inner]]:shadow-none [&_[data-slot=sidebar-inner]]:ring-0 [&_[data-slot=sidebar-inner]]:md:rounded-tr-none"
+    >
+      <SidebarHeader className="shrink-0 justify-center px-2 pt-2.5 pb-1 group-data-[collapsible=icon]:px-2">
         <WorkspaceSwitcher />
       </SidebarHeader>
-      <SidebarSeparator className="mx-0" />
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Navigasi</SidebarGroupLabel>
+        <SidebarGroup className="pt-5 lg:pt-6">
           <SidebarGroupContent>
             <SidebarMenu className="gap-1">
               {navItems.map((item) => {
@@ -76,18 +57,20 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
                       asChild
                       tooltip={item.label}
                       isActive={isActive}
-                      className="h-11 cursor-pointer sm:h-10 sm:py-2.5"
+                      className="h-11 cursor-pointer rounded-sm font-normal transition-colors duration-150 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-7! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-1.5! hover:bg-primary/10 hover:text-primary data-active:bg-primary data-active:font-normal data-active:text-primary-foreground data-active:hover:bg-primary data-active:hover:text-primary-foreground dark:hover:bg-primary/15 dark:hover:text-primary dark:data-active:hover:bg-primary dark:data-active:hover:text-primary-foreground sm:h-8 sm:px-2.5 sm:py-1 sm:text-[13px] sm:[&_svg]:size-4"
                     >
                       <Link
                         to={item.path}
                         aria-current={isActive ? 'page' : undefined}
                       >
                         <Icon />
-                        <span>{item.label}</span>
+                        <span className="group-data-[collapsible=icon]:hidden">
+                          {item.label}
+                        </span>
                       </Link>
                     </SidebarMenuButton>
                     {badgeCount > 0 ? (
-                      <SidebarMenuBadge className="bg-terracotta-soft text-terracotta-soft-foreground tabular-nums peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2">
+                      <SidebarMenuBadge className="bg-terracotta-soft text-terracotta-soft-foreground text-[11px] tabular-nums peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2">
                         {badgeCount}
                       </SidebarMenuBadge>
                     ) : null}
@@ -99,59 +82,25 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter>
-        <SidebarSeparator className="mx-0" />
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              size="lg"
-              tooltip={`${profile.displayName} (${profile.email})`}
-              isActive={false}
-              className="cursor-default hover:bg-transparent active:bg-transparent"
-            >
-              <div>
-                {activeAvatarUrl !== null ? (
-                  <img
-                    src={activeAvatarUrl}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setFailedAvatarState((previous) => {
-                        const baseUrls =
-                          previous.key === profileIdentityKey
-                            ? previous.urls
-                            : EMPTY_FAILED_AVATAR_URLS;
-                        return baseUrls.includes(activeAvatarUrl)
-                          ? previous
-                          : { key: profileIdentityKey, urls: [...baseUrls, activeAvatarUrl] };
-                      })
-                    }
-                    className="size-8 shrink-0 rounded-lg object-cover ring-1 ring-sidebar-border"
-                  />
-                ) : (
-                  <div
-                    aria-hidden="true"
-                    className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-xs font-semibold text-sidebar-accent-foreground ring-1 ring-sidebar-border"
-                  >
-                    {profile.initials}
-                  </div>
-                )}
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium text-sidebar-foreground">
-                    {profile.displayName}
-                  </span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {profile.email}
-                  </span>
-                </div>
-              </div>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
-
-      <SidebarRail />
+      {onSignOut !== undefined ? (
+        <SidebarFooter className="px-2 pt-1 pb-2.5">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                type="button"
+                tooltip="Keluar"
+                onClick={onSignOut}
+                className="h-11 cursor-pointer rounded-sm font-normal text-muted-foreground transition-colors duration-150 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-7! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-1.5! hover:bg-destructive/10 hover:text-red-700 focus-visible:ring-destructive/30 dark:hover:bg-destructive/20 dark:hover:text-red-400 sm:h-8 sm:px-2.5 sm:py-1 sm:text-[13px] sm:[&_svg]:size-4"
+              >
+                <LogOutIcon aria-hidden="true" />
+                <span className="group-data-[collapsible=icon]:hidden">
+                  Keluar
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+      ) : null}
     </Sidebar>
   );
 }

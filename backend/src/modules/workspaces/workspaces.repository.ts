@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
 import { getJobSqlClient } from '../../jobs/job-queue.js';
 import { createBunSqlExecutor } from '../../jobs/postgres-job-queue.js';
@@ -102,7 +103,26 @@ export const supabaseWorkspacesRepository: WorkspacesRepository = {
         return parseWorkspaceRow(promoted[0] ?? existingRow);
       }
 
-      const normalizedName = defaultName.trim().slice(0, 80) || 'Workspace Utama';
+      let resolvedName = defaultName.trim().slice(0, 80);
+      if (resolvedName === '' || resolvedName === 'Workspace Utama') {
+        const profileRows = await executor.query(
+          `select business_name
+           from public.profiles
+           where id = $1
+           limit 1`,
+          [ownerId],
+        );
+        const parsedProfile = z
+          .array(z.object({ business_name: z.string().nullable() }))
+          .safeParse(profileRows);
+        const rawBusinessName = parsedProfile.success
+          ? (parsedProfile.data[0]?.business_name ?? null)
+          : null;
+        if (rawBusinessName !== null && rawBusinessName.trim() !== '') {
+          resolvedName = rawBusinessName.trim().slice(0, 80);
+        }
+      }
+      const normalizedName = resolvedName || 'Workspace Utama';
       const slug = deriveWorkspaceSlug(normalizedName);
       const inserted = await executor.query(
         `insert into public.workspaces (owner_id, name, slug, icon, is_default)

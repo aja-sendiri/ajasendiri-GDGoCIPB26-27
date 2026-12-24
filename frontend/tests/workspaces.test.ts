@@ -12,16 +12,19 @@ import {
 } from '../src/features/workspaces/workspace-guards';
 import {
   DEFAULT_WORKSPACE_ICON,
+  DEFAULT_WORKSPACE_NAME,
   canDeleteWorkspace,
   clearStoredWorkspaceId,
   getWorkspaceStorageKey,
   hasWorkspaceEditChanges,
+  isAccountBusinessProfile,
   isWorkspace,
   isWorkspaceIcon,
   isWorkspacesListResponse,
   normalizeWorkspacePayload,
   readStoredWorkspaceId,
   resolveActiveWorkspaceId,
+  resolveWorkspaceDisplayName,
   validateWorkspaceName,
   writeStoredWorkspaceId,
   type StorageLike,
@@ -29,6 +32,7 @@ import {
 } from '../src/features/workspaces/workspaces.types';
 import {
   createWorkspaceRequest,
+  fetchAccountBusinessName,
   updateWorkspaceRequest,
 } from '../src/features/workspaces/workspaces.api';
 import {
@@ -160,6 +164,23 @@ describe('workspaces types and storage helpers', () => {
     expect(hasWorkspaceEditChanges(ws, 'Kopi Senja', 'coffee')).toBe(true);
     expect(hasWorkspaceEditChanges(ws, 'Kopi Pagi', 'store')).toBe(true);
   });
+
+  test('resolves default workspace display name from account business_name when uncustomized', () => {
+    const defaultWs = makeWorkspace({ name: DEFAULT_WORKSPACE_NAME, is_default: true });
+    const customDefaultWs = makeWorkspace({ name: 'Toko Pusat Bandung', is_default: true });
+    const branchWs = makeWorkspace({ name: DEFAULT_WORKSPACE_NAME, is_default: false });
+
+    expect(resolveWorkspaceDisplayName(defaultWs, '  Warung Nusantara  ')).toBe('Warung Nusantara');
+    expect(resolveWorkspaceDisplayName(defaultWs, null)).toBe(DEFAULT_WORKSPACE_NAME);
+    expect(resolveWorkspaceDisplayName(defaultWs, '   ')).toBe(DEFAULT_WORKSPACE_NAME);
+    expect(resolveWorkspaceDisplayName(customDefaultWs, 'Warung Nusantara')).toBe(
+      'Toko Pusat Bandung',
+    );
+    expect(resolveWorkspaceDisplayName(branchWs, 'Warung Nusantara')).toBe(DEFAULT_WORKSPACE_NAME);
+    expect(isAccountBusinessProfile({ business_name: 'Warung Nusantara' })).toBe(true);
+    expect(isAccountBusinessProfile({ business_name: null })).toBe(true);
+    expect(isAccountBusinessProfile({ business_name: 123 })).toBe(false);
+  });
 });
 
 describe('api-client X-Workspace-Id header injection', () => {
@@ -226,6 +247,27 @@ describe('api-client X-Workspace-Id header injection', () => {
     expect(requests[1]?.url.endsWith(`/api/workspaces/${WS_1}/default`)).toBe(true);
     expect(requests[2]?.url.endsWith(`/api/workspaces/${WS_1}`)).toBe(true);
     expect(requests[2]?.body).toBe(JSON.stringify({ icon: 'warehouse', is_default: true }));
+  });
+
+  test('fetchAccountBusinessName trims business_name and skips X-Workspace-Id header', async () => {
+    let capturedHeader: string | null = 'should-not-exist';
+    setActiveWorkspaceIdProvider(() => WS_1);
+
+    globalThis.fetch = async (_input, init) => {
+      capturedHeader = new Headers(init?.headers).get(WORKSPACE_HEADER_NAME);
+      return new Response(
+        JSON.stringify({
+          success: true,
+          message: 'OK',
+          data: { business_name: '  Warung Berkah  ' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const name = await fetchAccountBusinessName();
+    expect(name).toBe('Warung Berkah');
+    expect(capturedHeader).toBeNull();
   });
 });
 

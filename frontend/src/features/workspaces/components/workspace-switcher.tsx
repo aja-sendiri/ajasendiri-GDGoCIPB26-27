@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import {
+  ArrowRightLeftIcon,
   CheckIcon,
-  ChevronsUpDownIcon,
   PlusIcon,
   RefreshCwIcon,
   SettingsIcon,
 } from 'lucide-react';
 import { Link } from 'react-router';
+import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,6 +25,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { useWorkspace } from '../workspace-context-value';
 import { WorkspaceIconBadge } from '../workspace-icons';
+import { resolveWorkspaceDisplayName } from '../workspaces.types';
 import { CreateWorkspaceDialog } from './create-workspace-dialog';
 
 export function WorkspaceSwitcher() {
@@ -32,6 +34,7 @@ export function WorkspaceSwitcher() {
     workspaces,
     activeWorkspace,
     activeWorkspaceId,
+    businessName,
     loading,
     error,
     setActiveWorkspaceId,
@@ -39,8 +42,14 @@ export function WorkspaceSwitcher() {
   } = useWorkspace();
   const [createOpen, setCreateOpen] = useState(false);
 
-  const menuSide = isMobile ? 'bottom' : state === 'collapsed' ? 'right' : 'bottom';
-  const activeLabel = activeWorkspace?.name ?? (error !== null ? 'Gagal memuat' : 'Pilih Workspace');
+  const isCollapsed = !isMobile && state === 'collapsed';
+  const menuSide = isMobile ? 'bottom' : isCollapsed ? 'right' : 'bottom';
+  const activeLabel =
+    activeWorkspace !== null
+      ? resolveWorkspaceDisplayName(activeWorkspace, businessName)
+      : error !== null
+        ? 'Gagal memuat'
+        : 'Pilih Workspace';
   const activeSubtitle = activeWorkspace?.is_default ? 'Utama' : 'Workspace';
 
   return (
@@ -48,36 +57,63 @@ export function WorkspaceSwitcher() {
       <SidebarMenu>
         <SidebarMenuItem>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <SidebarMenuButton
-                size="lg"
-                tooltip={`Workspace: ${activeLabel}`}
-                className="min-h-11 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground sm:min-h-0"
-                aria-label={`Ganti workspace aktif (${activeLabel})`}
-              >
-                <WorkspaceIconBadge icon={activeWorkspace?.icon} tone="primary" />
+            {isCollapsed ? (
+              <DropdownMenuTrigger asChild>
+                <SidebarMenuButton
+                  size="lg"
+                  tooltip={`Workspace: ${activeLabel}`}
+                  className="justify-center gap-0 hover:bg-transparent active:bg-transparent data-[state=open]:bg-transparent"
+                  aria-label={`Ganti workspace aktif (${activeLabel})`}
+                >
+                  <WorkspaceIconBadge
+                    icon={activeWorkspace?.icon}
+                    tone="primary"
+                    className="size-7 rounded-sm [&_svg]:size-4"
+                  />
+                </SidebarMenuButton>
+              </DropdownMenuTrigger>
+            ) : (
+              <div className="flex min-h-11 w-full items-center gap-2 py-1.5 sm:h-10 sm:min-h-0">
+                <WorkspaceIconBadge
+                  icon={activeWorkspace?.icon}
+                  tone="primary"
+                  className="size-7 rounded-sm [&_svg]:size-4"
+                />
                 {loading && activeWorkspace === null ? (
                   <div className="flex flex-1 flex-col gap-1">
-                    <Skeleton className="h-3 w-16" />
+                    <Skeleton className="h-3 w-14" />
                     <Skeleton className="h-3.5 w-24" />
                   </div>
                 ) : (
-                  <div className="grid flex-1 text-left text-sm leading-tight">
-                    <span className="truncate text-xs text-muted-foreground">
+                  <div className="grid min-w-0 flex-1 text-left text-[13px] leading-tight">
+                    <span className="truncate text-[11px] leading-tight text-muted-foreground">
                       {activeSubtitle}
                     </span>
-                    <span className="truncate font-heading font-semibold">{activeLabel}</span>
+                    <span className="truncate font-heading font-semibold text-sidebar-foreground">
+                      {activeLabel}
+                    </span>
                   </div>
                 )}
-                <ChevronsUpDownIcon className="ml-auto size-4 shrink-0 text-muted-foreground" />
-              </SidebarMenuButton>
-            </DropdownMenuTrigger>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Ganti workspace aktif (${activeLabel})`}
+                    className="ml-auto size-11 shrink-0 cursor-pointer rounded-sm text-muted-foreground hover:bg-primary/10 hover:text-primary data-[state=open]:bg-primary/10 data-[state=open]:text-primary dark:hover:bg-primary/15 dark:hover:text-primary dark:data-[state=open]:bg-primary/15 dark:data-[state=open]:text-primary sm:mr-1.5 sm:size-7"
+                  >
+                    <ArrowRightLeftIcon className="size-3.5" aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </div>
+            )}
 
             <DropdownMenuContent
-              className="w-(--radix-dropdown-menu-trigger-width) min-w-60 rounded-lg"
-              align="start"
+              className="min-w-60 rounded-lg"
+              align={isMobile ? 'end' : 'start'}
               side={menuSide}
-              sideOffset={4}
+              sideOffset={isMobile ? 4 : 8}
+              onCloseAutoFocus={(event) => event.preventDefault()}
             >
               <DropdownMenuLabel className="text-xs text-muted-foreground">
                 Daftar <em>Workspace</em>
@@ -97,6 +133,7 @@ export function WorkspaceSwitcher() {
 
               {workspaces.map((workspace) => {
                 const isSelected = workspace.id === activeWorkspaceId;
+                const displayName = resolveWorkspaceDisplayName(workspace, businessName);
                 return (
                   <DropdownMenuItem
                     key={workspace.id}
@@ -105,7 +142,7 @@ export function WorkspaceSwitcher() {
                   >
                     <WorkspaceIconBadge icon={workspace.icon} size="sm" />
                     <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate font-medium">{workspace.name}</span>
+                      <span className="truncate font-medium">{displayName}</span>
                       {workspace.is_default ? (
                         <span className="truncate text-xs text-muted-foreground">Utama</span>
                       ) : null}

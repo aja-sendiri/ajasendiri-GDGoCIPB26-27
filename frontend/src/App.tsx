@@ -14,23 +14,21 @@ import {
   useNotificationsRealtime,
 } from '@/features/notifications';
 import { WorkspaceProvider, useWorkspace } from '@/features/workspaces';
-import { useTheme, type ThemeMode } from '@/hooks/useTheme';
+import { useTheme } from '@/hooks/useTheme';
 import { MainLayout } from '@/layouts/main.layout';
 import { AppRoutes } from '@/routes';
-
-interface AuthenticatedShellProps {
-  readonly theme: ThemeMode;
-  readonly onToggleTheme: () => void;
-}
 
 function resolvePageTitle(pathname: string): string {
   if (pathname === '/notifications' || pathname.startsWith('/notifications/')) {
     return 'Notifikasi';
   }
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) {
+    return 'Pengaturan';
+  }
   return findNavItemByPath(pathname)?.label ?? 'Artha';
 }
 
-function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
+function AuthenticatedShell() {
   const { pathname } = useLocation();
   const isApprovalsRoute = pathname === '/approvals' || pathname === '/approvals/';
   const isChatRoute = pathname === '/chat' || pathname === '/chat/';
@@ -68,8 +66,7 @@ function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
       pageTitle={pageTitle}
       pendingApprovalCount={approvals.pendingCount}
       notificationsSlot={<NotificationBellPopover notifications={notifications} />}
-      theme={theme}
-      onToggleTheme={onToggleTheme}
+      user={user}
       onSignOut={user !== null ? handleSignOut : undefined}
       fullHeight={isChatRoute}
       hideSidebar={isChatRoute}
@@ -80,9 +77,7 @@ function AuthenticatedShell({ theme, onToggleTheme }: AuthenticatedShellProps) {
 }
 
 function App() {
-  const { pathname } = useLocation();
-  const isAuthRoute = pathname === '/auth' || pathname.startsWith('/auth/');
-  const { theme, toggleTheme } = useTheme({ followSystem: isAuthRoute });
+  const { theme } = useTheme();
 
   return (
     <TooltipProvider>
@@ -96,7 +91,7 @@ function App() {
             path="/*"
             element={
               <WorkspaceProvider>
-                <AuthenticatedShell theme={theme} onToggleTheme={toggleTheme} />
+                <AuthenticatedShell />
               </WorkspaceProvider>
             }
           />

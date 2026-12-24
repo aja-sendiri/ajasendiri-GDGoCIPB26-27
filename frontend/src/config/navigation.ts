@@ -81,13 +81,6 @@ export const SIDEBAR_NAV_ITEMS: readonly SidebarNavItem[] = [
     icon: 'folder',
     order: 4,
   },
-  {
-    id: 'settings',
-    label: 'Pengaturan',
-    path: '/settings',
-    icon: 'settings',
-    order: 5,
-  },
 ];
 
 export function getOrderedSidebarItems(): readonly SidebarNavItem[] {

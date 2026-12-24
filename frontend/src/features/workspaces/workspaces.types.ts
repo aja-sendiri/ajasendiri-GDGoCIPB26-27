@@ -18,6 +18,11 @@ export const WORKSPACE_ICONS = [
 export type WorkspaceIcon = (typeof WORKSPACE_ICONS)[number];
 
 export const DEFAULT_WORKSPACE_ICON: WorkspaceIcon = 'store';
+export const DEFAULT_WORKSPACE_NAME = 'Workspace Utama';
+
+export interface AccountBusinessProfile {
+  readonly business_name: string | null;
+}
 
 export interface Workspace {
   readonly id: string;
@@ -140,6 +145,28 @@ export function hasWorkspaceEditChanges(
   nextIcon: WorkspaceIcon,
 ): boolean {
   return nextName.trim() !== workspace.name || nextIcon !== workspace.icon;
+}
+
+export function isAccountBusinessProfile(value: unknown): value is AccountBusinessProfile {
+  return (
+    isPlainObject(value) &&
+    (value.business_name === null || typeof value.business_name === 'string')
+  );
+}
+
+export function resolveWorkspaceDisplayName(
+  workspace: Pick<Workspace, 'name' | 'is_default'>,
+  businessName: string | null | undefined,
+): string {
+  const trimmedBusiness = businessName?.trim() ?? '';
+  if (
+    workspace.is_default &&
+    workspace.name.trim() === DEFAULT_WORKSPACE_NAME &&
+    trimmedBusiness !== ''
+  ) {
+    return trimmedBusiness;
+  }
+  return workspace.name;
 }
 
 export function isNullData(value: unknown): value is null {

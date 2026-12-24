@@ -18,6 +18,7 @@ import {
 import {
   createWorkspaceRequest,
   deleteWorkspaceRequest,
+  fetchAccountBusinessName,
   fetchWorkspaces,
   updateWorkspaceRequest,
 } from './workspaces.api';
@@ -40,6 +41,7 @@ interface WorkspaceState {
   readonly ownerUserId: string | null;
   readonly workspaces: readonly Workspace[];
   readonly activeWorkspaceId: string | null;
+  readonly businessName: string | null;
   readonly loading: boolean;
   readonly error: string | null;
 }
@@ -65,6 +67,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     ownerUserId: null,
     workspaces: EMPTY_WORKSPACES,
     activeWorkspaceId: null,
+    businessName: null,
     loading: userId !== null,
     error: null,
   });
@@ -78,6 +81,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
   const isCurrentUserState = state.ownerUserId === userId;
   const workspaces = isCurrentUserState ? state.workspaces : EMPTY_WORKSPACES;
   const activeWorkspaceId = isCurrentUserState ? state.activeWorkspaceId : null;
+  const businessName = isCurrentUserState ? state.businessName : null;
   const loading = userId !== null && (!isCurrentUserState || state.loading);
   const error = isCurrentUserState ? state.error : null;
 
@@ -125,8 +129,11 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       loadAbortRef.current = controller;
       const seq = requestSeqRef.current;
 
-      const done = fetchWorkspaces(controller.signal)
-        .then((response) => {
+      const done = Promise.all([
+        fetchWorkspaces(controller.signal),
+        fetchAccountBusinessName(controller.signal).catch(() => null),
+      ])
+        .then(([response, fetchedBusinessName]) => {
           if (
             !shouldApplyWorkspaceLoadResult(
               seq,
@@ -151,6 +158,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
             ownerUserId: targetUserId,
             workspaces: sorted,
             activeWorkspaceId: resolvedId,
+            businessName: fetchedBusinessName,
             loading: false,
             error: null,
           });
@@ -175,6 +183,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
             ownerUserId: targetUserId,
             workspaces: EMPTY_WORKSPACES,
             activeWorkspaceId: null,
+            businessName: null,
             loading: false,
             error: resolveWorkspaceError(err, 'Gagal memuat daftar workspace.'),
           });
@@ -245,13 +254,14 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       ]);
       workspacesRef.current = nextList;
       persistActiveWorkspace(requestUserId, created.id);
-      setState({
+      setState((previous) => ({
         ownerUserId: requestUserId,
         workspaces: nextList,
         activeWorkspaceId: created.id,
+        businessName: previous.ownerUserId === requestUserId ? previous.businessName : null,
         loading: false,
         error: null,
-      });
+      }));
       return created;
     },
     [userId, invalidatePendingLoads, persistActiveWorkspace],
@@ -321,6 +331,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       workspaces,
       activeWorkspace,
       activeWorkspaceId,
+      businessName,
       loading,
       error,
       setActiveWorkspaceId,
@@ -333,6 +344,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       workspaces,
       activeWorkspace,
       activeWorkspaceId,
+      businessName,
       loading,
       error,
       setActiveWorkspaceId,

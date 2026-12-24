@@ -1,6 +1,7 @@
 import { apiRequest } from '@/lib/api-client';
 import {
   DEFAULT_WORKSPACE_ICON,
+  isAccountBusinessProfile,
   isNullData,
   isRawWorkspacePayload,
   isRawWorkspacesListPayload,
@@ -10,6 +11,15 @@ import {
   type WorkspaceIcon,
   type WorkspacesListResponse,
 } from './workspaces.types';
+
+export async function fetchAccountBusinessName(signal?: AbortSignal): Promise<string | null> {
+  const profile = await apiRequest('/api/auth/me', isAccountBusinessProfile, {
+    skipWorkspaceHeader: true,
+    ...(signal !== undefined ? { signal } : {}),
+  });
+  const trimmed = profile.business_name?.trim() ?? '';
+  return trimmed !== '' ? trimmed : null;
+}
 
 export async function fetchWorkspaces(signal?: AbortSignal): Promise<WorkspacesListResponse> {
   const response = await apiRequest('/api/workspaces', isRawWorkspacesListPayload, {

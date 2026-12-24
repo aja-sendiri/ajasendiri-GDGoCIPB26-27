@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { resolveEffectiveTheme } from '@/hooks/useTheme';
+import {
+  resolveEffectiveTheme,
+  resolveStoredThemeOverride,
+  resolveThemeFromPreference,
+  resolveThemePreference,
+} from '@/hooks/useTheme';
 import {
   THEME_SWITCHING_CLASS,
   THEME_TRANSITION_DURATION_MS,
@@ -222,10 +227,39 @@ describe('theme transition helpers', () => {
     expect(fake.dataset.themeTransition).toBeUndefined();
   });
 
-  test('resolves system theme strictly on followSystemOnly routes like auth', () => {
-    expect(resolveEffectiveTheme('light', 'dark', true)).toBe('dark');
-    expect(resolveEffectiveTheme('dark', 'light', true)).toBe('light');
-    expect(resolveEffectiveTheme(null, 'dark', false)).toBe('dark');
-    expect(resolveEffectiveTheme('light', 'dark', false)).toBe('light');
+  test('follows system theme initially and preserves explicit user override', () => {
+    expect(resolveEffectiveTheme(null, 'dark')).toBe('dark');
+    expect(resolveEffectiveTheme(null, 'light')).toBe('light');
+    expect(resolveEffectiveTheme('light', 'dark')).toBe('light');
+    expect(resolveEffectiveTheme('dark', 'light')).toBe('dark');
+  });
+
+  test('clears stored override when toggled back to match system theme', () => {
+    expect(resolveStoredThemeOverride('dark', 'dark')).toBeNull();
+    expect(resolveStoredThemeOverride('light', 'light')).toBeNull();
+    expect(resolveStoredThemeOverride('light', 'dark')).toBe('light');
+    expect(resolveStoredThemeOverride('dark', 'light')).toBe('dark');
+  });
+
+  test('resolves three-state theme preference between system, light, and dark', () => {
+    expect(resolveThemePreference(null)).toBe('system');
+    expect(resolveThemePreference('light')).toBe('light');
+    expect(resolveThemePreference('dark')).toBe('dark');
+    expect(resolveThemeFromPreference('system', 'dark')).toEqual({
+      nextTheme: 'dark',
+      nextOverride: null,
+    });
+    expect(resolveThemeFromPreference('system', 'light')).toEqual({
+      nextTheme: 'light',
+      nextOverride: null,
+    });
+    expect(resolveThemeFromPreference('light', 'light')).toEqual({
+      nextTheme: 'light',
+      nextOverride: 'light',
+    });
+    expect(resolveThemeFromPreference('dark', 'dark')).toEqual({
+      nextTheme: 'dark',
+      nextOverride: 'dark',
+    });
   });
 });

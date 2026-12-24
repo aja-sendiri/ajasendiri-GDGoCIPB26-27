@@ -5,6 +5,7 @@ export interface WorkspaceContextValue {
   readonly workspaces: readonly Workspace[];
   readonly activeWorkspace: Workspace | null;
   readonly activeWorkspaceId: string | null;
+  readonly businessName: string | null;
   readonly loading: boolean;
   readonly error: string | null;
   readonly setActiveWorkspaceId: (workspaceId: string) => void;
