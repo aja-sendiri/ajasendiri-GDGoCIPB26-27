@@ -130,10 +130,11 @@ export function GmailInboxSection({ messages }: GmailInboxSectionProps) {
         <ul className="divide-y divide-border rounded-md border border-border">
           {items.map((item) => (
             <li key={item.id}>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={() => openMessage(item.id)}
-                className="flex min-h-14 w-full cursor-pointer flex-col gap-1 px-3 py-2.5 text-left transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                className="flex h-auto min-h-14 w-full cursor-pointer flex-col items-stretch justify-start gap-1 rounded-none px-3 py-2.5 text-left font-normal whitespace-normal transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
               >
                 <div className="flex w-full min-w-0 items-center justify-between gap-2">
                   <span className="truncate text-sm font-medium text-foreground">
@@ -157,7 +158,7 @@ export function GmailInboxSection({ messages }: GmailInboxSectionProps) {
                 {item.snippet !== '' ? (
                   <p className="line-clamp-1 text-xs text-muted-foreground">{item.snippet}</p>
                 ) : null}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
