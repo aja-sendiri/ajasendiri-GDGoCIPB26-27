@@ -12,6 +12,7 @@ import {
 } from '../utils/chat-commands';
 import {
   extractMentionedContextFiles,
+  extractSkillIdsFromValue,
   mergeUniqueContextFiles,
 } from '../utils/chat-composer-triggers';
 
@@ -21,6 +22,7 @@ export interface UseChatComposerOptions {
     content: string,
     idempotencyKey: string,
     contextFiles: readonly AttachedContextFile[],
+    skillIds?: readonly string[],
   ) => Promise<void>;
   readonly onUploadFile?: (file: File) => Promise<ContextCreateResource>;
 }
@@ -162,7 +164,8 @@ export function useChatComposer({
   const submitText = useCallback(
     async (rawText: string) => {
       const trimmed = rawText.trim();
-      if (trimmed === '' || trimmed.length > CHAT_MAX_MESSAGE_LENGTH) {
+      const skillIds = extractSkillIdsFromValue(value);
+      if ((trimmed === '' && skillIds.length === 0) || trimmed.length > CHAT_MAX_MESSAGE_LENGTH) {
         return;
       }
       if (isStreaming || isUploadingFiles || pendingLockRef.current) {
@@ -175,7 +178,7 @@ export function useChatComposer({
       const mentionedFiles = extractMentionedContextFiles(value);
       const contextFiles = mergeUniqueContextFiles(uploadedFiles, mentionedFiles);
       try {
-        await onSendMessage(trimmed, createIdempotencyKey(), contextFiles);
+        await onSendMessage(trimmed, createIdempotencyKey(), contextFiles, skillIds);
         setValue([]);
         setAttachments([]);
       } catch (err: unknown) {
