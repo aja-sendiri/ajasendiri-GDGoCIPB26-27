@@ -185,16 +185,29 @@ export interface ChatTraceStep {
   readonly resultSummary: Record<string, unknown> | null;
 }
 
+export const CONTEXT_SOURCE_TYPES = ['xlsx', 'pdf', 'image', 'zip', 'chat_text'] as const;
+export const contextSourceTypeSchema = z.enum(CONTEXT_SOURCE_TYPES);
+export type ContextSourceType = z.infer<typeof contextSourceTypeSchema>;
+
+export const CONTEXT_AI_STATUSES = ['pending', 'processing', 'completed', 'failed'] as const;
+export const contextAiStatusSchema = z.enum(CONTEXT_AI_STATUSES);
+export type ContextAiStatus = z.infer<typeof contextAiStatusSchema>;
+
+export const CONTEXT_FILE_SCOPES = ['library', 'chat'] as const;
+export const contextFileScopeSchema = z.enum(CONTEXT_FILE_SCOPES);
+export type ContextFileScope = z.infer<typeof contextFileScopeSchema>;
+
 export const contextFileResourceSchema = z.object({
   id: z.string().min(1),
   workspace_id: z.string().nullable(),
   file_name: z.string(),
-  source_type: z.enum(['xlsx', 'pdf', 'image', 'zip', 'chat_text']),
+  source_type: contextSourceTypeSchema,
   storage_path: z.string().nullable(),
   mime_type: z.string().nullable(),
   file_size: z.number().nullable(),
   content_hash: z.string(),
-  ai_status: z.enum(['pending', 'processing', 'completed', 'failed']),
+  scope: contextFileScopeSchema.optional(),
+  ai_status: contextAiStatusSchema,
   error_message: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
@@ -213,9 +226,20 @@ export type ContextCreateResource = z.infer<typeof contextCreateResourceSchema>;
 
 export const contextsListResourceSchema = z.object({
   items: z.array(contextFileResourceSchema),
+  total: z.number().int().nonnegative().optional(),
+  limit: z.number().int().nonnegative().optional(),
+  offset: z.number().int().nonnegative().optional(),
 });
 
 export type ContextsListResource = z.infer<typeof contextsListResourceSchema>;
+
+export const contextDownloadResourceSchema = z.object({
+  url: z.string().min(1),
+  expires_in: z.number().int().positive(),
+  file_name: z.string().min(1),
+});
+
+export type ContextDownloadResource = z.infer<typeof contextDownloadResourceSchema>;
 
 export const chatAutocompleteResourceSchema = z.object({
   suggestions: z.array(z.string()),
@@ -269,6 +293,12 @@ export function isContextsListResource(
   value: unknown,
 ): value is ContextsListResource {
   return contextsListResourceSchema.safeParse(value).success;
+}
+
+export function isContextDownloadResource(
+  value: unknown,
+): value is ContextDownloadResource {
+  return contextDownloadResourceSchema.safeParse(value).success;
 }
 
 export function isChatAutocompleteResource(

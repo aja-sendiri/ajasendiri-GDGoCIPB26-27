@@ -1,6 +1,8 @@
 import type {
   ContextAiStatus,
+  ContextDownloadDto,
   ContextFileRowDto,
+  ContextFileScope,
   ContextSourceType,
 } from './contexts.dto.js';
 
@@ -13,6 +15,7 @@ export interface ContextFileResource {
   readonly mime_type: string | null;
   readonly file_size: number | null;
   readonly content_hash: string;
+  readonly scope?: ContextFileScope;
   readonly ai_status: ContextAiStatus;
   readonly ai_extracted_json: Record<string, unknown> | null;
   readonly ai_confidence: number | null;
@@ -23,6 +26,15 @@ export interface ContextFileResource {
 
 export interface ContextsListResource {
   readonly items: ContextFileResource[];
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export interface ContextDownloadResource {
+  readonly url: string;
+  readonly expires_in: number;
+  readonly file_name: string;
 }
 
 export interface ContextCreateResource {
@@ -50,6 +62,7 @@ export function toContextFileResource(row: ContextFileRowDto): ContextFileResour
     mime_type: row.mime_type,
     file_size: parseNumeric(row.file_size),
     content_hash: row.content_hash,
+    scope: row.scope ?? 'library',
     ai_status: row.ai_status,
     ai_extracted_json: row.ai_extracted_json,
     ai_confidence: parseNumeric(row.ai_confidence),
@@ -59,11 +72,32 @@ export function toContextFileResource(row: ContextFileRowDto): ContextFileResour
   };
 }
 
+export interface ContextsListMeta {
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+}
+
 export function toContextsListResource(
   rows: readonly ContextFileRowDto[],
+  meta?: ContextsListMeta,
 ): ContextsListResource {
+  const items = rows.map(toContextFileResource);
   return {
-    items: rows.map(toContextFileResource),
+    items,
+    total: meta?.total ?? items.length,
+    limit: meta?.limit ?? items.length,
+    offset: meta?.offset ?? 0,
+  };
+}
+
+export function toContextDownloadResource(
+  download: ContextDownloadDto,
+): ContextDownloadResource {
+  return {
+    url: download.url,
+    expires_in: download.expires_in,
+    file_name: download.file_name,
   };
 }
 

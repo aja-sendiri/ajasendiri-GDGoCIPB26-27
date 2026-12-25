@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'bun:test';
 import ExcelJS from 'exceljs';
+import { Hono } from 'hono';
 import JSZip from 'jszip';
 import { app } from '../../src/app.js';
 import { AppException } from '../../src/exceptions/app-exception.js';
 import type {
   ContextAuditLogInputDto,
   ContextFileRowDto,
+  ContextFileScope,
   ContextsRepository,
   CreateContextRecordInput,
   ListContextsQueryDto,
@@ -16,17 +18,30 @@ import {
   parseContextLocally,
 } from '../../src/modules/contexts/contexts.parser.js';
 import {
+  resolveContextSearchPattern,
+  throwSanitizedContextsDbError,
+} from '../../src/modules/contexts/contexts.repository.js';
+import {
+  DEFAULT_CONTEXTS_LIMIT,
   inferSourceType,
+  parseListContextsRequest,
+  parseUploadContextRequest,
   resolveStoredMimeType,
 } from '../../src/modules/contexts/contexts.request.js';
-import { toContextCreateResource } from '../../src/modules/contexts/contexts.resource.js';
+import {
+  toContextCreateResource,
+  toContextsListResource,
+} from '../../src/modules/contexts/contexts.resource.js';
 import {
   computeSha256Hex,
   deleteContextFile,
   findContextById,
+  getContextDownloadUrl,
   isOwnedStoragePath,
   listContexts,
+  listContextsWithMeta,
   registerContextFile,
+  sanitizeDownloadFileName,
   uploadContextFile,
 } from '../../src/modules/contexts/contexts.service.js';
 
@@ -34,30 +49,75 @@ const USER_ID = '00000000-0000-4000-8000-000000000001';
 const WORKSPACE_A = 'aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const WORKSPACE_B = 'bbbbbbb2-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
+interface SignedUrlCall {
+  readonly path: string;
+  readonly expiresInSeconds: number;
+  readonly downloadFileName: string;
+}
+
 function createMockRepository(initialRows: ContextFileRowDto[] = []): {
   repo: ContextsRepository;
   rows: ContextFileRowDto[];
   uploadedPaths: string[];
   removedPaths: string[];
+  signedUrlCalls: SignedUrlCall[];
   auditEvents: ContextAuditLogInputDto[];
 } {
   const rows = [...initialRows];
   const uploadedPaths: string[] = [];
   const removedPaths: string[] = [];
+  const signedUrlCalls: SignedUrlCall[] = [];
   const auditEvents: ContextAuditLogInputDto[] = [];
+
+  const filterRows = (
+    query: ListContextsQueryDto,
+    userId: string,
+    workspaceId: string,
+  ): ContextFileRowDto[] => {
+    const searchTerm = query.q?.trim().toLowerCase() ?? '';
+    const targetScope = query.scope ?? 'library';
+    return rows.filter((row) => {
+      if (row.user_id !== userId || row.workspace_id !== workspaceId) return false;
+      if ((row.scope ?? 'library') !== targetScope) {
+        return false;
+      }
+      if (query.source_type !== undefined && row.source_type !== query.source_type) {
+        return false;
+      }
+      if (query.ai_status !== undefined && row.ai_status !== query.ai_status) {
+        return false;
+      }
+      if (searchTerm !== '' && !row.file_name.toLowerCase().includes(searchTerm)) {
+        return false;
+      }
+      return true;
+    });
+  };
 
   const repo: ContextsRepository = {
     async list(query: ListContextsQueryDto, userId: string, workspaceId: string) {
-      return rows.filter((row) => {
-        if (row.user_id !== userId || row.workspace_id !== workspaceId) return false;
-        if (query.source_type !== undefined && row.source_type !== query.source_type) {
-          return false;
-        }
-        if (query.ai_status !== undefined && row.ai_status !== query.ai_status) {
-          return false;
-        }
-        return true;
-      });
+      const result = await repo.listWithMeta(query, userId, workspaceId);
+      return result.rows;
+    },
+    async listWithMeta(query: ListContextsQueryDto, userId: string, workspaceId: string) {
+      const matched = filterRows(query, userId, workspaceId);
+      const shouldPaginate = query.limit !== undefined || query.offset !== undefined;
+      if (!shouldPaginate) {
+        return {
+          rows: matched,
+          total: matched.length,
+          limit: matched.length,
+          offset: 0,
+        };
+      }
+      const limit = query.limit ?? DEFAULT_CONTEXTS_LIMIT;
+      const offset = query.offset ?? 0;
+      return {
+        rows: matched.slice(offset, offset + limit),
+        total: matched.length,
+        limit,
+        offset,
+      };
     },
     async findById(id: string, userId: string, workspaceId: string) {
       return (
@@ -66,12 +126,18 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
         ) ?? null
       );
     },
-    async findDuplicateByHash(contentHash: string, userId: string, workspaceId: string) {
+    async findDuplicateByHash(
+      contentHash: string,
+      userId: string,
+      workspaceId: string,
+      scope: ContextFileScope = 'library',
+    ) {
       return (
         rows.find(
           (row) =>
             row.user_id === userId &&
             row.workspace_id === workspaceId &&
+            (row.scope ?? 'library') === scope &&
             row.content_hash === contentHash,
         ) ?? null
       );
@@ -88,6 +154,7 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
         mime_type: input.mime_type,
         file_size: input.file_size,
         content_hash: input.content_hash,
+        scope: input.scope ?? 'library',
         ai_status: input.ai_status,
         ai_extracted_json: input.ai_extracted_json,
         ai_confidence: input.ai_confidence,
@@ -112,12 +179,20 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
     async removeFromStorage(path: string) {
       removedPaths.push(path);
     },
+    async createSignedDownloadUrl(
+      path: string,
+      expiresInSeconds: number,
+      downloadFileName: string,
+    ) {
+      signedUrlCalls.push({ path, expiresInSeconds, downloadFileName });
+      return `https://storage.example.test/sign/${encodeURIComponent(path)}?exp=${expiresInSeconds}`;
+    },
     async recordAuditLog(entry: ContextAuditLogInputDto) {
       auditEvents.push(entry);
     },
   };
 
-  return { repo, rows, uploadedPaths, removedPaths, auditEvents };
+  return { repo, rows, uploadedPaths, removedPaths, signedUrlCalls, auditEvents };
 }
 
 describe('contexts.parser', () => {
@@ -604,5 +679,391 @@ describe('contexts storage path and image guards', () => {
     assert.equal(resolveStoredMimeType('pdf', 'nota.pdf', 'text/html'), 'application/pdf');
     assert.equal(resolveStoredMimeType('xlsx', 'stok.csv', 'text/html'), 'text/csv; charset=utf-8');
     assert.equal(resolveStoredMimeType('image', 'nota.png', 'IMAGE/PNG'), 'image/png');
+  });
+});
+
+describe('contexts search, pagination, and signed download', () => {
+  it('escapes ilike wildcards and strips control chars in search pattern', () => {
+    assert.equal(resolveContextSearchPattern(undefined), null);
+    assert.equal(resolveContextSearchPattern('   '), null);
+    assert.equal(resolveContextSearchPattern('100%_stok\\a*b'), '%100\\%\\_stok\\\\ab%');
+    assert.equal(resolveContextSearchPattern('nota\n\tmei'), '%nota mei%');
+  });
+
+  it('validates optional q, limit, and offset query parameters strictly', async () => {
+    const testApp = new Hono();
+    testApp.onError((err, c) => {
+      if (err instanceof AppException) {
+        return c.json({ message: err.message }, err.statusCode);
+      }
+      throw err;
+    });
+    testApp.get('/q', (c) => c.json(parseListContextsRequest(c)));
+
+    const okRes = await testApp.request('/q?q=%20nota%20&limit=50&offset=20&source_type=pdf');
+    assert.equal(okRes.status, 200);
+    assert.deepEqual(await okRes.json(), {
+      q: 'nota',
+      limit: 50,
+      offset: 20,
+      source_type: 'pdf',
+    });
+
+    const emptyRes = await testApp.request('/q?q=&limit=&offset=');
+    assert.equal(emptyRes.status, 200);
+    assert.deepEqual(await emptyRes.json(), {});
+
+    for (const invalid of ['limit=0', 'limit=101', 'limit=abc', 'offset=-1', 'offset=1.5']) {
+      const badRes = await testApp.request(`/q?${invalid}`);
+      assert.equal(badRes.status, 400, invalid);
+    }
+  });
+
+  it('supports paginated search while keeping unpaginated list backward-compatible', async () => {
+    const { repo } = createMockRepository();
+    for (let i = 1; i <= 5; i += 1) {
+      await repo.create({
+        user_id: USER_ID,
+        workspace_id: WORKSPACE_A,
+        file_name: i % 2 === 0 ? `nota-${i}.pdf` : `stok-${i}.csv`,
+        source_type: i % 2 === 0 ? 'pdf' : 'xlsx',
+        storage_path: `${USER_ID}/${WORKSPACE_A}/file-${i}`,
+        mime_type: i % 2 === 0 ? 'application/pdf' : 'text/csv',
+        file_size: i * 100,
+        content_hash: String(i).repeat(64).slice(0, 64),
+        ai_status: 'completed',
+        ai_extracted_json: null,
+        ai_confidence: 100,
+        error_message: null,
+      });
+    }
+
+    const unpaginated = await listContextsWithMeta({}, USER_ID, WORKSPACE_A, repo);
+    assert.equal(unpaginated.rows.length, 5);
+    assert.equal(unpaginated.total, 5);
+    assert.equal(unpaginated.offset, 0);
+    assert.equal(unpaginated.limit, 5);
+
+    const paged = await listContextsWithMeta(
+      { q: 'nota', limit: 1, offset: 1 },
+      USER_ID,
+      WORKSPACE_A,
+      repo,
+    );
+    assert.equal(paged.total, 2);
+    assert.equal(paged.limit, 1);
+    assert.equal(paged.offset, 1);
+    assert.equal(paged.rows.length, 1);
+    assert.equal(paged.rows[0]?.file_name, 'nota-4.pdf');
+
+    const offsetOnly = await listContextsWithMeta({ offset: 3 }, USER_ID, WORKSPACE_A, repo);
+    assert.equal(offsetOnly.limit, DEFAULT_CONTEXTS_LIMIT);
+    assert.equal(offsetOnly.offset, 3);
+    assert.equal(offsetOnly.rows.length, 2);
+
+    const resource = toContextsListResource(paged.rows, paged);
+    assert.equal(resource.total, 2);
+    assert.equal(resource.limit, 1);
+    assert.equal(resource.offset, 1);
+    assert.equal(resource.items.length, 1);
+
+    const fallbackResource = toContextsListResource(unpaginated.rows);
+    assert.equal(fallbackResource.total, 5);
+    assert.equal(fallbackResource.limit, 5);
+    assert.equal(fallbackResource.offset, 0);
+  });
+
+  it('sanitizes download filenames against header injection', () => {
+    assert.equal(
+      sanitizeDownloadFileName('nota\r\n"2026"/../evil;test.pdf'),
+      'nota 2026 .. evil test.pdf',
+    );
+    assert.equal(sanitizeDownloadFileName('\r\n""'), 'file');
+  });
+
+  it('returns signed download URL with 300s TTL and enforces ownership guards', async () => {
+    const authRes = await app.request('/api/contexts/00000000-0000-4000-8000-000000000099/download');
+    assert.equal(authRes.status, 401);
+
+    const { repo, signedUrlCalls } = createMockRepository();
+    const validFile = await repo.create({
+      user_id: USER_ID,
+      workspace_id: WORKSPACE_A,
+      file_name: 'nota"kopi"\r\nmei.pdf',
+      source_type: 'pdf',
+      storage_path: `${USER_ID}/${WORKSPACE_A}/nota-mei.pdf`,
+      mime_type: 'application/pdf',
+      file_size: 2048,
+      content_hash: '7'.repeat(64),
+      ai_status: 'completed',
+      ai_extracted_json: null,
+      ai_confidence: 100,
+      error_message: null,
+    });
+
+    const download = await getContextDownloadUrl(validFile.id, USER_ID, WORKSPACE_A, repo);
+    assert.equal(download.expires_in, 300);
+    assert.equal(download.file_name, 'nota kopi mei.pdf');
+    assert.ok(download.url.startsWith('https://storage.example.test/sign/'));
+    assert.deepEqual(signedUrlCalls, [
+      {
+        path: `${USER_ID}/${WORKSPACE_A}/nota-mei.pdf`,
+        expiresInSeconds: 300,
+        downloadFileName: 'nota kopi mei.pdf',
+      },
+    ]);
+
+    await assert.rejects(
+      getContextDownloadUrl(validFile.id, USER_ID, WORKSPACE_B, repo),
+      (err: unknown) => err instanceof AppException && err.statusCode === 404,
+    );
+    await assert.rejects(
+      getContextDownloadUrl(validFile.id, '00000000-0000-4000-8000-000000000002', WORKSPACE_A, repo),
+      (err: unknown) => err instanceof AppException && err.statusCode === 404,
+    );
+
+    const textOnly = await repo.create({
+      user_id: USER_ID,
+      workspace_id: WORKSPACE_A,
+      file_name: 'catatan.txt',
+      source_type: 'chat_text',
+      storage_path: null,
+      mime_type: 'text/plain',
+      file_size: 12,
+      content_hash: '8'.repeat(64),
+      ai_status: 'completed',
+      ai_extracted_json: null,
+      ai_confidence: 100,
+      error_message: null,
+    });
+    await assert.rejects(
+      getContextDownloadUrl(textOnly.id, USER_ID, WORKSPACE_A, repo),
+      (err: unknown) =>
+        err instanceof AppException &&
+        err.statusCode === 404 &&
+        err.message === 'File ini tidak memiliki objek unduhan.',
+    );
+
+    const unsafeRow = await repo.create({
+      user_id: USER_ID,
+      workspace_id: WORKSPACE_A,
+      file_name: 'evil.pdf',
+      source_type: 'pdf',
+      storage_path: `${USER_ID}/../secret/evil.pdf`,
+      mime_type: 'application/pdf',
+      file_size: 10,
+      content_hash: '9'.repeat(64),
+      ai_status: 'pending',
+      ai_extracted_json: null,
+      ai_confidence: null,
+      error_message: null,
+    });
+    await assert.rejects(
+      getContextDownloadUrl(unsafeRow.id, USER_ID, WORKSPACE_A, repo),
+      (err: unknown) => err instanceof AppException && err.statusCode === 403,
+    );
+
+    const legacyDefault = await repo.create({
+      user_id: USER_ID,
+      workspace_id: WORKSPACE_A,
+      file_name: 'legacy.pdf',
+      source_type: 'pdf',
+      storage_path: `${USER_ID}/default/legacy.pdf`,
+      mime_type: 'application/pdf',
+      file_size: 10,
+      content_hash: 'a'.repeat(64),
+      ai_status: 'completed',
+      ai_extracted_json: null,
+      ai_confidence: 100,
+      error_message: null,
+    });
+    await assert.rejects(
+      getContextDownloadUrl(legacyDefault.id, USER_ID, WORKSPACE_A, repo, {
+        isDefaultWorkspace: false,
+      }),
+      (err: unknown) => err instanceof AppException && err.statusCode === 403,
+    );
+    const legacyOk = await getContextDownloadUrl(legacyDefault.id, USER_ID, WORKSPACE_A, repo, {
+      isDefaultWorkspace: true,
+    });
+    assert.equal(legacyOk.expires_in, 300);
+
+    repo.createSignedDownloadUrl = async () => null;
+    await assert.rejects(
+      getContextDownloadUrl(validFile.id, USER_ID, WORKSPACE_A, repo),
+      (err: unknown) => err instanceof AppException && err.statusCode === 500,
+    );
+  });
+
+  it('sanitizes database errors into structured logs without leaking raw messages', () => {
+    const logged: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map((arg) => String(arg)).join(' '));
+    };
+
+    try {
+      assert.throws(
+        () =>
+          throwSanitizedContextsDbError('listWithMeta', {
+            code: '42P01',
+            message: 'secret table details user@example.com',
+          }),
+        (err: unknown) =>
+          err instanceof AppException &&
+          err.statusCode === 500 &&
+          err.message === 'Terjadi kesalahan saat memproses data file.' &&
+          !err.message.includes('secret'),
+      );
+    } finally {
+      console.error = originalError;
+    }
+
+    assert.equal(logged.length, 1);
+    const parsed = JSON.parse(logged[0] ?? '{}') as {
+      scope?: string;
+      operation?: string;
+      code?: string | null;
+    };
+    assert.deepEqual(parsed, {
+      scope: 'contexts_repository',
+      operation: 'listWithMeta',
+      code: '42P01',
+    });
+    assert.equal(logged[0]?.includes('secret'), false);
+    assert.equal(logged[0]?.includes('user@example.com'), false);
+  });
+});
+
+describe('contexts scope isolation', () => {
+  it('hides chat-scoped uploads from default library listing and keeps them readable and scoped for dedup', async () => {
+    const { repo } = createMockRepository();
+    const bytes = new TextEncoder().encode('sku,qty\nKOP-01,9');
+
+    const chatUpload = await uploadContextFile(
+      {
+        workspace_id: WORKSPACE_A,
+        file_name: 'lampiran-chat.csv',
+        mime_type: 'text/csv',
+        file_size: bytes.byteLength,
+        source_type: 'xlsx',
+        scope: 'chat',
+        bytes,
+      },
+      USER_ID,
+      WORKSPACE_A,
+      repo,
+    );
+    assert.equal(chatUpload.row.scope, 'chat');
+    assert.equal(chatUpload.duplicateMatch, null);
+
+    const libraryUpload = await uploadContextFile(
+      {
+        workspace_id: WORKSPACE_A,
+        file_name: 'dokumen-library.csv',
+        mime_type: 'text/csv',
+        file_size: bytes.byteLength,
+        source_type: 'xlsx',
+        scope: 'library',
+        bytes,
+      },
+      USER_ID,
+      WORKSPACE_A,
+      repo,
+    );
+    assert.equal(libraryUpload.row.scope, 'library');
+    assert.equal(libraryUpload.duplicateMatch, null);
+
+    const defaultList = await listContexts({}, USER_ID, WORKSPACE_A, repo);
+    assert.deepEqual(
+      defaultList.map((row) => row.file_name),
+      ['dokumen-library.csv'],
+    );
+
+    const chatList = await listContexts({ scope: 'chat' }, USER_ID, WORKSPACE_A, repo);
+    assert.deepEqual(
+      chatList.map((row) => row.file_name),
+      ['lampiran-chat.csv'],
+    );
+
+    const loadedChatFile = await findContextById(chatUpload.row.id, USER_ID, WORKSPACE_A, repo);
+    assert.equal(loadedChatFile.file_name, 'lampiran-chat.csv');
+
+    const download = await getContextDownloadUrl(chatUpload.row.id, USER_ID, WORKSPACE_A, repo);
+    assert.equal(download.file_name, 'lampiran-chat.csv');
+
+    const secondChatUpload = await uploadContextFile(
+      {
+        workspace_id: WORKSPACE_A,
+        file_name: 'lampiran-chat-2.csv',
+        mime_type: 'text/csv',
+        file_size: bytes.byteLength,
+        source_type: 'xlsx',
+        scope: 'chat',
+        bytes,
+      },
+      USER_ID,
+      WORKSPACE_A,
+      repo,
+    );
+    assert.equal(secondChatUpload.duplicateMatch?.id, chatUpload.row.id);
+
+    await deleteContextFile(chatUpload.row.id, USER_ID, WORKSPACE_A, repo);
+    const remainingChat = await listContexts({ scope: 'chat' }, USER_ID, WORKSPACE_A, repo);
+    assert.deepEqual(
+      remainingChat.map((row) => row.file_name),
+      ['lampiran-chat-2.csv'],
+    );
+  });
+
+  it('validates scope query and upload multipart field strictly', async () => {
+    const testApp = new Hono();
+    testApp.onError((err, c) => {
+      if (err instanceof AppException) {
+        return c.json({ message: err.message }, err.statusCode);
+      }
+      throw err;
+    });
+    testApp.get('/q', (c) => c.json(parseListContextsRequest(c)));
+    testApp.post('/upload', async (c) => {
+      const parsed = await parseUploadContextRequest(c);
+      return c.json({ scope: parsed.scope });
+    });
+
+    const chatQueryRes = await testApp.request('/q?scope=chat');
+    assert.equal(chatQueryRes.status, 200);
+    assert.deepEqual(await chatQueryRes.json(), { scope: 'chat' });
+
+    const invalidQueryRes = await testApp.request('/q?scope=private');
+    assert.equal(invalidQueryRes.status, 400);
+
+    const makeForm = (scope?: string): FormData => {
+      const form = new FormData();
+      form.append('file', new File(['sku,qty\nA,1'], 'test.csv', { type: 'text/csv' }));
+      if (scope !== undefined) {
+        form.append('scope', scope);
+      }
+      return form;
+    };
+
+    const defaultUploadRes = await testApp.request('/upload', {
+      method: 'POST',
+      body: makeForm(),
+    });
+    assert.equal(defaultUploadRes.status, 200);
+    assert.deepEqual(await defaultUploadRes.json(), { scope: 'library' });
+
+    const chatUploadRes = await testApp.request('/upload', {
+      method: 'POST',
+      body: makeForm('chat'),
+    });
+    assert.equal(chatUploadRes.status, 200);
+    assert.deepEqual(await chatUploadRes.json(), { scope: 'chat' });
+
+    const badUploadRes = await testApp.request('/upload', {
+      method: 'POST',
+      body: makeForm('invalid'),
+    });
+    assert.equal(badUploadRes.status, 400);
   });
 });
