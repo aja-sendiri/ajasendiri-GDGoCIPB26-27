@@ -221,7 +221,7 @@ export function useFileActions({
         if (isStale()) {
           return;
         }
-        if (!isSafeDownloadUrl(result.url)) {
+        if (!isSafeDownloadUrl(result.url, Boolean(import.meta.env?.DEV))) {
           const message = 'Tautan unduhan tidak valid.';
           setActionError(message);
           toast.error(message);
