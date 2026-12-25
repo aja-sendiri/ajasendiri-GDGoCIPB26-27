@@ -193,6 +193,10 @@ export const CONTEXT_AI_STATUSES = ['pending', 'processing', 'completed', 'faile
 export const contextAiStatusSchema = z.enum(CONTEXT_AI_STATUSES);
 export type ContextAiStatus = z.infer<typeof contextAiStatusSchema>;
 
+export const CONTEXT_FILE_SCOPES = ['library', 'chat'] as const;
+export const contextFileScopeSchema = z.enum(CONTEXT_FILE_SCOPES);
+export type ContextFileScope = z.infer<typeof contextFileScopeSchema>;
+
 export const contextFileResourceSchema = z.object({
   id: z.string().min(1),
   workspace_id: z.string().nullable(),
@@ -202,6 +206,7 @@ export const contextFileResourceSchema = z.object({
   mime_type: z.string().nullable(),
   file_size: z.number().nullable(),
   content_hash: z.string(),
+  scope: contextFileScopeSchema.optional(),
   ai_status: contextAiStatusSchema,
   error_message: z.string().nullable(),
   created_at: z.string(),

@@ -5,6 +5,8 @@ export type ContextSourceType =
   | 'zip'
   | 'chat_text';
 
+export type ContextFileScope = 'library' | 'chat';
+
 export type ContextAiStatus =
   | 'pending'
   | 'processing'
@@ -19,6 +21,7 @@ export interface ListContextsQueryDto {
   readonly workspace_id?: string | undefined;
   readonly source_type?: ContextSourceType | undefined;
   readonly ai_status?: ContextAiStatus | undefined;
+  readonly scope?: ContextFileScope | undefined;
   readonly q?: string | undefined;
   readonly limit?: number | undefined;
   readonly offset?: number | undefined;
@@ -46,6 +49,7 @@ export interface RegisterContextDto {
   readonly file_size: number | null;
   readonly content_hash: string;
   readonly raw_text: string | null;
+  readonly scope?: ContextFileScope | undefined;
 }
 
 export interface UploadContextDto {
@@ -54,6 +58,7 @@ export interface UploadContextDto {
   readonly mime_type: string;
   readonly file_size: number;
   readonly source_type: ContextSourceType;
+  readonly scope?: ContextFileScope | undefined;
   readonly bytes: Uint8Array;
 }
 
@@ -66,6 +71,7 @@ export interface CreateContextRecordInput {
   readonly mime_type: string | null;
   readonly file_size: number | null;
   readonly content_hash: string;
+  readonly scope?: ContextFileScope | undefined;
   readonly ai_status: ContextAiStatus;
   readonly ai_extracted_json: Record<string, unknown> | null;
   readonly ai_confidence: number | null;
@@ -82,6 +88,7 @@ export interface ContextFileRowDto {
   readonly mime_type: string | null;
   readonly file_size: number | string | null;
   readonly content_hash: string;
+  readonly scope?: ContextFileScope | undefined;
   readonly ai_status: ContextAiStatus;
   readonly ai_extracted_json: Record<string, unknown> | null;
   readonly ai_confidence: number | string | null;
@@ -119,6 +126,7 @@ export interface ContextsRepository {
     contentHash: string,
     userId: string,
     workspaceId: string,
+    scope?: ContextFileScope,
   ): Promise<ContextFileRowDto | null>;
   create(input: CreateContextRecordInput): Promise<ContextFileRowDto>;
   deleteById(id: string, userId: string, workspaceId: string): Promise<boolean>;

@@ -8,6 +8,7 @@ import { AppException } from '../../src/exceptions/app-exception.js';
 import type {
   ContextAuditLogInputDto,
   ContextFileRowDto,
+  ContextFileScope,
   ContextsRepository,
   CreateContextRecordInput,
   ListContextsQueryDto,
@@ -24,6 +25,7 @@ import {
   DEFAULT_CONTEXTS_LIMIT,
   inferSourceType,
   parseListContextsRequest,
+  parseUploadContextRequest,
   resolveStoredMimeType,
 } from '../../src/modules/contexts/contexts.request.js';
 import {
@@ -73,8 +75,12 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
     workspaceId: string,
   ): ContextFileRowDto[] => {
     const searchTerm = query.q?.trim().toLowerCase() ?? '';
+    const targetScope = query.scope ?? 'library';
     return rows.filter((row) => {
       if (row.user_id !== userId || row.workspace_id !== workspaceId) return false;
+      if ((row.scope ?? 'library') !== targetScope) {
+        return false;
+      }
       if (query.source_type !== undefined && row.source_type !== query.source_type) {
         return false;
       }
@@ -120,12 +126,18 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
         ) ?? null
       );
     },
-    async findDuplicateByHash(contentHash: string, userId: string, workspaceId: string) {
+    async findDuplicateByHash(
+      contentHash: string,
+      userId: string,
+      workspaceId: string,
+      scope: ContextFileScope = 'library',
+    ) {
       return (
         rows.find(
           (row) =>
             row.user_id === userId &&
             row.workspace_id === workspaceId &&
+            (row.scope ?? 'library') === scope &&
             row.content_hash === contentHash,
         ) ?? null
       );
@@ -142,6 +154,7 @@ function createMockRepository(initialRows: ContextFileRowDto[] = []): {
         mime_type: input.mime_type,
         file_size: input.file_size,
         content_hash: input.content_hash,
+        scope: input.scope ?? 'library',
         ai_status: input.ai_status,
         ai_extracted_json: input.ai_extracted_json,
         ai_confidence: input.ai_confidence,
@@ -919,5 +932,138 @@ describe('contexts search, pagination, and signed download', () => {
     });
     assert.equal(logged[0]?.includes('secret'), false);
     assert.equal(logged[0]?.includes('user@example.com'), false);
+  });
+});
+
+describe('contexts scope isolation', () => {
+  it('hides chat-scoped uploads from default library listing and keeps them readable and scoped for dedup', async () => {
+    const { repo } = createMockRepository();
+    const bytes = new TextEncoder().encode('sku,qty\nKOP-01,9');
+
+    const chatUpload = await uploadContextFile(
+      {
+        workspace_id: WORKSPACE_A,
+        file_name: 'lampiran-chat.csv',
+        mime_type: 'text/csv',
+        file_size: bytes.byteLength,
+        source_type: 'xlsx',
+        scope: 'chat',
+        bytes,
+      },
+      USER_ID,
+      WORKSPACE_A,
+      repo,
+    );
+    assert.equal(chatUpload.row.scope, 'chat');
+    assert.equal(chatUpload.duplicateMatch, null);
+
+    const libraryUpload = await uploadContextFile(
+      {
+        workspace_id: WORKSPACE_A,
+        file_name: 'dokumen-library.csv',
+        mime_type: 'text/csv',
+        file_size: bytes.byteLength,
+        source_type: 'xlsx',
+        scope: 'library',
+        bytes,
+      },
+      USER_ID,
+      WORKSPACE_A,
+      repo,
+    );
+    assert.equal(libraryUpload.row.scope, 'library');
+    assert.equal(libraryUpload.duplicateMatch, null);
+
+    const defaultList = await listContexts({}, USER_ID, WORKSPACE_A, repo);
+    assert.deepEqual(
+      defaultList.map((row) => row.file_name),
+      ['dokumen-library.csv'],
+    );
+
+    const chatList = await listContexts({ scope: 'chat' }, USER_ID, WORKSPACE_A, repo);
+    assert.deepEqual(
+      chatList.map((row) => row.file_name),
+      ['lampiran-chat.csv'],
+    );
+
+    const loadedChatFile = await findContextById(chatUpload.row.id, USER_ID, WORKSPACE_A, repo);
+    assert.equal(loadedChatFile.file_name, 'lampiran-chat.csv');
+
+    const download = await getContextDownloadUrl(chatUpload.row.id, USER_ID, WORKSPACE_A, repo);
+    assert.equal(download.file_name, 'lampiran-chat.csv');
+
+    const secondChatUpload = await uploadContextFile(
+      {
+        workspace_id: WORKSPACE_A,
+        file_name: 'lampiran-chat-2.csv',
+        mime_type: 'text/csv',
+        file_size: bytes.byteLength,
+        source_type: 'xlsx',
+        scope: 'chat',
+        bytes,
+      },
+      USER_ID,
+      WORKSPACE_A,
+      repo,
+    );
+    assert.equal(secondChatUpload.duplicateMatch?.id, chatUpload.row.id);
+
+    await deleteContextFile(chatUpload.row.id, USER_ID, WORKSPACE_A, repo);
+    const remainingChat = await listContexts({ scope: 'chat' }, USER_ID, WORKSPACE_A, repo);
+    assert.deepEqual(
+      remainingChat.map((row) => row.file_name),
+      ['lampiran-chat-2.csv'],
+    );
+  });
+
+  it('validates scope query and upload multipart field strictly', async () => {
+    const testApp = new Hono();
+    testApp.onError((err, c) => {
+      if (err instanceof AppException) {
+        return c.json({ message: err.message }, err.statusCode);
+      }
+      throw err;
+    });
+    testApp.get('/q', (c) => c.json(parseListContextsRequest(c)));
+    testApp.post('/upload', async (c) => {
+      const parsed = await parseUploadContextRequest(c);
+      return c.json({ scope: parsed.scope });
+    });
+
+    const chatQueryRes = await testApp.request('/q?scope=chat');
+    assert.equal(chatQueryRes.status, 200);
+    assert.deepEqual(await chatQueryRes.json(), { scope: 'chat' });
+
+    const invalidQueryRes = await testApp.request('/q?scope=private');
+    assert.equal(invalidQueryRes.status, 400);
+
+    const makeForm = (scope?: string): FormData => {
+      const form = new FormData();
+      form.append('file', new File(['sku,qty\nA,1'], 'test.csv', { type: 'text/csv' }));
+      if (scope !== undefined) {
+        form.append('scope', scope);
+      }
+      return form;
+    };
+
+    const defaultUploadRes = await testApp.request('/upload', {
+      method: 'POST',
+      body: makeForm(),
+    });
+    assert.equal(defaultUploadRes.status, 200);
+    assert.deepEqual(await defaultUploadRes.json(), { scope: 'library' });
+
+    const chatUploadRes = await testApp.request('/upload', {
+      method: 'POST',
+      body: makeForm('chat'),
+    });
+    assert.equal(chatUploadRes.status, 200);
+    assert.deepEqual(await chatUploadRes.json(), { scope: 'chat' });
+
+    const badUploadRes = await testApp.request('/upload', {
+      method: 'POST',
+      body: makeForm('invalid'),
+    });
+    assert.equal(badUploadRes.status, 400);
   });
 });

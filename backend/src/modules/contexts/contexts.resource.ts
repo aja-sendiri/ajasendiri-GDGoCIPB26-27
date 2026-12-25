@@ -2,6 +2,7 @@ import type {
   ContextAiStatus,
   ContextDownloadDto,
   ContextFileRowDto,
+  ContextFileScope,
   ContextSourceType,
 } from './contexts.dto.js';
 
@@ -14,6 +15,7 @@ export interface ContextFileResource {
   readonly mime_type: string | null;
   readonly file_size: number | null;
   readonly content_hash: string;
+  readonly scope?: ContextFileScope;
   readonly ai_status: ContextAiStatus;
   readonly ai_extracted_json: Record<string, unknown> | null;
   readonly ai_confidence: number | null;
@@ -60,6 +62,7 @@ export function toContextFileResource(row: ContextFileRowDto): ContextFileResour
     mime_type: row.mime_type,
     file_size: parseNumeric(row.file_size),
     content_hash: row.content_hash,
+    scope: row.scope ?? 'library',
     ai_status: row.ai_status,
     ai_extracted_json: row.ai_extracted_json,
     ai_confidence: parseNumeric(row.ai_confidence),

@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
 import type {
+  ContextFileScope,
   ContextIdParamDto,
   ContextSourceType,
   ListContextsQueryDto,
@@ -31,6 +32,8 @@ export const contextSourceTypeSchema = z.enum([
   'zip',
   'chat_text',
 ]);
+
+export const contextFileScopeSchema = z.enum(['library', 'chat']);
 
 export const contextAiStatusSchema = z.enum([
   'pending',
@@ -69,6 +72,7 @@ const listContextsQuerySchema = z.object({
   workspace_id: z.uuid('Query "workspace_id" must be a valid UUID').optional(),
   source_type: contextSourceTypeSchema.optional(),
   ai_status: contextAiStatusSchema.optional(),
+  scope: contextFileScopeSchema.optional(),
   q: z.string().trim().max(MAX_CONTEXTS_SEARCH_LENGTH).optional(),
   limit: queryLimitSchema.optional(),
   offset: queryOffsetSchema.optional(),
@@ -88,6 +92,7 @@ const registerContextBodySchema = z
       .regex(/^[a-f0-9]{64}$/i, 'Field "content_hash" must be a 64-char SHA-256 hex string')
       .optional(),
     raw_text: z.string().max(100_000).nullable().optional(),
+    scope: contextFileScopeSchema.optional(),
   })
   .superRefine((data, ctx) => {
     if (data.source_type === 'chat_text') {
@@ -213,6 +218,7 @@ export function parseListContextsRequest(c: Context): ListContextsQueryDto {
     workspace_id: normalizeOptional(c.req.query('workspace_id')),
     source_type: normalizeOptional(c.req.query('source_type')),
     ai_status: normalizeOptional(c.req.query('ai_status')),
+    scope: normalizeOptional(c.req.query('scope')),
     q: normalizeOptional(c.req.query('q')),
     limit: normalizeOptional(c.req.query('limit')),
     offset: normalizeOptional(c.req.query('offset')),
@@ -255,6 +261,7 @@ export async function parseRegisterContextRequest(c: Context): Promise<RegisterC
     file_size: parsed.data.file_size ?? null,
     content_hash: contentHash,
     raw_text: rawText,
+    scope: parsed.data.scope ?? 'library',
   };
 }
 
@@ -291,6 +298,16 @@ export async function parseUploadContextRequest(c: Context): Promise<UploadConte
     workspaceId = parsedWs.data;
   }
 
+  const rawScope = body['scope'];
+  let scope: ContextFileScope = 'library';
+  if (typeof rawScope === 'string' && rawScope.trim() !== '') {
+    const parsedScope = contextFileScopeSchema.safeParse(rawScope.trim());
+    if (!parsedScope.success) {
+      throw new AppException(400, formatValidationMessage(parsedScope.error));
+    }
+    scope = parsedScope.data;
+  }
+
   const fileName = rawFile.name.trim() || 'unnamed-file';
   const mimeType = rawFile.type || 'application/octet-stream';
   const sourceType = inferSourceType(fileName, mimeType);
@@ -302,6 +319,7 @@ export async function parseUploadContextRequest(c: Context): Promise<UploadConte
     mime_type: resolveStoredMimeType(sourceType, fileName, mimeType),
     file_size: rawFile.size,
     source_type: sourceType,
+    scope,
     bytes,
   };
 }

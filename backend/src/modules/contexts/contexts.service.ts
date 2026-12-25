@@ -170,11 +170,8 @@ export async function registerContextFile(
     throw new AppException(403, 'storage_path harus berada di folder workspace milik Anda sendiri');
   }
 
-  const duplicateMatch = await repo.findDuplicateByHash(
-    input.content_hash,
-    userId,
-    workspaceId,
-  );
+  const scope = input.scope ?? 'library';
+  const duplicateMatch = await repo.findDuplicateByHash(input.content_hash, userId, workspaceId, scope);
 
   const isChatText = input.source_type === 'chat_text' && input.raw_text !== null;
   const row = await repo.create({
@@ -186,6 +183,7 @@ export async function registerContextFile(
     mime_type: input.mime_type,
     file_size: input.file_size,
     content_hash: input.content_hash,
+    scope,
     ai_status: isChatText ? 'completed' : 'pending',
     ai_extracted_json: isChatText
       ? {
@@ -225,11 +223,8 @@ export async function uploadContextFile(
   assertFileSignature(input.source_type, input.file_name, input.bytes);
 
   const contentHash = await computeSha256Hex(input.bytes);
-  const duplicateMatch = await repo.findDuplicateByHash(
-    contentHash,
-    userId,
-    workspaceId,
-  );
+  const scope = input.scope ?? 'library';
+  const duplicateMatch = await repo.findDuplicateByHash(contentHash, userId, workspaceId, scope);
 
   const storagePath = buildContextStoragePath(userId, workspaceId, input.file_name);
 
@@ -251,6 +246,7 @@ export async function uploadContextFile(
     mime_type: input.mime_type,
     file_size: input.file_size,
     content_hash: contentHash,
+    scope,
     ai_status: parsed.aiStatus,
     ai_extracted_json: parsed.extractedJson,
     ai_confidence: parsed.confidence,
