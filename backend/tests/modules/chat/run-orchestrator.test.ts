@@ -211,6 +211,25 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
       };
       return true;
     },
+    async markWaitingInput(runId, userId, workspaceId, update) {
+      if (
+        run.id !== runId ||
+        run.user_id !== userId ||
+        run.workspace_id !== workspaceId ||
+        run.status !== 'running'
+      ) {
+        return false;
+      }
+      run = {
+        ...run,
+        status: 'waiting_input',
+        assistant_message_id: update.assistant_message_id,
+        steps_used: update.steps_used,
+        input_tokens: update.input_tokens,
+        output_tokens: update.output_tokens,
+      };
+      return true;
+    },
     async failRun(runId, userId, workspaceId, sanitizedError, stepsUsed) {
       if (run.id !== runId || run.user_id !== userId || run.workspace_id !== workspaceId) {
         return false;
@@ -308,6 +327,9 @@ function createFakeEnvironment(products: ProductSummaryRow[] = []) {
     products: {
       async listByUser(_userId, _workspaceId, options) {
         return products.slice(0, options.limit);
+      },
+      async existsForUser(productId) {
+        return products.some((row) => row.id === productId);
       },
     },
     contacts: {
@@ -640,5 +662,44 @@ describe('agent run orchestrator', () => {
     );
     expect(attempt2Out.status).toBe('completed');
     expect(reclaimEnv.getRun().status).toBe('completed');
+  });
+
+  test('marks run waiting_input and emits run_waiting_input when ask_user is called', async () => {
+    const askEnv = createFakeEnvironment();
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        makeToolCallStep('tc-ask-1', 'ask_user', {
+          question: 'Pilih pemasok?',
+          context: 'Ada dua pemasok aktif.',
+          options: [{ label: 'Koperasi Tani' }, { label: 'CV Sari Jaya' }],
+          allow_free_text: true,
+        }),
+      ],
+    });
+
+    const outcome = await runAgentOrchestration(
+      {
+        runId: RUN_ID,
+        conversationId: CONV_ID,
+        userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
+        triggerMessageId: MSG_ID,
+      },
+      {
+        agentRepo: askEnv.agentRepo,
+        readRepos: askEnv.readRepos,
+        getModel: () => model,
+      },
+    );
+
+    expect(outcome.status).toBe('waiting_input');
+    expect(askEnv.getRun().status).toBe('waiting_input');
+    expect(askEnv.getRun().completed_at).toBeNull();
+    const waitingEvent = askEnv.events.find((ev) => ev.event_type === 'run_waiting_input');
+    expect(waitingEvent).toBeDefined();
+    expect(waitingEvent?.payload.ask_user).toMatchObject({ question: 'Pilih pemasok?' });
+    expect(askEnv.events.some((ev) => ev.event_type === 'run_completed')).toBe(false);
+    const savedAssistant = askEnv.messages.find((m) => m.role === 'assistant');
+    expect(savedAssistant?.metadata.ask_user).toMatchObject({ question: 'Pilih pemasok?' });
   });
 });

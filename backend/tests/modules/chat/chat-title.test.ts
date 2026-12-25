@@ -16,6 +16,7 @@ import {
   sanitizeConversationTitleText,
   sanitizeGeneratedTitle,
   shouldGenerateConversationTitle,
+  stripThinkBlocks,
 } from '../../../src/modules/chat/chat-title.service.js';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -79,6 +80,7 @@ function createTitleTestRepo(options: {
     async listConversationMessages() { return []; },
     async saveAssistantMessage() { throw new Error('Unused'); },
     async completeRun() { return false; },
+    async markWaitingInput() { return false; },
     async failRun() { return false; },
     async markCancelled() { return false; },
     async getConversationTitleState(conversationId, userId, workspaceId) {
@@ -119,13 +121,42 @@ describe('chat AI title generation', () => {
     expect(sanitizeGeneratedTitle('')).toBeNull();
     expect(sanitizeGeneratedTitle('Ringkasan\nBaris kedua tidak dipakai')).toBe('Ringkasan');
     expect(
+      sanitizeGeneratedTitle('<think>sedang memikirkan judul terbaik\nbaris dua</think>\nStok Kopi Robusta'),
+    ).toBe('Stok Kopi Robusta');
+    expect(stripThinkBlocks('A<THINK>hidden</think>B<think>unclosed tail')).toBe('AB');
+    expect(
+      sanitizeGeneratedTitle('<think>satu</think><think>reasoning terpotong tanpa penutup'),
+    ).toBeNull();
+    expect(sanitizeGeneratedTitle('Judul Valid <think>sisa terpotong')).toBe('Judul Valid');
+    expect(
       sanitizeConversationTitleText('\u0007<b>[Laporan Penjualan](https://x.test)</b>\u202e'),
     ).toBe('Laporan Penjualan');
   });
 
-  test('shouldGenerateConversationTitle enforces first turn and respects ai or manual title_source', () => {
+  test('shouldGenerateConversationTitle enforces first turn and allows retry when no assistant reply exists', () => {
     expect(shouldGenerateConversationTitle({ userMessageCount: 1, metadata: {} })).toBe(true);
     expect(shouldGenerateConversationTitle({ userMessageCount: 2, metadata: {} })).toBe(false);
+    expect(
+      shouldGenerateConversationTitle({
+        userMessageCount: 2,
+        metadata: {},
+        hasCompletedAssistantReply: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldGenerateConversationTitle({
+        userMessageCount: 2,
+        metadata: {},
+        hasCompletedAssistantReply: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldGenerateConversationTitle({
+        userMessageCount: 2,
+        metadata: { title_source: 'manual' },
+        hasCompletedAssistantReply: false,
+      }),
+    ).toBe(false);
     expect(
       shouldGenerateConversationTitle({ userMessageCount: 1, metadata: { title_source: 'ai' } }),
     ).toBe(false);
@@ -234,6 +265,10 @@ describe('chat AI title generation', () => {
     }
 
     const secondTurnEnv = createTitleTestRepo({ metadata: {} });
+    const firstAssistantReply: ChatMessageRecord = {
+      ...makeUserMessage('a1', 'Balasan pertama'),
+      role: 'assistant',
+    };
     expect(
       await generateAndPersistConversationTitle({
         agentRepo: secondTurnEnv.agentRepo,
@@ -241,11 +276,32 @@ describe('chat AI title generation', () => {
         conversationId: CONV_ID,
         userId: USER_ID,
         workspaceId: WORKSPACE_ID,
-        history: [makeUserMessage('m1', 'Satu'), makeUserMessage('m2', 'Dua')],
+        history: [makeUserMessage('m1', 'Satu'), firstAssistantReply, makeUserMessage('m2', 'Dua')],
         assistantMessage: 'Balasan',
         getModel: () => okModel,
       }),
     ).toBeNull();
+
+    const retryAfterCancelEnv = createTitleTestRepo({ metadata: {} });
+    const cancelledAssistantReply: ChatMessageRecord = {
+      ...makeUserMessage('a-cancelled', 'Sebagian hasil sebelum batal'),
+      role: 'assistant',
+      metadata: { cancelled: true },
+    };
+    expect(
+      await generateAndPersistConversationTitle({
+        agentRepo: retryAfterCancelEnv.agentRepo,
+        runId: RUN_ID,
+        conversationId: CONV_ID,
+        userId: USER_ID,
+        workspaceId: WORKSPACE_ID,
+        history: [makeUserMessage('m1', 'Batal'), cancelledAssistantReply, makeUserMessage('m2', 'Cek stok robusta')],
+        assistantMessage: 'Stok robusta tersedia 25 kg.',
+        getModel: () => okModel,
+      }),
+    ).toBe('Restok Kopi Arabika');
+    expect(retryAfterCancelEnv.updates).toHaveLength(1);
+    expect(retryAfterCancelEnv.events[0]?.event_type).toBe('conversation_updated');
   });
 
   test('strips control, bidi, HTML tags, unwraps markdown links, and frames prompt injection safely', () => {

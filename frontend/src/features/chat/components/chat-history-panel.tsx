@@ -16,7 +16,7 @@ import {
 import {
   ChatErrorAlert,
   ChatHistoryEmpty,
-  ChatLoadingSpinner,
+  ChatHistorySkeleton,
 } from './chat-states';
 
 export interface ChatHistoryPanelProps {
@@ -98,7 +98,7 @@ export function ChatHistoryPanel({
 
       <div className="scrollbar-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-2">
         {loading && conversations.length === 0 ? (
-          <ChatLoadingSpinner label="Memuat riwayat" />
+          <ChatHistorySkeleton />
         ) : error !== null ? (
           <ChatErrorAlert
             title="Riwayat gagal dimuat"

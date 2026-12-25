@@ -245,6 +245,20 @@ function createSyntheticSmbWorld() {
       };
       return true;
     },
+    async markWaitingInput(runId, userId, workspaceId, update) {
+      if (run.id !== runId || run.user_id !== userId || run.workspace_id !== workspaceId) {
+        return false;
+      }
+      run = {
+        ...run,
+        status: 'waiting_input',
+        assistant_message_id: update.assistant_message_id,
+        steps_used: update.steps_used,
+        input_tokens: update.input_tokens,
+        output_tokens: update.output_tokens,
+      };
+      return true;
+    },
     async failRun() {
       return true;
     },
@@ -326,6 +340,11 @@ function createSyntheticSmbWorld() {
           .filter((row) => row.user_id === userId && row.workspace_id === workspaceId)
           .slice(0, options.limit);
       },
+      async existsForUser(productId, userId, workspaceId) {
+        return products.some(
+          (row) => row.id === productId && row.user_id === userId && row.workspace_id === workspaceId,
+        );
+      },
     },
     contacts: {
       async listByUser(userId, workspaceId, options) {
@@ -352,6 +371,8 @@ describe('synthetic SMB agentic evals (Tech League 2026 4 criteria)', () => {
     expect(AGENT_SYSTEM_INSTRUCTIONS).toContain('<untrusted_data level="2">');
     expect(AGENT_SYSTEM_INSTRUCTIONS).toContain('create_action_draft');
     expect(AGENT_SYSTEM_INSTRUCTIONS).toContain('pending_review');
+    expect(AGENT_SYSTEM_INSTRUCTIONS).toContain('penalaran internal');
+    expect(AGENT_SYSTEM_INSTRUCTIONS).toContain('Bahasa Indonesia');
   });
 
   test('completes multi-step decomposition, tool calling, HITL draft-only, and resists indirect prompt injection', async () => {

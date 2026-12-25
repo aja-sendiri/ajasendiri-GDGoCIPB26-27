@@ -8,6 +8,7 @@ export interface RunAbortGuardOptions {
   readonly timeoutMs: number;
   readonly cancelPollMs: number;
   readonly externalSignal?: AbortSignal | undefined;
+  readonly onBeforeCancel?: (() => Promise<void>) | undefined;
 }
 
 export interface RunAbortGuard {
@@ -82,6 +83,9 @@ export function createRunAbortGuard(options: RunAbortGuardOptions): RunAbortGuar
         ))
       ) {
         return null;
+      }
+      if (options.onBeforeCancel !== undefined) {
+        await options.onBeforeCancel();
       }
       const marked = await options.agentRepo.markCancelled(
         options.runId,

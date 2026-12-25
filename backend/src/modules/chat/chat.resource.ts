@@ -11,6 +11,7 @@ import type {
   ConversationRecord,
   EnqueueMessageResult,
   RunDetailRecord,
+  RunReasoningStep,
 } from './chat.dto.js';
 import type { AttachedContextFileSummary } from './tools/file-context.dto.js';
 
@@ -73,6 +74,7 @@ export interface ConversationDetailResource {
 export interface RunDetailResource {
   readonly run: AgentRunResource;
   readonly tool_calls: ToolCallResource[];
+  readonly reasoning_steps: RunReasoningStep[];
 }
 
 export interface EnqueueMessageResource {
@@ -193,6 +195,7 @@ export function toRunDetailResource(detail: RunDetailRecord): RunDetailResource 
   return {
     run: toAgentRunResource(detail.run),
     tool_calls: detail.toolCalls.map(toToolCallResource),
+    reasoning_steps: detail.reasoningSteps ?? [],
   };
 }
 

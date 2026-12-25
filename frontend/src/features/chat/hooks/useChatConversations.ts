@@ -19,6 +19,7 @@ export interface UseChatConversationsResult {
     title: string,
   ) => Promise<ConversationResource | null>;
   readonly upsertItem: (item: ConversationResource) => void;
+  readonly updateTitle: (conversationId: string, title: string) => void;
 }
 
 export async function createConversationWithGuard(params: {
@@ -179,6 +180,12 @@ export function useChatConversations(
     setConversations((prev) => upsertConversation(prev, item));
   }, []);
 
+  const updateTitle = useCallback((conversationId: string, title: string) => {
+    setConversations((prev) =>
+      prev.map((item) => (item.id === conversationId ? { ...item, title } : item)),
+    );
+  }, []);
+
   const filteredConversations = useMemo(
     () => filterConversationsByQuery(conversations, searchQuery),
     [conversations, searchQuery],
@@ -195,5 +202,6 @@ export function useChatConversations(
     createNew,
     renameItem,
     upsertItem,
+    updateTitle,
   };
 }
