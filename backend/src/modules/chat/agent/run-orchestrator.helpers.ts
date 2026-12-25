@@ -1,12 +1,19 @@
 import type { ToolSet } from 'ai';
 import { z } from 'zod';
 import type { JobQueue } from '../../../jobs/job-queue.dto.js';
+import { getJobQueue } from '../../../jobs/job-queue.js';
 import type { ActionPolicyRepository, AgentMode } from '../chat-policies.dto.js';
 import type { SkillPromptEntry, SkillsRepository } from '../../skills/skills.dto.js';
 import { createAskUserTool, type AskUserPayload } from '../tools/ask-user.tool.js';
 import { createActionDraftTool } from '../tools/draft-tool.js';
 import type { FileContextRepository } from '../tools/file-context.dto.js';
 import { createReadFileContextTool } from '../tools/file-context.tool.js';
+import { createGmailTools } from '../tools/gmail-tools.js';
+import type { GmailMessagesRepository, GmailRepository, GmailSyncQueue } from '../../gmail/gmail.dto.js';
+import {
+  supabaseGmailMessagesRepository,
+  supabaseGmailRepository,
+} from '../../gmail/gmail.repository.js';
 import {
   createReadTools,
   type ReadToolsRepositories,
@@ -34,6 +41,37 @@ export function clampMaxSteps(value: number | undefined): number {
   return Math.min(Math.max(MIN_MAX_STEPS, Math.trunc(candidate)), MAX_MAX_STEPS);
 }
 
+export interface GmailToolsInput {
+  readonly messagesRepo?: GmailMessagesRepository | undefined;
+  readonly gmailRepo?: GmailRepository | undefined;
+  readonly syncQueue?: GmailSyncQueue | undefined;
+}
+
+export function createDefaultGmailSyncQueue(
+  resolveQueue: () => Pick<JobQueue, 'enqueueSyncGmail'> = getJobQueue,
+): GmailSyncQueue {
+  return {
+    async enqueueSyncGmail(payload) {
+      const queue = resolveQueue();
+      if (queue.enqueueSyncGmail === undefined) {
+        throw new Error('sync_gmail queue adapter is not configured.');
+      }
+      return queue.enqueueSyncGmail(payload);
+    },
+  };
+}
+
+export function resolveDefaultGmailTools(
+  override?: GmailToolsInput,
+  resolveQueue: () => Pick<JobQueue, 'enqueueSyncGmail'> = getJobQueue,
+): Required<GmailToolsInput> {
+  return {
+    messagesRepo: override?.messagesRepo ?? supabaseGmailMessagesRepository,
+    gmailRepo: override?.gmailRepo ?? supabaseGmailRepository,
+    syncQueue: override?.syncQueue ?? createDefaultGmailSyncQueue(resolveQueue),
+  };
+}
+
 export interface BuildOrchestratorToolsInput {
   readonly userId: string;
   readonly workspaceId: string;
@@ -44,6 +82,9 @@ export interface BuildOrchestratorToolsInput {
   readonly agentRepo: AgentRunRepository;
   readonly readRepos: ReadToolsRepositories;
   readonly fileRepo?: FileContextRepository | undefined;
+  readonly gmailMessagesRepo?: GmailMessagesRepository | undefined;
+  readonly gmailRepo?: GmailRepository | undefined;
+  readonly gmailSyncQueue?: GmailSyncQueue | undefined;
   readonly policyRepo?: Pick<ActionPolicyRepository, 'isActionAllowed'> | undefined;
   readonly jobQueue?: JobQueue | undefined;
   readonly onAskUserRequested?: ((payload: AskUserPayload) => void) | undefined;
@@ -98,6 +139,25 @@ export function buildOrchestratorTools(input: BuildOrchestratorToolsInput): Tool
     tools.read_file_context = wrapToolForObservability(
       'read_file_context',
       fileTool,
+      observableContext,
+    );
+  }
+
+  if (input.gmailMessagesRepo !== undefined || input.gmailRepo !== undefined) {
+    const gmailTools = createGmailTools({
+      userId: input.userId,
+      messagesRepo: input.gmailMessagesRepo ?? supabaseGmailMessagesRepository,
+      gmailRepo: input.gmailRepo ?? supabaseGmailRepository,
+      syncQueue: input.gmailSyncQueue,
+    });
+    tools.list_gmail_messages = wrapToolForObservability(
+      'list_gmail_messages',
+      gmailTools.list_gmail_messages,
+      observableContext,
+    );
+    tools.read_gmail_message = wrapToolForObservability(
+      'read_gmail_message',
+      gmailTools.read_gmail_message,
       observableContext,
     );
   }

@@ -5,6 +5,7 @@ import { nullableTimestampSchema, timestampSchema } from '../lib/db-helpers.js';
 import type {
   AgentRunJobPayload,
   EnqueueJobOptions,
+  EnqueueSyncGmailResult,
   ExecuteApprovedActionJobPayload,
   FailJobResult,
   JobQueue,
@@ -12,7 +13,9 @@ import type {
   JobType,
   SendEmailJobPayload,
   SqlQueryExecutor,
+  SyncGmailJobPayload,
 } from './job-queue.dto.js';
+import { enqueueSyncGmailForExecutor } from './sync-gmail-enqueue.js';
 
 const DEFAULT_MAX_ATTEMPTS = 3;
 const MIN_MAX_ATTEMPTS = 1;
@@ -29,7 +32,7 @@ const RETURNING_JOB_COLUMNS =
 
 const jobRowSchema = z.object({
   id: z.string(),
-  job_type: z.enum(['agent_run', 'execute_approved_action', 'send_email']),
+  job_type: z.enum(['agent_run', 'execute_approved_action', 'send_email', 'sync_gmail']),
   workspace_id: z.string().nullable().default(null),
   payload: z.record(z.string(), z.unknown()).default({}),
   idempotency_key: z.string(),
@@ -126,7 +129,7 @@ export function createBunSqlExecutor(sql: SQL): SqlQueryExecutor {
 export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
   async function enqueueJob(
     jobType: JobType,
-    workspaceId: string,
+    workspaceId: string | null,
     owner: { readonly userId: string; readonly refId: string },
     payload: Record<string, unknown>,
     idempotencyKey: string,
@@ -219,6 +222,16 @@ export function createPostgresJobQueue(executor: SqlQueryExecutor): JobQueue {
         { userId: payload.user_id, refId: payload.draft_id },
         { ...payload },
         `email:${audience}:${payload.draft_id}`,
+      );
+    },
+
+    enqueueSyncGmail(payload: SyncGmailJobPayload): Promise<EnqueueSyncGmailResult> {
+      return enqueueSyncGmailForExecutor(
+        executor,
+        JOB_COLUMNS,
+        DEFAULT_MAX_ATTEMPTS,
+        parseJobRow,
+        payload,
       );
     },
 
