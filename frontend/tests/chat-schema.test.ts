@@ -96,6 +96,7 @@ describe('chat Zod schemas and type guards', () => {
     expect(AGENT_RUN_STATUSES).toEqual([
       'queued',
       'running',
+      'waiting_input',
       'completed',
       'failed',
       'cancelled',
@@ -107,6 +108,7 @@ describe('chat Zod schemas and type guards', () => {
 
     expect(isActiveRunStatus('queued')).toBe(true);
     expect(isActiveRunStatus('running')).toBe(true);
+    expect(isActiveRunStatus('waiting_input')).toBe(false);
     expect(isActiveRunStatus('completed')).toBe(false);
     expect(isActiveRunStatus('failed')).toBe(false);
     expect(isActiveRunStatus('cancelled')).toBe(false);
@@ -354,6 +356,7 @@ describe('tool mapping, labels, and run event reducer', () => {
       draftIdCreated: null,
       askUserRequested: null,
       conversationUpdatedTitle: null,
+      reasoningStep: null,
     });
 
     const toolStartEvent: RunEventSsePayload = {
@@ -441,6 +444,7 @@ describe('tool mapping, labels, and run event reducer', () => {
       draftIdCreated: null,
       askUserRequested: null,
       conversationUpdatedTitle: null,
+      reasoningStep: null,
     });
   });
 

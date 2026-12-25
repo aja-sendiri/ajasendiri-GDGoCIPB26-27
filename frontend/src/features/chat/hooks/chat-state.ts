@@ -8,6 +8,7 @@ import {
   type ChatTraceStep,
   type ConversationResource,
   type RunEventSsePayload,
+  type RunReasoningStep,
 } from '../types/schema';
 
 export const CHAT_RAIL_STORAGE_KEY = 'artha.chat.rail.open';
@@ -155,18 +156,12 @@ export function removeMessageById(
   return messages.filter((message) => message.id !== messageId);
 }
 
-function readStringField(
-  payload: Record<string, unknown>,
-  key: string,
-): string | null {
+function readStringField(payload: Record<string, unknown>, key: string): string | null {
   const value = payload[key];
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
-function readNumberField(
-  payload: Record<string, unknown>,
-  key: string,
-): number | null {
+function readNumberField(payload: Record<string, unknown>, key: string): number | null {
   const value = payload[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -176,10 +171,9 @@ function readRecordField(
   key: string,
 ): Record<string, unknown> | null {
   const value = payload[key];
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return value as Record<string, unknown>;
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 export interface StreamEventReduceResult {
@@ -188,6 +182,21 @@ export interface StreamEventReduceResult {
   readonly draftIdCreated: string | null;
   readonly askUserRequested: AskUserPayload | null;
   readonly conversationUpdatedTitle: string | null;
+  readonly reasoningStep: RunReasoningStep | null;
+}
+
+export function upsertReasoningStep(
+  current: readonly RunReasoningStep[],
+  next: RunReasoningStep,
+): readonly RunReasoningStep[] {
+  const byStep = new Map<number, string>();
+  for (const entry of current) {
+    byStep.set(entry.step_number, entry.text);
+  }
+  byStep.set(next.step_number, next.text);
+  return Array.from(byStep.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([step_number, text]) => ({ step_number, text }));
 }
 
 function reduceResult(
@@ -200,6 +209,7 @@ function reduceResult(
     draftIdCreated: overrides.draftIdCreated ?? null,
     askUserRequested: overrides.askUserRequested ?? null,
     conversationUpdatedTitle: overrides.conversationUpdatedTitle ?? null,
+    reasoningStep: overrides.reasoningStep ?? null,
   };
 }
 
@@ -223,11 +233,33 @@ export function applyRunEventToTraceSteps(
   if (eventType === 'run_completed') {
     return reduceResult(currentSteps, { statusOverride: 'completed' });
   }
+  if (eventType === 'run_waiting_input') {
+    const parsedAsk = askUserPayloadSchema.safeParse(payload.ask_user);
+    return reduceResult(currentSteps, {
+      statusOverride: 'waiting_input',
+      askUserRequested: parsedAsk.success ? parsedAsk.data : null,
+    });
+  }
   if (eventType === 'run_failed') {
     return reduceResult(currentSteps, { statusOverride: 'failed' });
   }
   if (eventType === 'run_cancelled') {
     return reduceResult(currentSteps, { statusOverride: 'cancelled' });
+  }
+  if (eventType === 'step_completed') {
+    const stepNumber = readNumberField(payload, 'step_number');
+    const reasoning = readStringField(payload, 'reasoning');
+    if (
+      stepNumber !== null &&
+      Number.isInteger(stepNumber) &&
+      stepNumber >= 1 &&
+      reasoning !== null
+    ) {
+      return reduceResult(currentSteps, {
+        reasoningStep: { step_number: stepNumber, text: reasoning },
+      });
+    }
+    return reduceResult(currentSteps);
   }
   if (eventType === 'ask_user_requested') {
     const parsedAsk = askUserPayloadSchema.safeParse(payload);

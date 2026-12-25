@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import type { UseChatResult } from '../hooks/useChat';
 import { useChatComposerFeatures } from '../hooks/useChatComposerFeatures';
 import { useChatFileDrop } from '../hooks/useChatFileDrop';
+import { ChatAskUserCard } from './chat-ask-user-card';
 import { ChatComposerMobile } from './chat-composer-mobile';
 import { ChatFileDropOverlay } from './chat-file-drop-overlay';
 import { ChatHeaderMobile } from './chat-header-mobile';
@@ -68,6 +69,7 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
           activeConversation={chat.activeConversation}
           messages={chat.messages}
           runStatus={chat.runStatus}
+          detailLoading={chat.detailLoading}
           isHistoryOpen={chat.isHistorySheetOpen}
           onOpenHistory={() => chat.setHistorySheetOpen(true)}
           onNewConversation={chat.startNewConversation}
@@ -113,12 +115,13 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
               onRetry={chat.retryLoadConversation}
               onRetryStream={chat.retryStream}
               runStatus={chat.runStatus}
+              runId={chat.activeRunId}
+              wasQueued={!chat.hasRunStarted}
               traceSteps={chat.traceSteps}
+              reasoningSteps={chat.reasoningSteps}
               latestDrafts={chat.latestDrafts}
-              activeAskUser={chat.activeAskUser}
-              isStreaming={chat.isStreaming}
+              hasAskUser={chat.activeAskUser !== null}
               streamError={chat.streamError}
-              onAnswerAskUser={chat.answerAskUser}
               onDraftDecision={chat.notifyDraftDecision}
             />
           ) : null}
@@ -126,6 +129,20 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
       </div>
 
       <div className="relative z-10 shrink-0">
+        {!showWelcome && chat.activeAskUser !== null ? (
+          <div className="px-3 pt-1 pb-1">
+            <div className="max-h-[55dvh] w-full overflow-y-auto rounded-xl transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none">
+              <ChatAskUserCard
+                askUser={chat.activeAskUser}
+                askUserKey={chat.activeAskUserKey}
+                disabled={chat.isStreaming}
+                onAnswer={chat.answerAskUser}
+                onDismiss={chat.dismissAskUser}
+                onSkip={chat.skipAskUser}
+              />
+            </div>
+          </div>
+        ) : null}
         <ChatComposerMobile
         value={composer.value}
         onValueChange={composer.setValue}

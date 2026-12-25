@@ -8,17 +8,17 @@ import {
 } from '@/components/ui/message-scroller';
 import {
   isActiveRunStatus,
+  isWaitingInputStatus,
   type AgentRunStatus,
-  type AskUserPayload,
   type ChatDraftSummary,
   type ChatMessageResource,
   type ChatTraceStep,
+  type RunReasoningStep,
 } from '../types/schema';
-import { ChatAskUserCard } from './chat-ask-user-card';
 import { ChatDraftCard } from './chat-draft-card';
 import { ChatMessageItem } from './chat-message-item';
 import { ChatErrorAlert, ChatLoadingSpinner } from './chat-states';
-import { ChatTracePanel } from './chat-trace-panel';
+import { ChatCancelledDivider, ChatTracePanel } from './chat-trace-panel';
 
 export interface ChatThreadProps {
   readonly workspaceId: string | null;
@@ -28,12 +28,13 @@ export interface ChatThreadProps {
   readonly onRetry: () => void;
   readonly onRetryStream: () => void;
   readonly runStatus: AgentRunStatus | null;
+  readonly runId?: string | null;
+  readonly wasQueued?: boolean;
   readonly traceSteps: readonly ChatTraceStep[];
+  readonly reasoningSteps?: readonly RunReasoningStep[];
   readonly latestDrafts: readonly ChatDraftSummary[];
-  readonly activeAskUser: AskUserPayload | null;
-  readonly isStreaming: boolean;
+  readonly hasAskUser?: boolean;
   readonly streamError: string | null;
-  readonly onAnswerAskUser: (answer: string) => Promise<void>;
   readonly onDraftDecision: () => void;
 }
 
@@ -54,12 +55,12 @@ export function ChatThread({
   onRetry,
   onRetryStream,
   runStatus,
+  runId = null,
+  wasQueued = false,
   traceSteps,
+  reasoningSteps = [],
   latestDrafts,
-  activeAskUser,
-  isStreaming,
   streamError,
-  onAnswerAskUser,
   onDraftDecision,
 }: ChatThreadProps) {
   if (loading && messages.length === 0) {
@@ -68,7 +69,7 @@ export function ChatThread({
 
   if (error !== null && messages.length === 0) {
     return (
-      <div className="mx-auto flex w-full max-w-2xl flex-1 items-center px-4 py-8">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 items-center px-4 py-8">
         <ChatErrorAlert
           title="Percakapan gagal dimuat"
           message={error}
@@ -79,17 +80,30 @@ export function ChatThread({
   }
 
   const isRunning = isActiveRunStatus(runStatus);
+  const isWaitingInput = isWaitingInputStatus(runStatus);
+  const isCancelled = runStatus === 'cancelled';
   const lastAssistantIndex = findLastAssistantIndex(messages);
+  const isLastMessageAssistant = messages[messages.length - 1]?.role === 'assistant';
+  const hasTraceContent = traceSteps.length > 0 || reasoningSteps.length > 0;
   const showTraceAtBottom =
-    isRunning || (lastAssistantIndex === -1 && traceSteps.length > 0);
+    isRunning ||
+    (isCancelled && !isLastMessageAssistant) ||
+    (isWaitingInput && !isLastMessageAssistant) ||
+    (lastAssistantIndex === -1 && hasTraceContent);
   const hasTraceForLatestAssistant =
-    !isRunning && lastAssistantIndex !== -1 && traceSteps.length > 0;
+    !isRunning &&
+    !showTraceAtBottom &&
+    lastAssistantIndex !== -1 &&
+    (hasTraceContent || isWaitingInput || isCancelled);
 
   return (
     <MessageScrollerProvider>
       <MessageScroller className="min-h-0 flex-1">
-        <MessageScrollerViewport className="px-4 py-6">
-          <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 pb-[32dvh]">
+        <MessageScrollerViewport className="px-4 pt-6 pb-0">
+          <MessageScrollerContent
+            className="mx-auto w-full max-w-3xl gap-6"
+            style={{ paddingBottom: 'calc(var(--chat-dock-height, 120px) + 24px)' }}
+          >
             {messages.map((message, index) => {
               const isLatestAssistant =
                 hasTraceForLatestAssistant && index === lastAssistantIndex;
@@ -102,7 +116,13 @@ export function ChatThread({
                   className="flex flex-col gap-3"
                 >
                   {isLatestAssistant ? (
-                    <ChatTracePanel runStatus={runStatus} steps={traceSteps} />
+                    <ChatTracePanel
+                      runStatus={runStatus}
+                      runId={runId}
+                      steps={traceSteps}
+                      reasoningSteps={reasoningSteps}
+                      wasQueued={wasQueued}
+                    />
                   ) : null}
                   <ChatMessageItem message={message} />
                   {isLatestAssistant && latestDrafts.length > 0 ? (
@@ -123,7 +143,13 @@ export function ChatThread({
 
             {showTraceAtBottom ? (
               <MessageScrollerItem className="flex flex-col gap-3">
-                <ChatTracePanel runStatus={runStatus} steps={traceSteps} />
+                <ChatTracePanel
+                  runStatus={runStatus}
+                  runId={runId}
+                  steps={traceSteps}
+                  reasoningSteps={reasoningSteps}
+                  wasQueued={wasQueued}
+                />
                 {latestDrafts.length > 0 ? (
                   <div className="flex flex-col gap-2">
                     {latestDrafts.map((draft) => (
@@ -139,13 +165,9 @@ export function ChatThread({
               </MessageScrollerItem>
             ) : null}
 
-            {activeAskUser !== null ? (
+            {isCancelled ? (
               <MessageScrollerItem>
-                <ChatAskUserCard
-                  askUser={activeAskUser}
-                  disabled={isStreaming}
-                  onAnswer={onAnswerAskUser}
-                />
+                <ChatCancelledDivider />
               </MessageScrollerItem>
             ) : null}
 
@@ -163,7 +185,7 @@ export function ChatThread({
         <MessageScrollerButton
           direction="end"
           aria-label="Lompat ke pesan terbaru"
-          className="start-auto inset-s-auto end-4 size-9 translate-x-0 rounded-full shadow-md data-[direction=end]:bottom-32"
+          className="start-auto inset-s-auto end-4 z-30 size-9 translate-x-0 rounded-full shadow-md data-[direction=end]:bottom-[calc(var(--chat-dock-height,120px)+12px)] @[56rem]:data-[direction=end]:bottom-4"
         />
       </MessageScroller>
     </MessageScrollerProvider>

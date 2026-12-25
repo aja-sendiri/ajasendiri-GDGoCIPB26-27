@@ -219,32 +219,12 @@ export function MainLayout({
         <SidebarInset
           className={
             fullHeight
-              ? 'flex h-dvh min-w-0 flex-col'
+              ? 'flex h-dvh min-w-0 flex-col overflow-hidden'
               : 'min-w-0'
           }
         >
           <div className="sticky top-0 z-20 shrink-0 bg-background pt-2">
-            <header className="relative mx-2 flex h-14 shrink-0 items-center justify-between gap-2 rounded-2xl border border-border bg-card px-5 shadow-sm md:mr-2 md:ml-0 md:rounded-tl-none md:rounded-tr-lg md:rounded-br-lg md:rounded-bl-none md:border-l-0 md:shadow-none">
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-px bottom-px -left-1 z-10 hidden w-2 bg-card md:block"
-              />
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 17 17"
-                className="pointer-events-none absolute -bottom-[17px] -left-px z-10 hidden size-[17px] md:block"
-              >
-                <path
-                  d="M 0 0 L 17 0 L 17 0.5 A 16.5 16.5 0 0 0 0.5 17 L 0 17 Z"
-                  fill="var(--card)"
-                />
-                <path
-                  d="M 17 0.5 A 16.5 16.5 0 0 0 0.5 17"
-                  fill="none"
-                  stroke="var(--border)"
-                  strokeWidth="1"
-                />
-              </svg>
+            <header className="relative mx-2 flex h-14 shrink-0 items-center justify-between gap-2 rounded-2xl border border-border bg-card px-5 shadow-sm md:rounded-lg md:shadow-none">
               <div className="flex min-w-0 items-center gap-2">
                 <SidebarTrigger className="size-11 rounded-lg hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/20 dark:hover:text-primary md:hidden" />
                 <HeaderBreadcrumb pageTitle={pageTitle} detail={breadcrumbDetail} />

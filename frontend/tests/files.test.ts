@@ -127,12 +127,20 @@ describe('context list, delete, and download API helpers', () => {
         file_name: 'file.pdf',
       }),
     ).toBe(false);
+    expect(isSafeDownloadUrl('https://storage.example.test/file.pdf')).toBe(true);
     expect(isSafeDownloadUrl('https://storage.example.test/file.pdf', false)).toBe(true);
-    expect(isSafeDownloadUrl('http://localhost:8000/file.pdf', false)).toBe(true);
-    expect(isSafeDownloadUrl('http://127.0.0.1:8000/file.pdf', false)).toBe(true);
-    expect(isSafeDownloadUrl('http://[::1]:8000/file.pdf', false)).toBe(true);
-    expect(isSafeDownloadUrl('http://storage.example.test/file.pdf', false)).toBe(false);
-    expect(isSafeDownloadUrl('http://storage.example.test/file.pdf', true)).toBe(true);
+    expect(isSafeDownloadUrl('http://localhost:8000/file.pdf')).toBe(false);
+    expect(isSafeDownloadUrl('http://localhost:8000/file.pdf', false)).toBe(false);
+    expect(isSafeDownloadUrl('http://127.0.0.1:8000/file.pdf', false)).toBe(false);
+    expect(isSafeDownloadUrl('http://[::1]:8000/file.pdf', false)).toBe(false);
+    expect(isSafeDownloadUrl('http://localhost:8000/file.pdf', true)).toBe(true);
+    expect(isSafeDownloadUrl('http://127.0.0.1:8000/file.pdf', true)).toBe(true);
+    expect(isSafeDownloadUrl('http://[::1]:8000/file.pdf', true)).toBe(true);
+    expect(isSafeDownloadUrl('http://evil.com/file.pdf', false)).toBe(false);
+    expect(isSafeDownloadUrl('http://evil.com/file.pdf', true)).toBe(false);
+    expect(isSafeDownloadUrl('https://user:pass@storage.example.test/file.pdf', false)).toBe(false);
+    expect(isSafeDownloadUrl('https://user@storage.example.test/file.pdf', true)).toBe(false);
+    expect(isSafeDownloadUrl('http://user:pass@localhost:8000/file.pdf', true)).toBe(false);
     expect(isSafeDownloadUrl('javascript:alert(1)', true)).toBe(false);
     expect(isSafeDownloadUrl('data:text/html,<script>alert(1)</script>', true)).toBe(false);
     expect(isSafeDownloadUrl('not-a-url', true)).toBe(false);

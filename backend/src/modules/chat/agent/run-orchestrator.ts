@@ -20,11 +20,14 @@ import { createSupabaseAgentRunRepository } from './agent.repository.js';
 import { buildAgentMessages, buildAgentSystemInstructions } from './prompts.js';
 import { createRunAbortGuard } from './run-abort-guard.js';
 import { generateAndPersistConversationTitle } from '../chat-title.service.js';
+import { finalizeAgentRun } from './run-orchestrator-finish.helper.js';
 import {
   agentRunJobPayloadSchema,
   buildOrchestratorTools,
+  buildStepCompletedPayload,
   clampMaxSteps,
   loadActiveSkillsForMessage,
+  persistPartialCancelledAssistantMessage,
   recordRunFailure,
   resolveDefaultGmailTools,
   type GmailToolsInput,
@@ -63,6 +66,7 @@ export interface AgentOrchestrationInput {
 
 export type AgentOrchestrationOutcome =
   | { readonly status: 'completed'; readonly stepsUsed: number; readonly assistantMessageId: string }
+  | { readonly status: 'waiting_input'; readonly stepsUsed: number; readonly assistantMessageId: string }
   | { readonly status: 'failed'; readonly stepsUsed: number; readonly errorMessage: string }
   | { readonly status: 'cancelled'; readonly stepsUsed: number }
   | { readonly status: 'skipped'; readonly reason: string };
@@ -71,11 +75,15 @@ export async function runAgentOrchestration(
   input: AgentOrchestrationInput,
   deps: AgentOrchestratorDependencies,
 ): Promise<AgentOrchestrationOutcome> {
-    const existingRun = await deps.agentRepo.findRunById(input.runId, input.userId, input.workspaceId);
+  const existingRun = await deps.agentRepo.findRunById(input.runId, input.userId, input.workspaceId);
   if (existingRun === null) return { status: 'skipped', reason: 'run_not_found' };
   if (existingRun.workspace_id !== input.workspaceId) return { status: 'skipped', reason: 'workspace_mismatch' };
   if (existingRun.status === 'cancelled') return { status: 'cancelled', stepsUsed: existingRun.steps_used };
-  if (existingRun.status === 'completed' || existingRun.status === 'failed') {
+  if (
+    existingRun.status === 'completed' ||
+    existingRun.status === 'failed' ||
+    existingRun.status === 'waiting_input'
+  ) {
     return { status: 'skipped', reason: `already_${existingRun.status}` };
   }
 
@@ -111,6 +119,17 @@ export async function runAgentOrchestration(
   );
 
   let stepsUsed = 0;
+  let partialAssistantText = '';
+  let partialSaved = false;
+  const savePartial = async () => {
+    if (partialSaved) return;
+    partialSaved = true;
+    await persistPartialCancelledAssistantMessage({
+      agentRepo: deps.agentRepo, runId: input.runId, conversationId: input.conversationId,
+      userId: input.userId, workspaceId: input.workspaceId, partialText: partialAssistantText,
+      stepsUsed, providerName, modelName, mode: runMode,
+    });
+  };
   const abortGuard = createRunAbortGuard({
     runId: input.runId,
     userId: input.userId,
@@ -119,6 +138,7 @@ export async function runAgentOrchestration(
     timeoutMs,
     cancelPollMs,
     externalSignal: input.signal,
+    onBeforeCancel: savePartial,
   });
 
   try {
@@ -174,24 +194,16 @@ export async function runAgentOrchestration(
       abortSignal: abortGuard.signal,
       onStepEnd: async (event) => {
         stepsUsed += 1;
+        if (event.text.trim() !== '') partialAssistantText = event.text.trim();
         await deps.agentRepo.appendEvent(
-          input.runId,
-          input.userId,
-          input.workspaceId,
-          'step_completed',
-          {
-            step_number: stepsUsed,
-            finish_reason: event.finishReason,
-            tool_call_count: event.toolCalls.length,
-          },
+          input.runId, input.userId, input.workspaceId, 'step_completed',
+          buildStepCompletedPayload(stepsUsed, event.finishReason, event.toolCalls.length, event.reasoningText),
         );
       },
     });
-
+    if (result.text.trim() !== '') partialAssistantText = result.text.trim();
     const postCancel = await abortGuard.cancelIfRequested(stepsUsed);
-    if (postCancel !== null) {
-      return postCancel;
-    }
+    if (postCancel !== null) return postCancel;
 
     const postExternalAbort = await abortGuard.skipIfExternalAbort();
     if (postExternalAbort !== null) {
@@ -244,33 +256,20 @@ export async function runAgentOrchestration(
       parentSignal: abortGuard.signal,
     });
 
-    const completed = await deps.agentRepo.completeRun(input.runId, input.userId, input.workspaceId, {
-      assistant_message_id: assistantMessage.id,
-      steps_used: stepsUsed,
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
+    return finalizeAgentRun({
+      agentRepo: deps.agentRepo,
+      runId: input.runId,
+      userId: input.userId,
+      workspaceId: input.workspaceId,
+      assistantMessageId: assistantMessage.id,
+      stepsUsed,
+      inputTokens,
+      outputTokens,
+      capturedAskUser,
     });
-
-    if (!completed) {
-      if (await deps.agentRepo.isRunCancelled(input.runId, input.userId, input.workspaceId)) {
-        return { status: 'cancelled', stepsUsed };
-      }
-      return { status: 'skipped', reason: 'run_state_changed' };
-    }
-
-    await deps.agentRepo.appendEvent(input.runId, input.userId, input.workspaceId, 'run_completed', {
-      assistant_message_id: assistantMessage.id,
-      steps_used: stepsUsed,
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
-    });
-
-    return { status: 'completed', stepsUsed, assistantMessageId: assistantMessage.id };
   } catch (error: unknown) {
     const catchCancel = await abortGuard.cancelIfRequested(stepsUsed);
-    if (catchCancel !== null) {
-      return catchCancel;
-    }
+    if (catchCancel !== null) return catchCancel;
     const catchExternalAbort = await abortGuard.skipIfExternalAbort();
     if (catchExternalAbort !== null) {
       return catchExternalAbort;
@@ -290,6 +289,7 @@ export async function runAgentOrchestration(
 export function createAgentRunJobHandler(
   deps?: Partial<AgentOrchestratorDependencies>,
 ): JobHandler {
+  const providedJobQueue = deps?.jobQueue;
   const resolvedDeps: AgentOrchestratorDependencies = {
     agentRepo: deps?.agentRepo ?? createSupabaseAgentRunRepository(),
     readRepos: deps?.readRepos ?? {
@@ -299,11 +299,11 @@ export function createAgentRunJobHandler(
     fileRepo: deps?.fileRepo ?? createSupabaseFileContextRepository(),
     gmailTools: resolveDefaultGmailTools(
       deps?.gmailTools,
-      deps?.jobQueue !== undefined ? () => deps.jobQueue! : undefined,
+      providedJobQueue !== undefined ? () => providedJobQueue : undefined,
     ),
     policyRepo: deps?.policyRepo ?? defaultActionPolicyRepository,
     skillsRepo: deps?.skillsRepo ?? defaultSkillsRepository,
-    jobQueue: deps?.jobQueue,
+    jobQueue: providedJobQueue,
     getModel: deps?.getModel ?? (() => getLanguageModel()),
     providerName: deps?.providerName,
     modelName: deps?.modelName,

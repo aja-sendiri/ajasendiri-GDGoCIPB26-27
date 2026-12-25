@@ -76,9 +76,9 @@ export function formatFileSize(bytes: number | null | undefined): string {
     return `${Math.round(bytes)} B`;
   }
   if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1).replace('.', ',')} KB`;
+    return `${(bytes / 1024).toFixed(1)} KB`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function formatFriendlyFileType(

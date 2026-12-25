@@ -213,7 +213,7 @@ function createFakeChatEnv() {
           row.id === runId &&
           row.user_id === userId &&
           row.workspace_id === workspaceId &&
-          (row.status === 'queued' || row.status === 'running'),
+          (row.status === 'queued' || row.status === 'running' || row.status === 'waiting_input'),
       );
       const current = runs[idx];
       if (idx === -1 || current === undefined) {
@@ -1275,5 +1275,131 @@ describe('chat HTTP module and SSE replay', () => {
     const reconText = await reconRes.text();
     expect(reconText).toContain('event: reconnect');
     expect(reconText).toContain('"last_seq":0');
+  });
+
+  test('cancels waiting_input run, resolves waiting_input on new message, and closes SSE cleanly', async () => {
+    const env = createFakeChatEnv();
+    await env.testApp.request('/api/chat/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ title: 'Waiting Input Test' }),
+    });
+    await env.testApp.request('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': OWNER_ID },
+      body: JSON.stringify({ conversation_id: CONV_ID, content: 'Awal' }),
+    });
+
+    const nowIso = new Date().toISOString();
+    env.runs[0] = { ...env.runs[0]!, status: 'waiting_input' };
+    env.events.push({
+      id: 'ev-wait',
+      run_id: RUN_ID,
+      user_id: OWNER_ID,
+      workspace_id: WORKSPACE_A,
+      seq: 1,
+      event_type: 'run_waiting_input',
+      payload: { ask_user: { question: 'Lanjut?' } },
+      created_at: nowIso,
+    });
+
+    const sseRes = await env.testApp.request(`/api/chat/runs/${RUN_ID}/events`, {
+      headers: { 'x-test-user': OWNER_ID },
+    });
+    const sseBody = await sseRes.text();
+    expect(sseBody).toContain('event: run_waiting_input');
+    expect(sseBody).toContain('event: done');
+    expect(sseBody).toContain('"status":"waiting_input"');
+
+    const cancelRes = await env.testApp.request(`/api/chat/runs/${RUN_ID}/cancel`, {
+      method: 'POST',
+      headers: { 'x-test-user': OWNER_ID },
+    });
+    expect(cancelRes.status).toBe(200);
+    const cancelJson = (await cancelRes.json()) as { data: { status: string } };
+    expect(cancelJson.data.status).toBe('cancelled');
+
+    const queries: Array<{ text: string; values: readonly unknown[] }> = [];
+    const txRes = await enqueueMessageRunInTransaction(
+      {
+        async query(text, values = []) {
+          queries.push({ text, values });
+          const norm = text.replace(/\s+/g, ' ').trim().toLowerCase();
+          if (norm.startsWith('select id, mode from public.conversations')) {
+            return [{ id: CONV_ID, mode: 'manual' }];
+          }
+          if (norm.startsWith('select id, conversation_id, trigger_message_id, status from public.agent_runs')) {
+            return [];
+          }
+          if (norm.startsWith('select count(*)::integer as total from public.agent_runs')) {
+            return [{ total: 0 }];
+          }
+          if (norm.startsWith('insert into public.chat_messages')) {
+            return [{ id: MSG_ID }];
+          }
+          if (norm.startsWith('insert into public.agent_runs')) {
+            return [{ id: RUN_ID, conversation_id: CONV_ID, trigger_message_id: MSG_ID, status: 'queued' }];
+          }
+          return [];
+        },
+      },
+      OWNER_ID,
+      WORKSPACE_A,
+      { conversation_id: CONV_ID, content: 'Jawaban saya', idempotency_key: 'ans-1' },
+      {
+        async enqueueAgentRun(payload) {
+          return {
+            id: 'job-ans-1',
+            job_type: 'agent_run',
+            workspace_id: payload.workspace_id,
+            payload: { ...payload },
+            idempotency_key: `agent_run:${payload.run_id}`,
+            status: 'queued',
+            attempts: 0,
+            max_attempts: 3,
+            run_after: nowIso,
+            locked_at: null,
+            locked_until: null,
+            worker_id: null,
+            last_error: null,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+        },
+        async enqueueApprovedAction() { throw new Error('Unused'); },
+        async claimNextJob() { return null; },
+        async completeJob() { return false; },
+        async failJob() { return null; },
+        async reclaimExpiredLeases() { return 0; },
+        async renewLease() { return false; },
+      },
+      { dailyLimit: 50, burstLimitPerMin: 10 },
+    );
+    expect(txRes.status).toBe('queued');
+    expect(
+      queries.some(
+        (q) =>
+          q.text.toLowerCase().includes("status = 'waiting_input'") &&
+          q.text.toLowerCase().includes("set status = 'completed'"),
+      ),
+    ).toBe(true);
+
+    const cancelSqlQueries: string[] = [];
+    const cancelledWait = await cancelRunInTransaction(
+      {
+        async query(text) {
+          cancelSqlQueries.push(text.replace(/\s+/g, ' ').trim().toLowerCase());
+          if (text.toLowerCase().includes('update public.agent_runs')) {
+            return [{ ...env.runs[0]!, status: 'cancelled' }];
+          }
+          return [{ id: 'ev-cancel-wait' }];
+        },
+      },
+      RUN_ID,
+      OWNER_ID,
+      WORKSPACE_A,
+    );
+    expect(cancelledWait?.status).toBe('cancelled');
+    expect(cancelSqlQueries[0]).toContain("'waiting_input'");
   });
 });

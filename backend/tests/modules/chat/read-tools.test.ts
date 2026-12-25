@@ -87,6 +87,11 @@ function createFakeReadRepos(
           })
           .slice(0, options.limit);
       },
+      async existsForUser(productId, userId, workspaceId) {
+        return products.some(
+          (row) => row.id === productId && row.user_id === userId && row.workspace_id === workspaceId,
+        );
+      },
     },
     contacts: {
       async listByUser(userId, workspaceId, options) {

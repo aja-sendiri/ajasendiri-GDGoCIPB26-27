@@ -12,6 +12,7 @@ export interface UseChatUrlStateResult {
   readonly conversationId: string | null;
   readonly paramState: ChatConversationParamState;
   readonly selectConversationId: (nextId: string) => void;
+  readonly replaceConversationId: (nextId: string) => void;
   readonly clearConversationId: (replace?: boolean) => void;
 }
 
@@ -40,6 +41,18 @@ export function useChatUrlState(): UseChatUrlStateResult {
     [setConversationId],
   );
 
+  const replaceConversationId = useCallback(
+    (nextId: string) => {
+      const normalized = normalizeUuidParam(nextId);
+      if (normalized === null) {
+        void setConversationId(null, { history: 'replace', shallow: true });
+        return;
+      }
+      void setConversationId(normalized, { history: 'replace', shallow: true });
+    },
+    [setConversationId],
+  );
+
   const clearConversationId = useCallback(
     (replace = true) => {
       void setConversationId(null, {
@@ -54,6 +67,7 @@ export function useChatUrlState(): UseChatUrlStateResult {
     conversationId: paramState.validConversationId,
     paramState,
     selectConversationId,
+    replaceConversationId,
     clearConversationId,
   };
 }

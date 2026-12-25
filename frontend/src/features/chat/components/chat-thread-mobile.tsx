@@ -8,17 +8,17 @@ import {
 } from '@/components/ui/message-scroller';
 import {
   isActiveRunStatus,
+  isWaitingInputStatus,
   type AgentRunStatus,
-  type AskUserPayload,
   type ChatDraftSummary,
   type ChatMessageResource,
   type ChatTraceStep,
+  type RunReasoningStep,
 } from '../types/schema';
-import { ChatAskUserCard } from './chat-ask-user-card';
 import { ChatDraftCard } from './chat-draft-card';
 import { ChatMessageItem } from './chat-message-item';
 import { ChatErrorAlert, ChatLoadingSpinner } from './chat-states';
-import { ChatTracePanel } from './chat-trace-panel';
+import { ChatCancelledDivider, ChatTracePanel } from './chat-trace-panel';
 
 export interface ChatThreadMobileProps {
   readonly workspaceId: string | null;
@@ -28,12 +28,13 @@ export interface ChatThreadMobileProps {
   readonly onRetry: () => void;
   readonly onRetryStream: () => void;
   readonly runStatus: AgentRunStatus | null;
+  readonly runId?: string | null;
+  readonly wasQueued?: boolean;
   readonly traceSteps: readonly ChatTraceStep[];
+  readonly reasoningSteps?: readonly RunReasoningStep[];
   readonly latestDrafts: readonly ChatDraftSummary[];
-  readonly activeAskUser: AskUserPayload | null;
-  readonly isStreaming: boolean;
+  readonly hasAskUser?: boolean;
   readonly streamError: string | null;
-  readonly onAnswerAskUser: (answer: string) => Promise<void>;
   readonly onDraftDecision: () => void;
 }
 
@@ -54,12 +55,12 @@ export function ChatThreadMobile({
   onRetry,
   onRetryStream,
   runStatus,
+  runId = null,
+  wasQueued = false,
   traceSteps,
+  reasoningSteps = [],
   latestDrafts,
-  activeAskUser,
-  isStreaming,
   streamError,
-  onAnswerAskUser,
   onDraftDecision,
 }: ChatThreadMobileProps) {
   if (loading && messages.length === 0) {
@@ -79,11 +80,21 @@ export function ChatThreadMobile({
   }
 
   const isRunning = isActiveRunStatus(runStatus);
+  const isWaitingInput = isWaitingInputStatus(runStatus);
+  const isCancelled = runStatus === 'cancelled';
   const lastAssistantIndex = findLastAssistantIndex(messages);
+  const isLastMessageAssistant = messages[messages.length - 1]?.role === 'assistant';
+  const hasTraceContent = traceSteps.length > 0 || reasoningSteps.length > 0;
   const showTraceAtBottom =
-    isRunning || (lastAssistantIndex === -1 && traceSteps.length > 0);
+    isRunning ||
+    (isCancelled && !isLastMessageAssistant) ||
+    (isWaitingInput && !isLastMessageAssistant) ||
+    (lastAssistantIndex === -1 && hasTraceContent);
   const hasTraceForLatestAssistant =
-    !isRunning && lastAssistantIndex !== -1 && traceSteps.length > 0;
+    !isRunning &&
+    !showTraceAtBottom &&
+    lastAssistantIndex !== -1 &&
+    (hasTraceContent || isWaitingInput || isCancelled);
 
   return (
     <MessageScrollerProvider>
@@ -101,7 +112,13 @@ export function ChatThreadMobile({
                   className="flex flex-col gap-2.5"
                 >
                   {isLatestAssistant ? (
-                    <ChatTracePanel runStatus={runStatus} steps={traceSteps} />
+                    <ChatTracePanel
+                      runStatus={runStatus}
+                      runId={runId}
+                      steps={traceSteps}
+                      reasoningSteps={reasoningSteps}
+                      wasQueued={wasQueued}
+                    />
                   ) : null}
                   <ChatMessageItem message={message} isMobile />
                   {isLatestAssistant && latestDrafts.length > 0 ? (
@@ -122,7 +139,13 @@ export function ChatThreadMobile({
 
             {showTraceAtBottom ? (
               <MessageScrollerItem className="flex flex-col gap-2.5">
-                <ChatTracePanel runStatus={runStatus} steps={traceSteps} />
+                <ChatTracePanel
+                  runStatus={runStatus}
+                  runId={runId}
+                  steps={traceSteps}
+                  reasoningSteps={reasoningSteps}
+                  wasQueued={wasQueued}
+                />
                 {latestDrafts.length > 0 ? (
                   <div className="flex flex-col gap-2">
                     {latestDrafts.map((draft) => (
@@ -138,13 +161,9 @@ export function ChatThreadMobile({
               </MessageScrollerItem>
             ) : null}
 
-            {activeAskUser !== null ? (
+            {isCancelled ? (
               <MessageScrollerItem>
-                <ChatAskUserCard
-                  askUser={activeAskUser}
-                  disabled={isStreaming}
-                  onAnswer={onAnswerAskUser}
-                />
+                <ChatCancelledDivider />
               </MessageScrollerItem>
             ) : null}
 

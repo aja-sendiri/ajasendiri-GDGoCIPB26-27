@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const AGENT_RUN_STATUSES = [
   'queued',
   'running',
+  'waiting_input',
   'completed',
   'failed',
   'cancelled',
@@ -113,9 +114,16 @@ export const conversationDetailResourceSchema = z.object({
 
 export type ConversationDetailResource = z.infer<typeof conversationDetailResourceSchema>;
 
+export const runReasoningStepSchema = z.object({
+  step_number: z.number().int().positive(),
+  text: z.string().min(1),
+});
+export type RunReasoningStep = z.infer<typeof runReasoningStepSchema>;
+
 export const runDetailResourceSchema = z.object({
   run: agentRunResourceSchema,
   tool_calls: z.array(toolCallResourceSchema),
+  reasoning_steps: z.array(runReasoningStepSchema).optional().default([]),
 });
 
 export type RunDetailResource = z.infer<typeof runDetailResourceSchema>;
@@ -289,21 +297,15 @@ export function isContextCreateResource(
   return contextCreateResourceSchema.safeParse(value).success;
 }
 
-export function isContextsListResource(
-  value: unknown,
-): value is ContextsListResource {
+export function isContextsListResource(value: unknown): value is ContextsListResource {
   return contextsListResourceSchema.safeParse(value).success;
 }
 
-export function isContextDownloadResource(
-  value: unknown,
-): value is ContextDownloadResource {
+export function isContextDownloadResource(value: unknown): value is ContextDownloadResource {
   return contextDownloadResourceSchema.safeParse(value).success;
 }
 
-export function isChatAutocompleteResource(
-  value: unknown,
-): value is ChatAutocompleteResource {
+export function isChatAutocompleteResource(value: unknown): value is ChatAutocompleteResource {
   return chatAutocompleteResourceSchema.safeParse(value).success;
 }
 
@@ -315,26 +317,23 @@ export function isActiveRunStatus(status: AgentRunStatus | null | undefined): bo
   return status === 'queued' || status === 'running';
 }
 
+export function isWaitingInputStatus(status: AgentRunStatus | null | undefined): boolean {
+  return status === 'waiting_input';
+}
+
 export function extractDraftIdFromSummary(
   summary: Record<string, unknown> | null | undefined,
 ): string | null {
-  if (summary === null || summary === undefined) {
-    return null;
-  }
-  const direct = summary.draft_id;
-  if (typeof direct === 'string' && z.uuid().safeParse(direct.trim()).success) {
-    return direct.trim();
-  }
-  return null;
+  const direct = summary?.draft_id;
+  return typeof direct === 'string' && z.uuid().safeParse(direct.trim()).success
+    ? direct.trim()
+    : null;
 }
 
 export function extractAskUserFromMetadata(
   metadata: Record<string, unknown> | null | undefined,
 ): AskUserPayload | null {
-  if (metadata === null || metadata === undefined) {
-    return null;
-  }
-  const raw = metadata.ask_user;
-  const parsed = askUserPayloadSchema.safeParse(raw);
+  if (metadata === null || metadata === undefined) return null;
+  const parsed = askUserPayloadSchema.safeParse(metadata.ask_user);
   return parsed.success ? parsed.data : null;
 }

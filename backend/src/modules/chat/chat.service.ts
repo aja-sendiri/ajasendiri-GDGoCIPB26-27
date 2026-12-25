@@ -3,7 +3,8 @@ import { AppException } from '../../exceptions/app-exception.js';
 import type { JobQueue } from '../../jobs/job-queue.dto.js';
 import { getJobQueue } from '../../jobs/job-queue.js';
 import type { ApprovalActionType } from '../approvals/approvals.dto.js';
-import type { AgentRunRecord, AgentRunStatus } from './agent/agent.dto.js';
+import type { AgentRunEventRecord, AgentRunRecord, AgentRunStatus } from './agent/agent.dto.js';
+import { sanitizeReasoningText } from './agent/run-orchestrator.helpers.js';
 import type {
   ActionPolicyRepository,
   WorkspaceActionPolicyRecord,
@@ -16,6 +17,7 @@ import type {
   EnqueueMessageDto,
   EnqueueMessageResult,
   RunDetailRecord,
+  RunReasoningStep,
 } from './chat.dto.js';
 import { defaultChatRepository } from './chat.repository.js';
 
@@ -154,6 +156,34 @@ export async function enqueueMessageRun(
   return repo.enqueueMessageRunAtomic(userId, workspaceId, input, queue, resolvedLimits);
 }
 
+export function extractReasoningStepsFromEvents(
+  events: readonly AgentRunEventRecord[],
+): RunReasoningStep[] {
+  const byStep = new Map<number, string>();
+  for (const event of events) {
+    if (event.event_type !== 'step_completed') {
+      continue;
+    }
+    const rawStep = event.payload.step_number;
+    const rawReasoning = event.payload.reasoning;
+    if (
+      typeof rawStep !== 'number' ||
+      !Number.isInteger(rawStep) ||
+      rawStep < 1 ||
+      typeof rawReasoning !== 'string'
+    ) {
+      continue;
+    }
+    const sanitized = sanitizeReasoningText(rawReasoning, 500);
+    if (sanitized !== null) {
+      byStep.set(rawStep, sanitized);
+    }
+  }
+  return Array.from(byStep.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([step_number, text]) => ({ step_number, text }));
+}
+
 export async function getRunDetail(
   runId: string,
   userId: string,
@@ -165,8 +195,12 @@ export async function getRunDetail(
     throw new AppException(404, 'Eksekusi agen tidak ditemukan.');
   }
 
-  const toolCalls = await repo.listToolCallsForRun(runId, userId, workspaceId);
-  return { run, toolCalls };
+  const [toolCalls, events] = await Promise.all([
+    repo.listToolCallsForRun(runId, userId, workspaceId),
+    repo.listRunEventsAfter(runId, userId, workspaceId, 0, 200),
+  ]);
+  const reasoningSteps = extractReasoningStepsFromEvents(events);
+  return { run, toolCalls, reasoningSteps };
 }
 
 export async function cancelAgentRun(

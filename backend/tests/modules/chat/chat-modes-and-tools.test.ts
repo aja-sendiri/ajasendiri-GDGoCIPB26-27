@@ -22,6 +22,12 @@ import type {
   ToolCallRecord,
 } from '../../../src/modules/chat/agent/agent.dto.js';
 import { runAgentOrchestration } from '../../../src/modules/chat/agent/run-orchestrator.js';
+import { createRunAbortGuard } from '../../../src/modules/chat/agent/run-abort-guard.js';
+import {
+  buildStepCompletedPayload,
+  persistPartialCancelledAssistantMessage,
+} from '../../../src/modules/chat/agent/run-orchestrator.helpers.js';
+import { extractReasoningStepsFromEvents, getRunDetail } from '../../../src/modules/chat/chat.service.js';
 import {
   summarizeRecord,
   summarizeToolResult,
@@ -276,6 +282,9 @@ describe('SSE observer mismatch fixes and draft modes', () => {
         throw new Error('Unused');
       },
       async completeRun() {
+        return false;
+      },
+      async markWaitingInput() {
         return false;
       },
       async failRun() {
@@ -616,6 +625,10 @@ describe('SSE observer mismatch fixes and draft modes', () => {
         run = { ...run, status: 'completed', assistant_message_id: update.assistant_message_id };
         return true;
       },
+      async markWaitingInput(_r, _u, _w, update) {
+        run = { ...run, status: 'waiting_input', assistant_message_id: update.assistant_message_id };
+        return true;
+      },
       async failRun() {
         return false;
       },
@@ -626,7 +639,14 @@ describe('SSE observer mismatch fixes and draft modes', () => {
 
     const approvals = createFakeApprovals();
     const readRepos: ReadToolsRepositories = {
-      products: { async listByUser() { return []; } },
+      products: {
+        async listByUser() {
+          return [];
+        },
+        async existsForUser() {
+          return false;
+        },
+      },
       contacts: { async listByUser() { return []; }, async existsForUser() { return true; } },
       approvals: approvals.repo,
     };
@@ -660,7 +680,7 @@ describe('SSE observer mismatch fixes and draft modes', () => {
       { agentRepo, readRepos, getModel: () => model },
     );
 
-    expect(outcome.status).toBe('completed');
+    expect(outcome.status).toBe('waiting_input');
     expect(generateCalls).toBe(1);
     const askEvent = events.find((e) => e.event_type === 'ask_user_requested');
     expect(askEvent?.payload.question).toBe('Berapa kg kopi yang ingin dipesan?');
@@ -841,5 +861,265 @@ describe('SSE observer mismatch fixes and draft modes', () => {
       key: '[redacted]',
       empty: '',
     });
+  });
+
+  test('preserves step reasoning and saves partial assistant text when run is cancelled', async () => {
+    expect(buildStepCompletedPayload(1, 'tool-calls', 1, '  Mencari data stok kopi.  ')).toEqual({
+      step_number: 1,
+      finish_reason: 'tool-calls',
+      tool_call_count: 1,
+      reasoning: 'Mencari data stok kopi.',
+    });
+    expect(
+      buildStepCompletedPayload(
+        1,
+        'stop',
+        0,
+        'Gunakan sk-1234567890abcdef dan Bearer eyJhbGciOiJIUzI1NiJ9.abcdefg12345\nCek stok',
+      ),
+    ).toEqual({
+      step_number: 1,
+      finish_reason: 'stop',
+      tool_call_count: 0,
+      reasoning: 'Gunakan [redacted] dan Bearer [redacted] Cek stok',
+    });
+    expect(buildStepCompletedPayload(2, 'stop', 0, '   ')).toEqual({
+      step_number: 2,
+      finish_reason: 'stop',
+      tool_call_count: 0,
+    });
+
+    const callOrder: string[] = [];
+    const saved: Array<{ content: string; metadata: Record<string, unknown>; idempotency_key: string }> = [];
+    const agentRepo: AgentRunRepository = {
+      async findRunById() { return null; },
+      async claimRun() { return null; },
+      async resetRunToQueued() { return false; },
+      async isRunCancelled() { return true; },
+      async appendEvent(_runId, _userId, _wsId, eventType, payload) {
+        callOrder.push(`event:${eventType}`);
+        return {
+          id: 'ev-1',
+          run_id: RUN_ID,
+          user_id: OWNER_ID,
+          workspace_id: WORKSPACE_A,
+          seq: callOrder.length,
+          event_type: eventType,
+          payload,
+          created_at: new Date().toISOString(),
+        };
+      },
+      async recordToolCall() { throw new Error('Unused'); },
+      async listConversationMessages() { return []; },
+      async saveAssistantMessage(input) {
+        callOrder.push('saveAssistantMessage');
+        saved.push({
+          content: input.content,
+          metadata: input.metadata,
+          idempotency_key: input.idempotency_key,
+        });
+        return {
+          id: 'msg-partial',
+          conversation_id: input.conversation_id,
+          user_id: input.user_id,
+          workspace_id: input.workspace_id,
+          role: 'assistant',
+          content: input.content,
+          parts: input.parts,
+          metadata: input.metadata,
+          idempotency_key: input.idempotency_key,
+          created_at: new Date().toISOString(),
+        };
+      },
+      async completeRun() { return false; },
+      async markWaitingInput() { return false; },
+      async failRun() { return false; },
+      async markCancelled() {
+        callOrder.push('markCancelled');
+        return true;
+      },
+    };
+
+    await persistPartialCancelledAssistantMessage({
+      agentRepo,
+      runId: RUN_ID,
+      conversationId: CONV_ID,
+      userId: OWNER_ID,
+      workspaceId: WORKSPACE_A,
+      partialText: '   ',
+      stepsUsed: 1,
+      providerName: 'openai-compatible',
+      modelName: 'deepseek-v4.1-flash',
+      mode: 'manual',
+    });
+    expect(saved).toHaveLength(0);
+
+    const guard = createRunAbortGuard({
+      runId: RUN_ID,
+      userId: OWNER_ID,
+      workspaceId: WORKSPACE_A,
+      agentRepo,
+      timeoutMs: 5000,
+      cancelPollMs: 5000,
+      onBeforeCancel: async () => {
+        await persistPartialCancelledAssistantMessage({
+          agentRepo,
+          runId: RUN_ID,
+          conversationId: CONV_ID,
+          userId: OWNER_ID,
+          workspaceId: WORKSPACE_A,
+          partialText: 'Sebagian hasil stok kopi.',
+          stepsUsed: 1,
+          providerName: 'openai-compatible',
+          modelName: 'deepseek-v4.1-flash',
+          mode: 'manual',
+        });
+      },
+    });
+    try {
+      const outcome = await guard.cancelIfRequested(1);
+      expect(outcome).toEqual({ status: 'cancelled', stepsUsed: 1 });
+    } finally {
+      guard.cleanup();
+    }
+    expect(callOrder).toEqual(['saveAssistantMessage', 'markCancelled', 'event:run_cancelled']);
+    expect(saved).toEqual([
+      {
+        content: 'Sebagian hasil stok kopi.',
+        metadata: {
+          run_id: RUN_ID,
+          steps_used: 1,
+          provider: 'openai-compatible',
+          model: 'deepseek-v4.1-flash',
+          mode: 'manual',
+          cancelled: true,
+        },
+        idempotency_key: `assistant:${RUN_ID}`,
+      },
+    ]);
+
+    const logged: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      logged.push(args.map(String).join(' '));
+    };
+    try {
+      const failingRepo: AgentRunRepository = {
+        ...agentRepo,
+        async saveAssistantMessage() {
+          throw new Error('secret pg detail sk-1234567890abcdef');
+        },
+      };
+      await persistPartialCancelledAssistantMessage({
+        agentRepo: failingRepo,
+        runId: RUN_ID,
+        conversationId: CONV_ID,
+        userId: OWNER_ID,
+        workspaceId: WORKSPACE_A,
+        partialText: 'rahasia user',
+        stepsUsed: 1,
+        providerName: 'openai-compatible',
+        modelName: 'deepseek-v4.1-flash',
+        mode: 'manual',
+      });
+    } finally {
+      console.warn = originalWarn;
+    }
+    expect(logged.join(' ')).toContain('persistPartialCancelledAssistantMessage');
+    expect(logged.join(' ')).not.toContain('secret pg detail');
+    expect(logged.join(' ')).not.toContain('rahasia user');
+
+    const extracted = extractReasoningStepsFromEvents([
+      {
+        id: 'e2',
+        run_id: RUN_ID,
+        user_id: OWNER_ID,
+        workspace_id: WORKSPACE_A,
+        seq: 2,
+        event_type: 'step_completed',
+        payload: { step_number: 2, reasoning: 'Langkah dua Bearer eyJhbGciOiJIUzI1NiJ9.abcdefg12345' },
+        created_at: new Date().toISOString(),
+      },
+      {
+        id: 'e1',
+        run_id: RUN_ID,
+        user_id: OWNER_ID,
+        workspace_id: WORKSPACE_A,
+        seq: 1,
+        event_type: 'step_completed',
+        payload: { step_number: 1, reasoning: 'Langkah satu' },
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    expect(extracted).toEqual([
+      { step_number: 1, text: 'Langkah satu' },
+      { step_number: 2, text: 'Langkah dua Bearer [redacted]' },
+    ]);
+
+    const fakeRun: AgentRunRecord = {
+      id: RUN_ID,
+      conversation_id: CONV_ID,
+      user_id: OWNER_ID,
+      workspace_id: WORKSPACE_A,
+      trigger_message_id: MSG_ID,
+      assistant_message_id: null,
+      status: 'cancelled',
+      mode: 'manual',
+      provider: 'openai-compatible',
+      model: 'deepseek-v4.1-flash',
+      steps_used: 2,
+      input_tokens: 10,
+      output_tokens: 5,
+      error_message: null,
+      idempotency_key: 'run-key',
+      metadata: {},
+      started_at: new Date().toISOString(),
+      completed_at: null,
+      cancelled_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const fakeChatRepo: ChatRepository = {
+      async createConversation() { throw new Error('Unused'); },
+      async listConversations() { return []; },
+      async findConversationById() { return null; },
+      async listMessages() { return []; },
+      async findLatestRunForConversation() { return null; },
+      async findExistingRunByIdempotencyKey() { return null; },
+      async countRunsSince() { return 0; },
+      async enqueueMessageRunAtomic() { throw new Error('Unused'); },
+      async findRunById() { return fakeRun; },
+      async listToolCallsForRun() { return []; },
+      async cancelRun() { return null; },
+      async listRunEventsAfter() {
+        return [
+          {
+            id: 'ev-r2',
+            run_id: RUN_ID,
+            user_id: OWNER_ID,
+            workspace_id: WORKSPACE_A,
+            seq: 2,
+            event_type: 'step_completed',
+            payload: { step_number: 2, reasoning: 'Kedua' },
+            created_at: new Date().toISOString(),
+          },
+          {
+            id: 'ev-r1',
+            run_id: RUN_ID,
+            user_id: OWNER_ID,
+            workspace_id: WORKSPACE_A,
+            seq: 1,
+            event_type: 'step_completed',
+            payload: { step_number: 1, reasoning: 'Pertama' },
+            created_at: new Date().toISOString(),
+          },
+        ];
+      },
+    };
+    const detail = await getRunDetail(RUN_ID, OWNER_ID, WORKSPACE_A, fakeChatRepo);
+    expect(detail.reasoningSteps).toEqual([
+      { step_number: 1, text: 'Pertama' },
+      { step_number: 2, text: 'Kedua' },
+    ]);
   });
 });

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { HistoryIcon, Loader2Icon, SquarePenIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   isActiveRunStatus,
   type AgentRunStatus,
@@ -14,6 +15,7 @@ export interface ChatHeaderMobileProps {
   readonly activeConversation: ConversationResource | null;
   readonly messages: readonly ChatMessageResource[];
   readonly runStatus: AgentRunStatus | null;
+  readonly detailLoading?: boolean;
   readonly isHistoryOpen: boolean;
   readonly onOpenHistory: () => void;
   readonly onNewConversation: () => void;
@@ -24,6 +26,7 @@ export function ChatHeaderMobile({
   activeConversation,
   messages,
   runStatus,
+  detailLoading = false,
   isHistoryOpen,
   onOpenHistory,
   onNewConversation,
@@ -60,16 +63,23 @@ export function ChatHeaderMobile({
         <HistoryIcon aria-hidden="true" className="size-5" />
       </Button>
       <div className="flex min-w-0 flex-1 flex-col items-center">
-        <ChatSessionTitle
-          title={title}
-          conversationId={activeId}
-          onRename={
-            activeId !== null && onRenameConversation !== undefined
-              ? handleRename
-              : undefined
-          }
-          compact
-        />
+        {detailLoading ? (
+          <Skeleton
+            aria-label="Memuat judul percakapan"
+            className="h-4 w-36 rounded-md motion-reduce:animate-none"
+          />
+        ) : (
+          <ChatSessionTitle
+            title={title}
+            conversationId={activeId}
+            onRename={
+              activeId !== null && onRenameConversation !== undefined
+                ? handleRename
+                : undefined
+            }
+            compact
+          />
+        )}
         {isRunning ? (
           <span
             aria-live="polite"

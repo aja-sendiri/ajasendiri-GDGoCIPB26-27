@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react';
+import { useAuth } from '@/context/auth-context';
 import { useWorkspace } from '@/features/workspaces';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useSetHeaderBreadcrumb } from '@/layouts/header-breadcrumb-context';
@@ -13,8 +14,10 @@ export interface ChatPageProps {
 
 export function ChatPage({ onDraftCreated }: ChatPageProps) {
   const isMobile = useIsMobile();
+  const { user } = useAuth();
   const { activeWorkspaceId } = useWorkspace();
   const chat = useChat({
+    userId: user?.id ?? null,
     activeWorkspaceId,
     onDraftCreated,
   });

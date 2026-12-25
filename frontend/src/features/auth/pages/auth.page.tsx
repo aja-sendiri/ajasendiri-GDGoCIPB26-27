@@ -42,7 +42,7 @@ export function AuthPage() {
         <header className="flex h-16 w-full shrink-0 items-center justify-between">
           <Link
             to="/auth"
-            className="inline-flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="-ml-1 inline-flex min-h-11 items-center gap-2.5 rounded-lg px-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-9"
           >
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <ShieldCheckIcon className="size-4" />
@@ -158,7 +158,14 @@ export function AuthPage() {
                 </div>
 
                 <p className="text-center text-xs leading-relaxed text-muted-foreground">
-                  Kami kirim kode 6 digit ke email Anda.
+                  Dengan ini Anda menyetujui{' '}
+                  <Link
+                    to="/terms"
+                    className="rounded-xs font-medium text-primary underline underline-offset-4 hover:text-primary/80 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    Syarat dan kebijakan
+                  </Link>{' '}
+                  kami.
                 </p>
               </div>
             )}

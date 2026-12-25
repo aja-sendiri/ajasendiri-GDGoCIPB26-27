@@ -39,6 +39,7 @@ export interface ProductsReadRepository {
       readonly limit: number;
     },
   ): Promise<ProductSummaryRow[]>;
+  existsForUser(productId: string, userId: string, workspaceId: string): Promise<boolean>;
 }
 
 export interface ContactsReadRepository {
@@ -148,6 +149,23 @@ export function createSupabaseProductsReadRepository(
       }
 
       return parsed.data;
+    },
+
+    async existsForUser(productId, userId, workspaceId) {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
+        .from('products')
+        .select('id')
+        .eq('id', productId)
+        .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
+        .maybeSingle();
+
+      if (error !== null) {
+        throw new AppException(500, 'Failed to verify product ownership.');
+      }
+
+      return data !== null;
     },
   };
 }

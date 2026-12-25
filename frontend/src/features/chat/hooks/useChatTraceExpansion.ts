@@ -7,17 +7,21 @@ export interface UseChatTraceExpansionResult {
 
 export function useChatTraceExpansion(
   isRunning: boolean,
+  isCancelled = false,
+  runId: string | null = null,
 ): UseChatTraceExpansionResult {
+  const defaultOpen = isRunning || isCancelled;
+  const resetKey = `${runId ?? ''}:${defaultOpen ? '1' : '0'}`;
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
-  const [prevRunning, setPrevRunning] = useState<boolean>(isRunning);
+  const [prevKey, setPrevKey] = useState<string>(resetKey);
 
-  if (prevRunning !== isRunning) {
-    setPrevRunning(isRunning);
+  if (prevKey !== resetKey) {
+    setPrevKey(resetKey);
     setUserExpanded(null);
   }
 
   return {
-    isOpen: userExpanded !== null ? userExpanded : isRunning,
+    isOpen: userExpanded !== null ? userExpanded : defaultOpen,
     setUserExpanded,
   };
 }

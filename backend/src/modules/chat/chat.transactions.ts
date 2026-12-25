@@ -32,7 +32,7 @@ export async function cancelRunInTransaction(
      where id = $1
        and user_id = $2
        and workspace_id = $3
-       and status in ('queued', 'running')
+       and status in ('queued', 'running', 'waiting_input')
      returning ${AGENT_RUN_COLUMNS}`,
     [runId, userId, workspaceId, cancelledAt],
   );
@@ -86,6 +86,25 @@ export async function cancelRunInTransaction(
   }
 
   return parsed.data;
+}
+
+export async function resolveWaitingInputRunsInTransaction(
+  txExecutor: SqlTxExecutor,
+  conversationId: string,
+  userId: string,
+  workspaceId: string,
+): Promise<void> {
+  const completedAt = new Date().toISOString();
+  await txExecutor.query(
+    `update public.agent_runs
+     set status = 'completed',
+         completed_at = coalesce(completed_at, $4::timestamptz)
+     where conversation_id = $1
+       and user_id = $2
+       and workspace_id = $3
+       and status = 'waiting_input'`,
+    [conversationId, userId, workspaceId, completedAt],
+  );
 }
 
 export async function enqueueMessageRunInTransaction(
@@ -269,6 +288,13 @@ export async function enqueueMessageRunInTransaction(
       [messageId, skillId],
     );
   }
+
+  await resolveWaitingInputRunsInTransaction(
+    txExecutor,
+    input.conversation_id,
+    userId,
+    workspaceId,
+  );
 
   await jobQueue.enqueueAgentRun(
     {

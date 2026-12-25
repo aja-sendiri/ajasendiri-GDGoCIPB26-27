@@ -57,9 +57,15 @@ export interface ConversationDetailRecord {
   readonly latestRun: AgentRunRecord | null;
 }
 
+export interface RunReasoningStep {
+  readonly step_number: number;
+  readonly text: string;
+}
+
 export interface RunDetailRecord {
   readonly run: AgentRunRecord;
   readonly toolCalls: ToolCallRecord[];
+  readonly reasoningSteps?: RunReasoningStep[] | undefined;
 }
 
 export interface ChatRepository {

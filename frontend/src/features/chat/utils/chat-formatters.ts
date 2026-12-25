@@ -213,13 +213,19 @@ export function formatFullMessageDateTime(isoDate: string): string {
 }
 
 export function formatLatencyMs(latencyMs: number | null): string | null {
-  if (latencyMs === null || !Number.isFinite(latencyMs) || latencyMs < 0) {
-    return null;
+  if (latencyMs === null || !Number.isFinite(latencyMs) || latencyMs < 0) return null;
+  if (latencyMs < 1000) return `${Math.round(latencyMs)} ms`;
+  if (latencyMs < 60_000) {
+    const seconds = Math.round(latencyMs / 100) / 10;
+    return seconds >= 60 ? '1 menit' : `${seconds.toFixed(1).replace('.', ',')} detik`;
   }
-  if (latencyMs < 1000) {
-    return `${Math.round(latencyMs)} ms`;
-  }
-  return `${(latencyMs / 1000).toFixed(1).replace('.', ',')} dtk`;
+  const total = Math.round(latencyMs / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return [hours > 0 ? `${hours} jam` : '', minutes > 0 ? `${minutes} menit` : '', seconds > 0 ? `${seconds} detik` : '']
+    .filter(Boolean)
+    .join(' ');
 }
 
 export function getDayDividerKey(isoDate: string): string {

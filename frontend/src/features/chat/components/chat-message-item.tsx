@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { CheckIcon, CopyIcon, FileTextIcon } from 'lucide-react';
+import { CheckIcon, CopyIcon } from 'lucide-react';
 import { ChatMarkdown } from '@/components/custom/chat-markdown';
 import {
   Attachment,
@@ -28,6 +28,7 @@ import {
   formatFullMessageDateTime,
   formatRelativeMessageTime,
 } from '../utils/chat-formatters';
+import { FileTypeIcon } from './file-type-icon';
 
 export interface ChatMessageItemProps {
   readonly message: ChatMessageResource;
@@ -61,9 +62,19 @@ export const ChatMessageItem = memo(function ChatMessageItem({
             {contextFiles.map((file) => {
               const sizeLabel = formatFileSize(file.size_bytes);
               return (
-                <Attachment key={file.id} size="xs" state="done" className="min-w-0 bg-card">
+                <Attachment
+                  key={file.id}
+                  size="sm"
+                  state="done"
+                  className="min-w-0 flex-nowrap gap-2.5 bg-card has-data-[slot=attachment-media]:py-2 has-data-[slot=attachment-media]:pl-2 has-data-[slot=attachment-media]:pr-3.5"
+                >
                   <AttachmentMedia variant="icon">
-                    <FileTextIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    <FileTypeIcon
+                      fileName={file.file_name}
+                      mimeType={file.mime_type}
+                      sourceType={file.source_type}
+                      className="size-3.5 text-muted-foreground"
+                    />
                   </AttachmentMedia>
                   <AttachmentContent>
                     <AttachmentTitle className="max-w-44">{file.file_name}</AttachmentTitle>

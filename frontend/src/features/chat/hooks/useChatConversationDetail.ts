@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isNotFoundPreferenceError } from '@/lib/preferences-api';
 import { getConversationById } from '../api/getConversationById';
 import type {
   AgentMode,
@@ -13,6 +14,7 @@ export interface UseChatConversationDetailOptions {
   readonly onLoadedRun?: (run: AgentRunResource | null, signal: AbortSignal) => void;
   readonly onLoadedConversation?: (conversation: ConversationResource) => void;
   readonly onModeResolved?: (mode: AgentMode) => void;
+  readonly onNotFound?: (conversationId: string) => boolean;
 }
 
 export interface UseChatConversationDetailResult {
@@ -35,6 +37,7 @@ export function useChatConversationDetail({
   onLoadedRun,
   onLoadedConversation,
   onModeResolved,
+  onNotFound,
 }: UseChatConversationDetailOptions): UseChatConversationDetailResult {
   const [activeConversation, setActiveConversation] =
     useState<ConversationResource | null>(null);
@@ -52,6 +55,7 @@ export function useChatConversationDetail({
   const onLoadedRunRef = useRef(onLoadedRun);
   const onLoadedConversationRef = useRef(onLoadedConversation);
   const onModeResolvedRef = useRef(onModeResolved);
+  const onNotFoundRef = useRef(onNotFound);
 
   useEffect(() => {
     activeConversationIdRef.current = conversationId;
@@ -61,7 +65,8 @@ export function useChatConversationDetail({
     onLoadedRunRef.current = onLoadedRun;
     onLoadedConversationRef.current = onLoadedConversation;
     onModeResolvedRef.current = onModeResolved;
-  }, [onLoadedConversation, onLoadedRun, onModeResolved]);
+    onNotFoundRef.current = onNotFound;
+  }, [onLoadedConversation, onLoadedRun, onModeResolved, onNotFound]);
 
   const abortLoad = useCallback(() => {
     if (abortRef.current !== null) {
@@ -133,6 +138,10 @@ export function useChatConversationDetail({
         }
         setActiveConversation(null);
         setMessages([]);
+        if (isNotFoundPreferenceError(err) && onNotFoundRef.current?.(conversationId) === true) {
+          setDetailError(null);
+          return;
+        }
         setDetailError(err instanceof Error ? err.message : 'Gagal memuat percakapan.');
       })
       .finally(() => {

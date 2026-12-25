@@ -2,6 +2,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { AppException } from '../../../exceptions/app-exception.js';
 import type { JobQueue } from '../../../jobs/job-queue.dto.js';
+import { validateStockActionPayload } from '../../approvals/approvals-payload.js';
 import type {
   ActionDraftRowDto,
   ApprovalsRepository,
@@ -9,7 +10,15 @@ import type {
 } from '../../approvals/approvals.dto.js';
 import { approvalActionTypeSchema } from '../../approvals/approvals.request.js';
 import type { ActionPolicyRepository, AgentMode } from '../chat-policies.dto.js';
-import type { ContactsReadRepository } from './read-tools.js';
+import {
+  buildDraftToolResult,
+  findDuplicateWarning,
+  isApprovedLikeStatus,
+  sanitizeDraftPayload,
+} from './draft-tool.helpers.js';
+import type { ContactsReadRepository, ProductsReadRepository } from './read-tools.js';
+
+export { sanitizeDraftPayload };
 
 export interface DraftToolContext {
   readonly userId: string;
@@ -20,6 +29,7 @@ export interface DraftToolContext {
   readonly mode?: AgentMode | undefined;
   readonly approvalsRepo: ApprovalsRepository;
   readonly contactsRepo: Pick<ContactsReadRepository, 'existsForUser'>;
+  readonly productsRepo?: Pick<ProductsReadRepository, 'existsForUser'> | undefined;
   readonly policyRepo?: Pick<ActionPolicyRepository, 'isActionAllowed'> | undefined;
   readonly jobQueue?: JobQueue | undefined;
 }
@@ -46,112 +56,12 @@ export const createActionDraftInputSchema = z.object({
   payload: z.record(z.string(), z.unknown()).default({}),
 });
 
-const FORBIDDEN_PAYLOAD_KEYS = new Set([
-  'user_id',
-  'workspace_id',
-  'status',
-  'approved_at',
-  'reviewed_at',
-  'executed_at',
-  'idempotency_key',
-  'agent_run_id',
-  'session_id',
-  'message_id',
-  '__proto__',
-  'constructor',
-  'prototype',
-]);
-
-function sanitizeDraftValue(value: unknown, depth = 0): unknown {
-  if (depth > 8) {
-    return null;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => sanitizeDraftValue(item, depth + 1));
-  }
-  if (typeof value === 'object' && value !== null) {
-    const proto: unknown = Object.getPrototypeOf(value);
-    if (proto === Object.prototype || proto === null) {
-      return sanitizeDraftPayload(value as Record<string, unknown>, depth + 1);
-    }
-  }
-  return value;
-}
-
-export function sanitizeDraftPayload(
-  payload: Record<string, unknown>,
-  depth = 0,
-): Record<string, unknown> {
-  const sanitized: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(payload)) {
-    if (FORBIDDEN_PAYLOAD_KEYS.has(key)) {
-      continue;
-    }
-    sanitized[key] = sanitizeDraftValue(value, depth);
-  }
-  return sanitized;
-}
-
-function normalizeText(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-function findDuplicateWarning(
-  existingPending: readonly ActionDraftRowDto[],
-  actionType: string,
-  title: string,
-  totalAmount: number | null,
-): string | null {
-  const normalizedTitle = normalizeText(title);
-  for (const row of existingPending) {
-    if (row.action_type !== actionType) {
-      continue;
-    }
-    const sameTitle = normalizeText(row.title) === normalizedTitle;
-    const existingAmount = row.total_amount === null ? null : Number(row.total_amount);
-    const sameAmount =
-      totalAmount !== null &&
-      existingAmount !== null &&
-      Number.isFinite(existingAmount) &&
-      existingAmount === totalAmount;
-
-    if (sameTitle || sameAmount) {
-      return `Terindikasi mirip dengan draf menunggu review: "${row.title}".`;
-    }
-  }
-  return null;
-}
-
-function buildDraftToolResult(
-  row: ActionDraftRowDto,
-  idempotentReplay: boolean,
-  autoApproved: boolean,
-  message: string,
-) {
-  return {
-    ok: true,
-    idempotent_replay: idempotentReplay,
-    draft_id: row.id,
-    action_type: row.action_type,
-    title: row.title,
-    summary: row.summary,
-    status: row.status,
-    duplicate_warning: row.duplicate_warning,
-    auto_approved: autoApproved,
-    message,
-  };
-}
-
-function isApprovedLikeStatus(status: ActionDraftRowDto['status']): boolean {
-  return status === 'approved' || status === 'executing' || status === 'executed';
-}
-
 export function createActionDraftTool(context: DraftToolContext) {
   const mode: AgentMode = context.mode ?? 'manual';
 
   return tool({
     description:
-      'Membuat draf aksi untuk ditinjau pengguna atau diproses sesuai mode izin aktif. Pada mode plan tool ini dinonaktifkan.',
+      'Membuat draf aksi untuk ditinjau pengguna atau diproses sesuai mode izin aktif (dinonaktifkan pada mode plan). Untuk stock_adjustment wajib payload.items: [{ product_id, delta_qty, reason? }] dengan product_id UUID valid dari read_products dan delta_qty bukan nol. Untuk record_purchase/record_sale gunakan payload.items: [{ product_id?, qty?, reason? }] (bila product_id diisi, wajib UUID valid dan qty > 0).',
     inputSchema: createActionDraftInputSchema,
     execute: async (input, options) => {
       if (mode === 'plan') {
@@ -175,7 +85,9 @@ export function createActionDraftTool(context: DraftToolContext) {
       }
 
       const data = parsed.data;
-      const toolCallId = options.toolCallId.trim() === '' ? 'default' : options.toolCallId.trim();
+      const sanitizedPayload = sanitizeDraftPayload(data.payload);
+      const toolCallId =
+        options.toolCallId.trim() === '' ? 'default' : options.toolCallId.trim();
       const idempotencyKey = `${context.runId}:${toolCallId}`;
 
       const existing = await context.approvalsRepo.findByIdempotencyKey(
@@ -190,6 +102,37 @@ export function createActionDraftTool(context: DraftToolContext) {
           isApprovedLikeStatus(existing.status),
           'Draf aksi ini sudah pernah dibuat sebelumnya.',
         );
+      }
+
+      const stockValidation = validateStockActionPayload(
+        data.action_type,
+        sanitizedPayload,
+      );
+      if (!stockValidation.ok) {
+        return {
+          ok: false,
+          error: stockValidation.agentError,
+        };
+      }
+
+      if (stockValidation.items.length > 0 && context.productsRepo !== undefined) {
+        const uniqueProductIds = Array.from(
+          new Set(stockValidation.items.map((item) => item.product_id)),
+        );
+        for (const productId of uniqueProductIds) {
+          const exists = await context.productsRepo.existsForUser(
+            productId,
+            context.userId,
+            context.workspaceId,
+          );
+          if (!exists) {
+            return {
+              ok: false,
+              error:
+                'Produk yang dirujuk tidak ditemukan pada workspace aktif. Periksa master produk lewat read_products atau minta pengguna mendaftarkan produk terlebih dahulu.',
+            };
+          }
+        }
       }
 
       if (data.contact_id !== undefined && data.contact_id !== null) {
@@ -244,7 +187,7 @@ export function createActionDraftTool(context: DraftToolContext) {
             action_type: data.action_type,
             title: data.title,
             summary: data.summary ?? null,
-            payload: sanitizeDraftPayload(data.payload),
+            payload: sanitizedPayload,
             confidence_score: data.confidence_score ?? null,
             total_amount: totalAmount,
             idempotency_key: idempotencyKey,
