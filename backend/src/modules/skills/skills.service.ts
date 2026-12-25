@@ -104,7 +104,12 @@ export async function createSkill(
     if (isUniqueViolation(error)) {
       throw new AppException(409, `Slug "/${input.slug}" sudah digunakan di workspace ini.`);
     }
-    throw new AppException(500, 'Failed to create skill.');
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : null;
+    console.error(JSON.stringify({ scope: 'skills_service', operation: 'createSkill', code }));
+    throw new AppException(500, 'Gagal menyimpan skill.');
   }
 }
 
@@ -141,7 +146,12 @@ export async function updateSkill(
       const slugLabel = input.slug !== undefined ? `"/${input.slug}" ` : '';
       throw new AppException(409, `Slug ${slugLabel}sudah digunakan di workspace ini.`);
     }
-    throw new AppException(500, 'Failed to update skill.');
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : null;
+    console.error(JSON.stringify({ scope: 'skills_service', operation: 'updateSkill', code }));
+    throw new AppException(500, 'Gagal menyimpan skill.');
   }
 }
 
