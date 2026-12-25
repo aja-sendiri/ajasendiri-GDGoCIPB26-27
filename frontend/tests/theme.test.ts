@@ -6,6 +6,7 @@ import {
   resolveThemePreference,
 } from '@/hooks/useTheme';
 import {
+  THEME_SWEEP_CLASS,
   THEME_SWITCHING_CLASS,
   THEME_TRANSITION_DURATION_MS,
   getNextTheme,
@@ -172,7 +173,8 @@ describe('theme transition helpers', () => {
     expect(fake.classes.has(THEME_SWITCHING_CLASS)).toBe(false);
   });
 
-  test('runs view transition with emerald sweep and cleans up on ready and finished', async () => {
+  test('runs view transition with brand sweep and cleans up on ready and finished', async () => {
+    expect(THEME_SWEEP_CLASS).toBe('theme-brand-sweep');
     const fake = createFakeEnv({ withStartViewTransition: true, reducedMotion: false });
 
     const mode = runThemeTransition({

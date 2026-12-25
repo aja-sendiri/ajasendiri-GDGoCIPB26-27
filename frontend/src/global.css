@@ -87,14 +87,14 @@
   --card-foreground: oklch(0.2077 0.0398 265.7549);
   --popover: oklch(1.0000 0 0);
   --popover-foreground: oklch(0.2077 0.0398 265.7549);
-  --primary: oklch(0.508 0.118 165.612);
+  --primary: oklch(0.4780 0.1550 256.5000);
   --primary-foreground: oklch(1.0000 0 0);
   --secondary: oklch(0.9683 0.0069 247.8956);
   --secondary-foreground: oklch(0.2077 0.0398 265.7549);
   --muted: oklch(0.9683 0.0069 247.8956);
   --muted-foreground: oklch(0.446 0.043 257.281);
-  --accent: oklch(0.9793 0.0207 166.1129);
-  --accent-foreground: oklch(0.4318 0.0865 166.9128);
+  --accent: oklch(0.9620 0.0180 252.0000);
+  --accent-foreground: oklch(0.3950 0.1250 257.5000);
   --destructive: oklch(0.5771 0.2152 27.3250);
   --destructive-foreground: oklch(1.0000 0 0);
   --terracotta: oklch(0.553 0.195 38.402);
@@ -103,20 +103,20 @@
   --terracotta-soft-foreground: oklch(0.47 0.157 37.304);
   --border: oklch(0.9288 0.0126 255.5078);
   --input: oklch(0.9288 0.0126 255.5078);
-  --ring: oklch(0.508 0.118 165.612);
-  --chart-1: oklch(0.508 0.118 165.612);
+  --ring: oklch(0.4780 0.1550 256.5000);
+  --chart-1: oklch(0.4780 0.1550 256.5000);
   --chart-2: var(--terracotta);
-  --chart-3: oklch(0.4318 0.0865 166.9128);
+  --chart-3: oklch(0.3950 0.1250 257.5000);
   --chart-4: oklch(0.5544 0.0407 257.4166);
   --chart-5: oklch(0.7107 0.0351 256.7878);
   --sidebar: oklch(0.9842 0.0034 247.8575);
   --sidebar-foreground: oklch(0.2077 0.0398 265.7549);
-  --sidebar-primary: oklch(0.508 0.118 165.612);
+  --sidebar-primary: oklch(0.4780 0.1550 256.5000);
   --sidebar-primary-foreground: oklch(1.0000 0 0);
-  --sidebar-accent: oklch(0.9793 0.0207 166.1129);
-  --sidebar-accent-foreground: oklch(0.4318 0.0865 166.9128);
+  --sidebar-accent: oklch(0.9620 0.0180 252.0000);
+  --sidebar-accent-foreground: oklch(0.3950 0.1250 257.5000);
   --sidebar-border: oklch(0.9288 0.0126 255.5078);
-  --sidebar-ring: oklch(0.508 0.118 165.612);
+  --sidebar-ring: oklch(0.4780 0.1550 256.5000);
   --radius: 0.625rem;
   --shadow-x: 0;
   --shadow-y: 1px;
@@ -168,14 +168,14 @@
   --card-foreground: oklch(0.9851 0 0);
   --popover: oklch(0.1448 0 0);
   --popover-foreground: oklch(0.9851 0 0);
-  --primary: oklch(0.6959 0.1491 162.4796);
-  --primary-foreground: oklch(0.2621 0.0487 172.5522);
+  --primary: oklch(0.7050 0.1380 252.5000);
+  --primary-foreground: oklch(0.1750 0.0360 256.0000);
   --secondary: oklch(0.2046 0 0);
   --secondary-foreground: oklch(0.9851 0 0);
   --muted: oklch(0.2046 0 0);
   --muted-foreground: oklch(0.7155 0 0);
-  --accent: oklch(0.3780 0.0730 168.9398);
-  --accent-foreground: oklch(0.9793 0.0207 166.1129);
+  --accent: oklch(0.2850 0.0680 255.0000);
+  --accent-foreground: oklch(0.9450 0.0250 250.0000);
   --destructive: oklch(0.6368 0.2078 25.3313);
   --destructive-foreground: oklch(0.1448 0 0);
   --terracotta: oklch(0.75 0.183 55.934);
@@ -184,20 +184,20 @@
   --terracotta-soft-foreground: oklch(0.837 0.128 66.29);
   --border: oklch(0.2686 0 0);
   --input: oklch(0.3012 0 0);
-  --ring: oklch(0.6959 0.1491 162.4796);
-  --chart-1: oklch(0.6959 0.1491 162.4796);
+  --ring: oklch(0.7050 0.1380 252.5000);
+  --chart-1: oklch(0.7050 0.1380 252.5000);
   --chart-2: var(--terracotta);
-  --chart-3: oklch(0.85 0.09 165);
+  --chart-3: oklch(0.8350 0.0850 250.0000);
   --chart-4: oklch(0.7155 0 0);
   --chart-5: oklch(0.45 0 0);
   --sidebar: oklch(0 0 0);
   --sidebar-foreground: oklch(0.9851 0 0);
-  --sidebar-primary: oklch(0.6959 0.1491 162.4796);
-  --sidebar-primary-foreground: oklch(0.2621 0.0487 172.5522);
-  --sidebar-accent: oklch(0.3780 0.0730 168.9398);
-  --sidebar-accent-foreground: oklch(0.9793 0.0207 166.1129);
+  --sidebar-primary: oklch(0.7050 0.1380 252.5000);
+  --sidebar-primary-foreground: oklch(0.1750 0.0360 256.0000);
+  --sidebar-accent: oklch(0.2850 0.0680 255.0000);
+  --sidebar-accent-foreground: oklch(0.9450 0.0250 250.0000);
   --sidebar-border: oklch(0.2686 0 0);
-  --sidebar-ring: oklch(0.6959 0.1491 162.4796);
+  --sidebar-ring: oklch(0.7050 0.1380 252.5000);
   --radius: 0.625rem;
   --shadow-x: 0;
   --shadow-y: 1px;
@@ -273,7 +273,7 @@ html.theme-switching *::after {
 }
 
 ::view-transition-group(root),
-::view-transition-group(theme-emerald-sweep) {
+::view-transition-group(theme-brand-sweep) {
   animation-duration: 0s;
   pointer-events: none;
 }
@@ -288,23 +288,23 @@ html.theme-switching *::after {
   z-index: -1;
 }
 
-::view-transition-old(theme-emerald-sweep) {
+::view-transition-old(theme-brand-sweep) {
   display: none;
 }
 
-.theme-emerald-sweep {
+.theme-brand-sweep {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  view-transition-name: theme-emerald-sweep;
+  view-transition-name: theme-brand-sweep;
 }
 
-.theme-emerald-sweep[data-direction="to-dark"] {
-  background: oklch(0.508 0.118 165.612);
+.theme-brand-sweep[data-direction="to-dark"] {
+  background: oklch(0.4780 0.1550 256.5000);
 }
 
-.theme-emerald-sweep[data-direction="to-light"] {
-  background: oklch(0.6959 0.1491 162.4796);
+.theme-brand-sweep[data-direction="to-light"] {
+  background: oklch(0.7050 0.1380 252.5000);
 }
 
 @keyframes theme-polygon-reveal {
@@ -358,7 +358,7 @@ html[data-theme-transition="to-light"]::view-transition-new(root) {
   animation-fill-mode: both;
 }
 
-html[data-theme-transition="to-dark"]::view-transition-new(theme-emerald-sweep) {
+html[data-theme-transition="to-dark"]::view-transition-new(theme-brand-sweep) {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0.41' stop-color='white' stop-opacity='0'/%3E%3Cstop offset='0.49' stop-color='white' stop-opacity='0.55'/%3E%3Cstop offset='0.5' stop-color='white' stop-opacity='1'/%3E%3Cstop offset='0.501' stop-color='white' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 0H40L0 40V0Z' fill='url(%23g)'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0.41' stop-color='white' stop-opacity='0'/%3E%3Cstop offset='0.49' stop-color='white' stop-opacity='0.55'/%3E%3Cstop offset='0.5' stop-color='white' stop-opacity='1'/%3E%3Cstop offset='0.501' stop-color='white' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 0H40L0 40V0Z' fill='url(%23g)'/%3E%3C/svg%3E");
   -webkit-mask-repeat: no-repeat;
@@ -372,7 +372,7 @@ html[data-theme-transition="to-dark"]::view-transition-new(theme-emerald-sweep) 
   animation-fill-mode: both, both;
 }
 
-html[data-theme-transition="to-light"]::view-transition-new(theme-emerald-sweep) {
+html[data-theme-transition="to-light"]::view-transition-new(theme-brand-sweep) {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='1' y1='1' x2='0' y2='0'%3E%3Cstop offset='0.41' stop-color='white' stop-opacity='0'/%3E%3Cstop offset='0.49' stop-color='white' stop-opacity='0.55'/%3E%3Cstop offset='0.5' stop-color='white' stop-opacity='1'/%3E%3Cstop offset='0.501' stop-color='white' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M40 40H0L40 0V40Z' fill='url(%23g)'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='1' y1='1' x2='0' y2='0'%3E%3Cstop offset='0.41' stop-color='white' stop-opacity='0'/%3E%3Cstop offset='0.49' stop-color='white' stop-opacity='0.55'/%3E%3Cstop offset='0.5' stop-color='white' stop-opacity='1'/%3E%3Cstop offset='0.501' stop-color='white' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M40 40H0L40 0V40Z' fill='url(%23g)'/%3E%3C/svg%3E");
   -webkit-mask-repeat: no-repeat;
@@ -829,7 +829,7 @@ html .bricka-menu[data-state='closed'] {
 
 @media (prefers-reduced-motion: reduce) {
   html[data-theme-transition]::view-transition-new(root),
-  html[data-theme-transition]::view-transition-new(theme-emerald-sweep) {
+  html[data-theme-transition]::view-transition-new(theme-brand-sweep) {
     animation: none;
   }
   .bricka-composer,

@@ -219,7 +219,7 @@ export function MainLayout({
         <SidebarInset
           className={
             fullHeight
-              ? 'flex h-dvh min-w-0 flex-col overflow-hidden'
+              ? 'flex h-dvh min-w-0 flex-col'
               : 'min-w-0'
           }
         >
@@ -227,7 +227,7 @@ export function MainLayout({
             <header className="relative mx-2 flex h-14 shrink-0 items-center justify-between gap-2 rounded-2xl border border-border bg-card px-5 shadow-sm md:mr-2 md:ml-0 md:rounded-tl-none md:rounded-tr-lg md:rounded-br-lg md:rounded-bl-none md:border-l-0 md:shadow-none">
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute top-px bottom-px -left-0.5 z-10 hidden w-[3px] bg-card md:block"
+                className="pointer-events-none absolute top-px bottom-px -left-1 z-10 hidden w-2 bg-card md:block"
               />
               <svg
                 aria-hidden="true"

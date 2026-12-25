@@ -100,7 +100,7 @@ const { state, setSearch, setPage, setSort, setFilters, resetFilters } =
 
 ## Theme, Accessibility & UI Copy
 
-- Use semantic Tailwind CSS v4 tokens from [frontend/src/global.css](../frontend/src/global.css) (`oklch` variables for `:root` light and `.dark` dark modes, emerald primary) instead of hardcoded hex/rgb values.
+- Use semantic Tailwind CSS v4 tokens from [frontend/src/global.css](../frontend/src/global.css) (`oklch` variables for `:root` light and `.dark` dark modes, cobalt blue primary adapted from `tweakcn.com` OKLCH structure while preserving pitch-dark `.dark` surfaces) instead of hardcoded hex/rgb values.
 - Prefer shadcn/ui primitives under `src/components/ui/` and shared wrappers under `src/components/custom/`.
 - Keep `cursor-pointer` on enabled interactive elements (`button`, `a[href]`, `select`, checkboxes/radios, `[role="button"]`) and `cursor-not-allowed` on disabled controls (Tailwind CSS v4 defaults buttons to `cursor: default`).
 - Preserve visible `focus-visible` outlines, keyboard navigation, WCAG AA contrast, 44px minimum mobile touch targets, and explicit ARIA/label wiring (`<label htmlFor>`, `aria-label`, `aria-pressed`, `role="status"`, `role="alert"`).
