@@ -36,24 +36,22 @@ export function SkillCard({
       )}
     >
       <CardHeader className="gap-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-accent text-accent-foreground">
-              <SkillIcon name={skill.icon} className="size-4" />
-            </div>
-            <div className="min-w-0">
-              <CardTitle className="truncate text-base">{skill.name}</CardTitle>
-              <p className="truncate text-xs font-medium text-muted-foreground">
-                /{skill.slug}
-              </p>
-            </div>
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-accent text-accent-foreground">
+            <SkillIcon name={skill.icon} className="size-4" />
           </div>
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-            <Badge variant={skill.is_builtin ? 'secondary' : 'outline'}>
-              {skill.is_builtin ? 'Bawaan' : 'Kustom'}
-            </Badge>
-            {!skill.is_enabled ? <Badge variant="warning">Nonaktif</Badge> : null}
+          <div className="min-w-0 flex-1">
+            <CardTitle className="truncate text-base">{skill.name}</CardTitle>
+            <p className="truncate text-xs font-medium text-muted-foreground">
+              /{skill.slug}
+            </p>
           </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={skill.is_builtin ? 'secondary' : 'outline'}>
+            {skill.is_builtin ? 'Bawaan' : 'Kustom'}
+          </Badge>
+          {!skill.is_enabled ? <Badge variant="warning">Nonaktif</Badge> : null}
         </div>
         <CardDescription className="line-clamp-2 min-h-10 text-sm">
           {skill.description !== '' ? skill.description : 'Tanpa deskripsi singkat.'}

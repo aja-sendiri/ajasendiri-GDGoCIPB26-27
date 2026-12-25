@@ -42,6 +42,16 @@ export function SkillsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SkillResource | null>(null);
+  const [prevWorkspaceId, setPrevWorkspaceId] = useState<string | null>(activeWorkspaceId);
+
+  if (prevWorkspaceId !== activeWorkspaceId) {
+    setPrevWorkspaceId(activeWorkspaceId);
+    setFormOpen(false);
+    setEditingSkill(null);
+    setFormError(null);
+    setIsSaving(false);
+    setDeleteTarget(null);
+  }
 
   const filteredItems = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -89,6 +99,9 @@ export function SkillsPage() {
       setIsSaving(true);
       setFormError(null);
       const result = await saveSkill({ mode: formMode, editingSkill, payload });
+      if (result.stale) {
+        return;
+      }
       setIsSaving(false);
       if (result.ok) {
         setFormOpen(false);
@@ -126,7 +139,7 @@ export function SkillsPage() {
         }
       />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div
           role="tablist"
           aria-label="Filter skill"
@@ -154,7 +167,7 @@ export function SkillsPage() {
           })}
         </div>
 
-        <div className="relative w-full sm:max-w-xs">
+        <div className="relative w-full lg:max-w-xs">
           <SearchIcon
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
@@ -165,14 +178,14 @@ export function SkillsPage() {
             onChange={(event) => setSearchQuery(event.target.value)}
             placeholder="Cari nama atau slug skill..."
             aria-label="Cari skill"
-            className="min-h-11 cursor-text pr-10 pl-9 sm:min-h-9"
+            className="min-h-11 cursor-text pr-12 pl-9 sm:min-h-9 sm:pr-9"
           />
           {searchQuery !== '' ? (
             <button
               type="button"
               aria-label="Bersihkan pencarian"
               onClick={() => setSearchQuery('')}
-              className="absolute top-1/2 right-1.5 flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground sm:size-7"
+              className="absolute top-1/2 right-0 flex size-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground sm:right-1.5 sm:size-7"
             >
               <XIcon className="size-4" aria-hidden="true" />
             </button>
@@ -201,7 +214,7 @@ export function SkillsPage() {
       ) : null}
 
       {showSkeleton ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2, 3, 4, 5].map((index) => (
             <div
               key={index}
@@ -239,7 +252,7 @@ export function SkillsPage() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
           {filteredItems.map((skill) => (
             <SkillCard
               key={skill.id}

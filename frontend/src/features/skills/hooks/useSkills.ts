@@ -16,12 +16,18 @@ export interface SaveSkillInput {
   readonly payload: CreateSkillPayload;
 }
 
+export interface SaveSkillResult {
+  readonly ok: boolean;
+  readonly error: string | null;
+  readonly stale?: boolean;
+}
+
 export interface UseSkillsResult {
   readonly items: SkillResource[];
   readonly showSkeleton: boolean;
   readonly loadError: string | null;
   readonly retryLoad: () => void;
-  readonly saveSkill: (input: SaveSkillInput) => Promise<{ readonly ok: boolean; readonly error: string | null }>;
+  readonly saveSkill: (input: SaveSkillInput) => Promise<SaveSkillResult>;
   readonly removeSkill: (target: SkillResource) => Promise<void>;
 }
 
@@ -92,15 +98,19 @@ export function useSkills(activeWorkspaceId: string | null): UseSkillsResult {
   }, []);
 
   const saveSkill = useCallback(
-    async ({ mode, editingSkill, payload }: SaveSkillInput) => {
+    async ({ mode, editingSkill, payload }: SaveSkillInput): Promise<SaveSkillResult> => {
       if (activeWorkspaceId === null) {
         return { ok: false, error: 'Workspace aktif belum tersedia.' };
       }
+      const originWorkspaceId = activeWorkspaceId;
       try {
         if (mode === 'edit' && editingSkill !== null) {
-          const updated = await updateSkill(activeWorkspaceId, editingSkill.id, payload);
+          const updated = await updateSkill(originWorkspaceId, editingSkill.id, payload);
+          if (activeWorkspaceRef.current !== originWorkspaceId) {
+            return { ok: false, error: null, stale: true };
+          }
           setLoadedState((prev) =>
-            prev !== null && prev.workspaceId === activeWorkspaceId
+            prev !== null && prev.workspaceId === originWorkspaceId
               ? {
                   ...prev,
                   items: prev.items.map((item) => (item.id === updated.id ? updated : item)),
@@ -109,9 +119,12 @@ export function useSkills(activeWorkspaceId: string | null): UseSkillsResult {
           );
           toast.success(`Skill "${updated.name}" berhasil diperbarui.`);
         } else {
-          const created = await createSkill(activeWorkspaceId, payload);
+          const created = await createSkill(originWorkspaceId, payload);
+          if (activeWorkspaceRef.current !== originWorkspaceId) {
+            return { ok: false, error: null, stale: true };
+          }
           setLoadedState((prev) => {
-            if (prev === null || prev.workspaceId !== activeWorkspaceId) {
+            if (prev === null || prev.workspaceId !== originWorkspaceId) {
               return prev;
             }
             const builtins = prev.items.filter((item) => item.is_builtin);
@@ -125,6 +138,9 @@ export function useSkills(activeWorkspaceId: string | null): UseSkillsResult {
         }
         return { ok: true, error: null };
       } catch (err: unknown) {
+        if (activeWorkspaceRef.current !== originWorkspaceId) {
+          return { ok: false, error: null, stale: true };
+        }
         const message =
           err instanceof Error ? err.message : 'Gagal menyimpan skill.';
         return { ok: false, error: message };
@@ -138,10 +154,14 @@ export function useSkills(activeWorkspaceId: string | null): UseSkillsResult {
       if (activeWorkspaceId === null) {
         return;
       }
+      const originWorkspaceId = activeWorkspaceId;
       try {
-        await deleteSkill(activeWorkspaceId, target.id);
+        await deleteSkill(originWorkspaceId, target.id);
+        if (activeWorkspaceRef.current !== originWorkspaceId) {
+          return;
+        }
         setLoadedState((prev) =>
-          prev !== null && prev.workspaceId === activeWorkspaceId
+          prev !== null && prev.workspaceId === originWorkspaceId
             ? {
                 ...prev,
                 items: prev.items.filter((item) => item.id !== target.id),
@@ -150,6 +170,9 @@ export function useSkills(activeWorkspaceId: string | null): UseSkillsResult {
         );
         toast.success(`Skill "${target.name}" berhasil dihapus.`);
       } catch (err: unknown) {
+        if (activeWorkspaceRef.current !== originWorkspaceId) {
+          return;
+        }
         const message =
           err instanceof Error ? err.message : 'Gagal menghapus skill.';
         toast.error(message);
