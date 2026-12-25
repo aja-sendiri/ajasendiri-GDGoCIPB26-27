@@ -1,6 +1,7 @@
 import { AppException } from '../../exceptions/app-exception.js';
 import type { JobQueue } from '../../jobs/job-queue.dto.js';
 import { isUniqueViolation } from '../../lib/db-helpers.js';
+import { MAX_SKILL_IDS_PER_MESSAGE } from '../skills/skills.dto.js';
 import type { AgentRunRecord } from './agent/agent.dto.js';
 import type { EnqueueMessageDto, EnqueueMessageResult } from './chat.dto.js';
 import {
@@ -124,6 +125,26 @@ export async function enqueueMessageRunInTransaction(
     }
   }
 
+  const uniqueSkillIds = Array.from(new Set(input.skill_ids ?? []));
+  if (uniqueSkillIds.length > MAX_SKILL_IDS_PER_MESSAGE) {
+    throw new AppException(400, `Maksimal ${MAX_SKILL_IDS_PER_MESSAGE} skill per pesan.`);
+  }
+  if (uniqueSkillIds.length > 0) {
+    const skillRows = await txExecutor.query(
+      `select id from public.skills
+       where id = any($1::uuid[])
+         and is_enabled = true
+         and (
+           (is_builtin = true and workspace_id is null)
+           or (is_builtin = false and user_id = $2 and workspace_id = $3)
+         )`,
+      [uniqueSkillIds, userId, workspaceId],
+    );
+    if (skillRows.length !== uniqueSkillIds.length) {
+      throw new AppException(404, 'Skill tidak ditemukan atau tidak aktif pada workspace ini.');
+    }
+  }
+
   const existingRuns = await txExecutor.query(
     'select id, conversation_id, trigger_message_id, status from public.agent_runs where user_id = $1 and workspace_id = $2 and idempotency_key = $3 limit 1',
     [userId, workspaceId, runKey],
@@ -237,6 +258,15 @@ export async function enqueueMessageRunInTransaction(
        values ($1, $2, $3, $4)
        on conflict (message_id, context_file_id) do nothing`,
       [userId, workspaceId, messageId, contextFileId],
+    );
+  }
+
+  for (const skillId of uniqueSkillIds) {
+    await txExecutor.query(
+      `insert into public.chat_message_skills (message_id, skill_id)
+       values ($1, $2)
+       on conflict (message_id, skill_id) do nothing`,
+      [messageId, skillId],
     );
   }
 

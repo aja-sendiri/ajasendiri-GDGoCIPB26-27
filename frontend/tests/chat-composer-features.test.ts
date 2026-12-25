@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ComposerApi, ComposerValue } from '@mirayavandiepen/bricka';
+import type { ComposerValue } from '@mirayavandiepen/bricka';
 import { ChatSessionTitle } from '@/features/chat/components/chat-session-title';
 import { fetchChatAutocomplete } from '@/features/chat/api/fetchChatAutocomplete';
 import { listContextFiles } from '@/features/chat/api/listContextFiles';
@@ -12,6 +12,7 @@ import {
   type AttachedContextFile,
   type ContextFileResource,
 } from '@/features/chat/types/schema';
+import type { SkillResource } from '@/features/skills';
 import { CHAT_AUTOCOMPLETE_IDLE_DELAY_MS } from '@/features/chat/hooks/useChatComposerFeatures';
 import { formatFriendlyFileType } from '@/features/chat/utils/chat-commands';
 import {
@@ -19,12 +20,25 @@ import {
   pickWelcomeGreeting,
 } from '@/features/chat/utils/chat-welcome-greeting';
 import {
-  CHAT_SLASH_COMMANDS,
   createFileMentionTrigger,
   createSlashCommandTrigger,
   extractMentionedContextFiles,
+  extractSkillIdsFromValue,
   mergeUniqueContextFiles,
 } from '@/features/chat/utils/chat-composer-triggers';
+
+const SAMPLE_SKILL: SkillResource = {
+  id: '90000000-0000-4000-8000-000000000001',
+  slug: 'stok',
+  name: 'Cek Stok',
+  description: 'Cek stok menipis',
+  icon: 'package',
+  instructions: 'Gunakan read_products.',
+  is_builtin: true,
+  is_enabled: true,
+  created_at: '2026-12-25T00:00:00.000Z',
+  updated_at: '2026-12-25T00:00:00.000Z',
+};
 
 const SAMPLE_FILE: ContextFileResource = {
   id: '55555555-5555-4555-8555-555555555555',
@@ -117,28 +131,57 @@ describe('chat composer Bricka features (@, /, Tab autocomplete)', () => {
     expect(aborted).toBeNull();
   });
 
-  test('slash command presets insert prompt text and return false so no raw token is inserted', () => {
-    expect(CHAT_SLASH_COMMANDS.map((cmd) => cmd.id)).toEqual([
-      'stok',
-      'pembelian',
-      'penjualan',
-      'invoice',
-      'tagihan',
-    ]);
-    const trigger = createSlashCommandTrigger();
-    const inserted: string[] = [];
-    const fakeComposer = {
-      insertText: (text: string) => {
-        inserted.push(text);
+  test('slash skill trigger loads enabled skills per workspace, falls back cleanly on error, and inserts inline tokens', async () => {
+    let activeWs: string | null = 'ws-1';
+    let shouldFail = false;
+    let loadCount = 0;
+    const trigger = createSlashCommandTrigger({
+      getWorkspaceId: () => activeWs,
+      loadSkills: async ({ workspaceId, enabled }) => {
+        loadCount += 1;
+        expect(enabled).toBe(true);
+        if (shouldFail) {
+          throw new Error('Network failed');
+        }
+        return {
+          items: [{ ...SAMPLE_SKILL, slug: workspaceId === 'ws-1' ? 'stok' : 'audit' }],
+        };
       },
-    } as ComposerApi;
+    });
 
-    const result = trigger.onSelect?.(
-      { id: 'stok', label: 'stok' },
-      fakeComposer,
-    );
-    expect(result).toBe(false);
-    expect(inserted[0]).toContain('stok menipis');
+    expect(trigger.onSelect).toBeUndefined();
+    expect(typeof trigger.renderToken).toBe('function');
+
+    if (typeof trigger.items !== 'function') {
+      throw new Error('Expected async slash trigger loader');
+    }
+    const controller = new AbortController();
+
+    shouldFail = true;
+    expect(await trigger.items({ query: '', signal: controller.signal })).toEqual([]);
+
+    shouldFail = false;
+    const first = await trigger.items({ query: 'sto', signal: controller.signal });
+    expect(first).toHaveLength(1);
+    expect(first[0]?.label).toBe('stok');
+    expect(first[0]?.group).toBe('Bawaan');
+    expect(loadCount).toBe(2);
+
+    await trigger.items({ query: '', signal: controller.signal });
+    expect(loadCount).toBe(2);
+
+    activeWs = 'ws-2';
+    const switched = await trigger.items({ query: 'aud', signal: controller.signal });
+    expect(switched).toHaveLength(1);
+    expect(switched[0]?.label).toBe('audit');
+    expect(loadCount).toBe(3);
+
+    const mixedValue: ComposerValue = [
+      { type: 'token', trigger: '/', item: first[0]! },
+      { type: 'text', text: ' ' },
+      { type: 'token', trigger: '@', item: { id: SAMPLE_FILE.id, label: SAMPLE_FILE.file_name } },
+    ];
+    expect(extractSkillIdsFromValue(mixedValue)).toEqual([SAMPLE_SKILL.id]);
   });
 
   test('file mention trigger caches per workspace and guards against workspace change', async () => {
