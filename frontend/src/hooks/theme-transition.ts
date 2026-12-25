@@ -3,7 +3,7 @@ export type ThemeTransitionDirection = 'to-dark' | 'to-light';
 
 export const THEME_TRANSITION_DURATION_MS = 1250;
 export const THEME_SWITCHING_CLASS = 'theme-switching';
-export const THEME_SWEEP_CLASS = 'theme-emerald-sweep';
+export const THEME_SWEEP_CLASS = 'theme-brand-sweep';
 export const THEME_TRANSITION_DATA_ATTR = 'themeTransition';
 
 export interface ThemeClassListLike {
