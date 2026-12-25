@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatFileDropOverlay } from '@/features/chat/components/chat-file-drop-overlay';
 import { buildContextFilesQueryString } from '@/features/chat/api/listContextFiles';
+import { uploadContextFile } from '@/features/chat/api/uploadContextFile';
 import {
   isContextDownloadResource,
   isContextsListResource,
@@ -326,7 +327,12 @@ describe('files UI components SSR rendering', () => {
     );
     expect(toolbarHtml).toContain('type="search"');
     expect(toolbarHtml).toContain('Bersihkan pencarian');
-    expect(toolbarHtml).toContain('Reset filter');
+    expect(toolbarHtml).toContain('aria-label="Reset filter"');
+    expect(toolbarHtml).toContain('title="Reset filter"');
+    expect(toolbarHtml).not.toContain('>Reset filter<');
+    expect(toolbarHtml).toContain('flex items-center gap-2');
+    expect(toolbarHtml).toContain('min-w-0 flex-1');
+    expect(toolbarHtml).toContain('sm:w-48 sm:flex-none');
     expect(toolbarHtml).toContain('data-slot="select-trigger"');
     expect(toolbarHtml).toContain('role="combobox"');
 
@@ -346,5 +352,49 @@ describe('files UI components SSR rendering', () => {
     expect(paginationHtml).toContain('Berikutnya');
     expect(paginationHtml).toContain('data-slot="select-trigger"');
     expect(paginationHtml).not.toContain('font-mono');
+  });
+
+  test('sends scope form field in uploadContextFile and keeps scope optional in schema', async () => {
+    expect(
+      isContextsListResource({ items: [{ ...SAMPLE_FILE, scope: 'library' }] }),
+    ).toBe(true);
+    expect(
+      isContextsListResource({ items: [{ ...SAMPLE_FILE, scope: 'chat' }] }),
+    ).toBe(true);
+    expect(isContextsListResource({ items: [{ ...SAMPLE_FILE }] })).toBe(true);
+    expect(
+      isContextsListResource({ items: [{ ...SAMPLE_FILE, scope: 'invalid' }] }),
+    ).toBe(false);
+
+    const scopes: Array<FormDataEntryValue | null> = [];
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
+      async (_input: string | URL | Request, init?: RequestInit) => {
+        const body = init?.body;
+        scopes.push(body instanceof FormData ? body.get('scope') : null);
+        return new Response(
+          JSON.stringify({
+            success: true,
+            message: 'OK',
+            data: {
+              item: { ...SAMPLE_FILE, scope: 'chat' },
+              is_duplicate: false,
+              duplicate_warning: null,
+              duplicate_of_id: null,
+            },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    );
+
+    try {
+      const file = new File(['sku,qty\nA,1'], 'stok.csv', { type: 'text/csv' });
+      await uploadContextFile({ file, workspaceId: WS_A, scope: 'chat' });
+      await uploadContextFile({ file, workspaceId: WS_A, scope: 'library' });
+      await uploadContextFile({ file, workspaceId: WS_A });
+      expect(scopes).toEqual(['chat', 'library', null]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

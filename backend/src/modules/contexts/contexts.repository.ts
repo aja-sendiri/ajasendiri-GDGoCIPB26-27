@@ -8,6 +8,7 @@ import {
 import type {
   ContextAuditLogInputDto,
   ContextFileRowDto,
+  ContextFileScope,
   ContextsListWithMetaDto,
   ContextsRepository,
   CreateContextRecordInput,
@@ -16,13 +17,14 @@ import type {
 import {
   DEFAULT_CONTEXTS_LIMIT,
   contextAiStatusSchema,
+  contextFileScopeSchema,
   contextSourceTypeSchema,
 } from './contexts.request.js';
 
 const CONTEXT_FILES_BUCKET = 'context-files';
 
 const CONTEXT_FILE_COLUMNS =
-  'id, user_id, workspace_id, file_name, source_type, storage_path, mime_type, file_size, content_hash, ai_status, ai_extracted_json, ai_confidence, error_message, created_at, updated_at';
+  'id, user_id, workspace_id, file_name, source_type, storage_path, mime_type, file_size, content_hash, scope, ai_status, ai_extracted_json, ai_confidence, error_message, created_at, updated_at';
 
 const DEFAULT_DB_ERROR_MESSAGE = 'Terjadi kesalahan saat memproses data file.';
 
@@ -64,6 +66,7 @@ const contextFileRowSchema = z.object({
   mime_type: z.string().nullable(),
   file_size: z.union([z.number(), z.string()]).nullable(),
   content_hash: z.string(),
+  scope: contextFileScopeSchema.optional().default('library'),
   ai_status: contextAiStatusSchema,
   ai_extracted_json: z.record(z.string(), z.unknown()).nullable(),
   ai_confidence: z.union([z.number(), z.string()]).nullable(),
@@ -126,6 +129,7 @@ export const supabaseContextsRepository: ContextsRepository = {
       .select(CONTEXT_FILE_COLUMNS, { count: 'exact' })
       .eq('user_id', userId)
       .eq('workspace_id', workspaceId)
+      .eq('scope', query.scope ?? 'library')
       .order('created_at', { ascending: false })
       .order('id', { ascending: false });
 
@@ -190,6 +194,7 @@ export const supabaseContextsRepository: ContextsRepository = {
     contentHash: string,
     userId: string,
     workspaceId: string,
+    scope: ContextFileScope = 'library',
   ): Promise<ContextFileRowDto | null> {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
@@ -197,6 +202,7 @@ export const supabaseContextsRepository: ContextsRepository = {
       .select(CONTEXT_FILE_COLUMNS)
       .eq('user_id', userId)
       .eq('workspace_id', workspaceId)
+      .eq('scope', scope)
       .eq('content_hash', contentHash)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -213,7 +219,7 @@ export const supabaseContextsRepository: ContextsRepository = {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('context_files')
-      .insert(input)
+      .insert({ ...input, scope: input.scope ?? 'library' })
       .select(CONTEXT_FILE_COLUMNS)
       .single();
 

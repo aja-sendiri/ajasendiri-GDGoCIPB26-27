@@ -77,33 +77,37 @@ export function FilesToolbar({
         )}
       </div>
 
-      <Select value={statusFilter} onValueChange={handleStatusChange}>
-        <SelectTrigger
-          aria-label="Filter status pemrosesan"
-          className="min-h-11 w-full bg-background data-[size=default]:h-11 sm:min-h-9 sm:w-48 sm:data-[size=default]:h-9"
-        >
-          <SelectValue placeholder="Semua status">{selectedStatusLabel}</SelectValue>
-        </SelectTrigger>
-        <SelectContent position="popper" align="end">
-          {STATUS_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value} className="min-h-10 sm:min-h-8">
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <div className="flex items-center gap-2">
+        <Select value={statusFilter} onValueChange={handleStatusChange}>
+          <SelectTrigger
+            aria-label="Filter status pemrosesan"
+            className="min-h-11 min-w-0 flex-1 bg-background data-[size=default]:h-11 sm:min-h-9 sm:w-48 sm:flex-none sm:data-[size=default]:h-9"
+          >
+            <SelectValue placeholder="Semua status">{selectedStatusLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectContent position="popper" align="end">
+            {STATUS_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value} className="min-h-10 sm:min-h-8">
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
-      {hasActiveFilters && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onResetFilters}
-          className="min-h-11 shrink-0 cursor-pointer sm:min-h-9"
-        >
-          Reset filter
-        </Button>
-      )}
+        {hasActiveFilters && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onResetFilters}
+            aria-label="Reset filter"
+            title="Reset filter"
+            className="size-11 shrink-0 cursor-pointer rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground sm:size-9"
+          >
+            <XIcon className="size-4" aria-hidden="true" />
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

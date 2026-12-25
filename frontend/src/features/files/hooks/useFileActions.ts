@@ -133,6 +133,7 @@ export function useFileActions({
             const result = await uploadContextFile({
               file,
               workspaceId: originWorkspaceId,
+              scope: 'library',
             });
             if (isStale()) {
               return;
