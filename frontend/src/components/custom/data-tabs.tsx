@@ -129,7 +129,7 @@ export function DataTabs<T extends string>({
                     itemsRef.current.delete(tab.value);
                   }
                 }}
-                className="relative z-10 min-h-10 shrink-0 bg-transparent px-3 transition-colors duration-150 group-data-[variant=default]/tabs-list:data-active:shadow-none data-active:bg-transparent motion-reduce:transition-none sm:min-h-8 dark:data-active:border-transparent dark:data-active:bg-transparent"
+                className="relative z-10 min-h-11 shrink-0 bg-transparent px-3 transition-colors duration-150 group-data-[variant=default]/tabs-list:data-active:shadow-none data-active:bg-transparent motion-reduce:transition-none sm:min-h-8 dark:data-active:border-transparent dark:data-active:bg-transparent"
               >
                 <span>{tab.label}</span>
                 {tab.count !== undefined && (
