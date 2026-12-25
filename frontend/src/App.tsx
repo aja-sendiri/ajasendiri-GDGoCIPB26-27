@@ -2,12 +2,14 @@ import { useCallback } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { PublicOnlyRoute } from '@/components/auth/PublicOnlyRoute';
+import { TopProgressBar } from '@/components/custom/top-progress-bar';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { findNavItemByPath } from '@/config/navigation';
 import { useAuth } from '@/context/auth-context';
 import { useApprovals } from '@/features/approvals';
 import { AuthCallbackPage, AuthPage } from '@/features/auth';
+import { LegalRouteLayout, PrivacyContent, TermsContent } from '@/features/legal';
 import {
   NotificationBellPopover,
   useNotifications,
@@ -15,6 +17,7 @@ import {
 } from '@/features/notifications';
 import { WorkspaceProvider, useWorkspace } from '@/features/workspaces';
 import { useTheme } from '@/hooks/useTheme';
+import { useThemePreferenceSync } from '@/hooks/useThemePreferenceSync';
 import { MainLayout } from '@/layouts/main.layout';
 import { AppRoutes } from '@/routes';
 
@@ -33,6 +36,7 @@ function AuthenticatedShell() {
   const isApprovalsRoute = pathname === '/approvals' || pathname === '/approvals/';
   const isChatRoute = pathname === '/chat' || pathname === '/chat/';
   const { user, signOut } = useAuth();
+  useThemePreferenceSync(user?.id ?? null);
   const {
     activeWorkspaceId,
     error: workspaceError,
@@ -80,11 +84,16 @@ function App() {
 
   return (
     <TooltipProvider>
+      <TopProgressBar />
       <Routes>
         <Route element={<PublicOnlyRoute />}>
           <Route path="/auth" element={<AuthPage />} />
         </Route>
         <Route path="/auth/callback" element={<AuthCallbackPage />} />
+        <Route element={<LegalRouteLayout />}>
+          <Route path="/terms" element={<TermsContent />} />
+          <Route path="/privacy" element={<PrivacyContent />} />
+        </Route>
         <Route element={<ProtectedRoute />}>
           <Route
             path="/*"

@@ -158,7 +158,14 @@ export function AuthPage() {
                 </div>
 
                 <p className="text-center text-xs leading-relaxed text-muted-foreground">
-                  Kami kirim kode 6 digit ke email Anda.
+                  Dengan ini Anda menyetujui{' '}
+                  <Link
+                    to="/terms"
+                    className="rounded-xs font-medium text-primary underline underline-offset-4 hover:text-primary/80 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    Syarat dan kebijakan
+                  </Link>{' '}
+                  kami.
                 </p>
               </div>
             )}
