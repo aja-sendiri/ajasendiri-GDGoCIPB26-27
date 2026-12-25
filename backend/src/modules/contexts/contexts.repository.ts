@@ -24,6 +24,36 @@ const CONTEXT_FILES_BUCKET = 'context-files';
 const CONTEXT_FILE_COLUMNS =
   'id, user_id, workspace_id, file_name, source_type, storage_path, mime_type, file_size, content_hash, ai_status, ai_extracted_json, ai_confidence, error_message, created_at, updated_at';
 
+const DEFAULT_DB_ERROR_MESSAGE = 'Terjadi kesalahan saat memproses data file.';
+
+export function throwSanitizedContextsDbError(
+  operation: string,
+  error: { readonly code?: string | undefined; readonly message: string },
+  publicMessage = DEFAULT_DB_ERROR_MESSAGE,
+): never {
+  console.error(
+    JSON.stringify({
+      scope: 'contexts_repository',
+      operation,
+      code: error.code ?? null,
+    }),
+  );
+  throw new AppException(500, publicMessage);
+}
+
+function logSanitizedContextsError(
+  operation: string,
+  error: { readonly code?: string | undefined; readonly message: string },
+): void {
+  console.error(
+    JSON.stringify({
+      scope: 'contexts_repository',
+      operation,
+      code: error.code ?? null,
+    }),
+  );
+}
+
 const contextFileRowSchema = z.object({
   id: z.string(),
   user_id: z.string(),
@@ -96,7 +126,8 @@ export const supabaseContextsRepository: ContextsRepository = {
       .select(CONTEXT_FILE_COLUMNS, { count: 'exact' })
       .eq('user_id', userId)
       .eq('workspace_id', workspaceId)
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
 
     if (query.source_type !== undefined) {
       builder = builder.eq('source_type', query.source_type);
@@ -121,7 +152,7 @@ export const supabaseContextsRepository: ContextsRepository = {
 
     const { data, count, error } = await builder;
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedContextsDbError('listWithMeta', error);
     }
 
     const rows = parseRows(data ?? []);
@@ -149,7 +180,7 @@ export const supabaseContextsRepository: ContextsRepository = {
       .maybeSingle();
 
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedContextsDbError('findById', error);
     }
 
     return data === null ? null : parseRow(data);
@@ -172,7 +203,7 @@ export const supabaseContextsRepository: ContextsRepository = {
       .maybeSingle();
 
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedContextsDbError('findDuplicateByHash', error);
     }
 
     return data === null ? null : parseRow(data);
@@ -187,7 +218,7 @@ export const supabaseContextsRepository: ContextsRepository = {
       .single();
 
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedContextsDbError('create', error);
     }
 
     return parseRow(data);
@@ -204,7 +235,7 @@ export const supabaseContextsRepository: ContextsRepository = {
       .select('id');
 
     if (error !== null) {
-      throw new AppException(500, error.message);
+      throwSanitizedContextsDbError('deleteById', error);
     }
 
     return Array.isArray(data) && data.length > 0;
@@ -220,7 +251,11 @@ export const supabaseContextsRepository: ContextsRepository = {
       });
 
     if (error !== null) {
-      throw new AppException(500, `Storage upload failed: ${error.message}`);
+      throwSanitizedContextsDbError(
+        'uploadToStorage',
+        { message: error.message },
+        'Gagal mengunggah file ke penyimpanan.',
+      );
     }
   },
 
@@ -228,7 +263,7 @@ export const supabaseContextsRepository: ContextsRepository = {
     const supabase = getSupabaseAdmin();
     const { error } = await supabase.storage.from(CONTEXT_FILES_BUCKET).remove([path]);
     if (error !== null) {
-      console.error('Failed to remove file from storage:', error.message);
+      logSanitizedContextsError('removeFromStorage', { message: error.message });
     }
   },
 
@@ -275,7 +310,7 @@ export const supabaseContextsRepository: ContextsRepository = {
     const supabase = getSupabaseAdmin();
     const { error } = await supabase.from('audit_logs').insert(entry);
     if (error !== null) {
-      console.error('Failed to write audit log:', error.message);
+      logSanitizedContextsError('recordAuditLog', error);
     }
   },
 };

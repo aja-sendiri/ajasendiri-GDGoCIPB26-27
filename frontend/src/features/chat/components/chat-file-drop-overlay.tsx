@@ -4,17 +4,20 @@ import { cn } from '@/lib/utils';
 export interface ChatFileDropOverlayProps {
   readonly visible: boolean;
   readonly label?: string;
+  readonly fixed?: boolean;
 }
 
 export function ChatFileDropOverlay({
   visible,
   label = 'Lepas file untuk melampirkan',
+  fixed = false,
 }: ChatFileDropOverlayProps) {
   return (
     <div
       aria-hidden={!visible}
       className={cn(
-        'pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary/50 bg-primary/5 backdrop-blur-[1px] transition-opacity duration-150 ease-out motion-reduce:transition-none',
+        'pointer-events-none z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary/50 bg-primary/5 backdrop-blur-[1px] transition-opacity duration-150 ease-out motion-reduce:transition-none',
+        fixed ? 'fixed inset-4' : 'absolute inset-2',
         visible ? 'opacity-100' : 'opacity-0',
       )}
     >

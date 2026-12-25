@@ -52,7 +52,7 @@ export function FilesBanners({
               size="icon"
               onClick={onClearDuplicateWarnings}
               aria-label="Tutup peringatan duplikat"
-              className="size-9 shrink-0 cursor-pointer self-end sm:size-7 sm:self-start"
+              className="size-11 shrink-0 cursor-pointer self-end sm:size-7 sm:self-start"
             >
               <XIcon className="size-4" />
             </Button>
@@ -71,7 +71,7 @@ export function FilesBanners({
               size="icon"
               onClick={onClearActionError}
               aria-label="Tutup pesan kesalahan"
-              className="size-9 shrink-0 cursor-pointer self-end sm:size-7 sm:self-center"
+              className="size-11 shrink-0 cursor-pointer self-end sm:size-7 sm:self-center"
             >
               <XIcon className="size-4" />
             </Button>

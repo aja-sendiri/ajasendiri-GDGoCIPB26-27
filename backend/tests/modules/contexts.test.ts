@@ -16,7 +16,10 @@ import {
   assertFileSignature,
   parseContextLocally,
 } from '../../src/modules/contexts/contexts.parser.js';
-import { resolveContextSearchPattern } from '../../src/modules/contexts/contexts.repository.js';
+import {
+  resolveContextSearchPattern,
+  throwSanitizedContextsDbError,
+} from '../../src/modules/contexts/contexts.repository.js';
 import {
   DEFAULT_CONTEXTS_LIMIT,
   inferSourceType,
@@ -877,5 +880,44 @@ describe('contexts search, pagination, and signed download', () => {
       getContextDownloadUrl(validFile.id, USER_ID, WORKSPACE_A, repo),
       (err: unknown) => err instanceof AppException && err.statusCode === 500,
     );
+  });
+
+  it('sanitizes database errors into structured logs without leaking raw messages', () => {
+    const logged: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map((arg) => String(arg)).join(' '));
+    };
+
+    try {
+      assert.throws(
+        () =>
+          throwSanitizedContextsDbError('listWithMeta', {
+            code: '42P01',
+            message: 'secret table details user@example.com',
+          }),
+        (err: unknown) =>
+          err instanceof AppException &&
+          err.statusCode === 500 &&
+          err.message === 'Terjadi kesalahan saat memproses data file.' &&
+          !err.message.includes('secret'),
+      );
+    } finally {
+      console.error = originalError;
+    }
+
+    assert.equal(logged.length, 1);
+    const parsed = JSON.parse(logged[0] ?? '{}') as {
+      scope?: string;
+      operation?: string;
+      code?: string | null;
+    };
+    assert.deepEqual(parsed, {
+      scope: 'contexts_repository',
+      operation: 'listWithMeta',
+      code: '42P01',
+    });
+    assert.equal(logged[0]?.includes('secret'), false);
+    assert.equal(logged[0]?.includes('user@example.com'), false);
   });
 });

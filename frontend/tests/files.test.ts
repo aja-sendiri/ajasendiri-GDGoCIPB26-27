@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ChatFileDropOverlay } from '@/features/chat/components/chat-file-drop-overlay';
 import { buildContextFilesQueryString } from '@/features/chat/api/listContextFiles';
 import {
   isContextDownloadResource,
@@ -12,6 +13,7 @@ import {
   getContextDownloadUrl,
   isSafeDownloadUrl,
 } from '@/features/files/api/getContextDownloadUrl';
+import { FilesBanners } from '@/features/files/components/files-banners';
 import { FilesList } from '@/features/files/components/files-list';
 import { FilesPagination } from '@/features/files/components/files-pagination';
 import { FilesToolbar } from '@/features/files/components/files-toolbar';
@@ -30,6 +32,7 @@ import {
   isFilesPageOutOfRange,
   shouldSkipFilesStaleOffsetFetch,
 } from '@/features/files/hooks/files-url-state';
+import { isWorkspaceActionStale } from '@/features/files/hooks/useFileActions';
 import {
   formatFileRelativeDate,
   getFileStatusBadgeConfig,
@@ -123,11 +126,15 @@ describe('context list, delete, and download API helpers', () => {
         file_name: 'file.pdf',
       }),
     ).toBe(false);
-    expect(isSafeDownloadUrl('https://storage.example.test/file.pdf')).toBe(true);
-    expect(isSafeDownloadUrl('http://localhost:8000/file.pdf')).toBe(true);
-    expect(isSafeDownloadUrl('javascript:alert(1)')).toBe(false);
-    expect(isSafeDownloadUrl('data:text/html,<script>alert(1)</script>')).toBe(false);
-    expect(isSafeDownloadUrl('not-a-url')).toBe(false);
+    expect(isSafeDownloadUrl('https://storage.example.test/file.pdf', false)).toBe(true);
+    expect(isSafeDownloadUrl('http://localhost:8000/file.pdf', false)).toBe(true);
+    expect(isSafeDownloadUrl('http://127.0.0.1:8000/file.pdf', false)).toBe(true);
+    expect(isSafeDownloadUrl('http://[::1]:8000/file.pdf', false)).toBe(true);
+    expect(isSafeDownloadUrl('http://storage.example.test/file.pdf', false)).toBe(false);
+    expect(isSafeDownloadUrl('http://storage.example.test/file.pdf', true)).toBe(true);
+    expect(isSafeDownloadUrl('javascript:alert(1)', true)).toBe(false);
+    expect(isSafeDownloadUrl('data:text/html,<script>alert(1)</script>', true)).toBe(false);
+    expect(isSafeDownloadUrl('not-a-url', true)).toBe(false);
   });
 
   test('calls DELETE and GET download endpoints with X-Workspace-Id header', async () => {
@@ -223,6 +230,10 @@ describe('files url state and pagination helpers', () => {
     expect(shouldSkipFilesStaleOffsetFetch(WS_A, WS_B, 0)).toBe(false);
     expect(shouldSkipFilesStaleOffsetFetch(WS_A, WS_A, 20)).toBe(false);
     expect(shouldSkipFilesStaleOffsetFetch(null, WS_B, 20)).toBe(false);
+    expect(isWorkspaceActionStale(WS_A, 1, WS_A, 1)).toBe(false);
+    expect(isWorkspaceActionStale(WS_A, 1, WS_B, 2)).toBe(true);
+    expect(isWorkspaceActionStale(WS_A, 1, WS_A, 3)).toBe(true);
+    expect(isWorkspaceActionStale(WS_A, 1, null, 2)).toBe(true);
   });
 
   test('formats statuses, source labels, and relative dates in Bahasa Indonesia', () => {
@@ -261,8 +272,45 @@ describe('files UI components SSR rendering', () => {
     expect(html).toContain('Unduh');
     expect(html).toContain('Hapus');
     expect(html).toContain('tabular-nums');
+    expect(html).toContain('lg:block');
+    expect(html).toContain('lg:hidden');
+    expect(html).not.toContain('md:block');
+    expect(html).not.toContain('md:hidden');
     expect(html).not.toContain('font-mono');
     expect(html).not.toContain('<select');
+  });
+
+  test('renders FilesBanners with mobile 44px close buttons and fixed drop overlay', () => {
+    const bannersHtml = renderToStaticMarkup(
+      createElement(FilesBanners, {
+        isUploading: false,
+        uploadingCount: 0,
+        actionError: 'Gagal mengunggah',
+        duplicateWarnings: ['Duplikat ditemukan'],
+        onClearActionError: () => {},
+        onClearDuplicateWarnings: () => {},
+      }),
+    );
+    expect(bannersHtml).toContain('size-11 shrink-0 cursor-pointer self-end sm:size-7 sm:self-start');
+    expect(bannersHtml).toContain('size-11 shrink-0 cursor-pointer self-end sm:size-7 sm:self-center');
+    expect(bannersHtml).not.toContain('size-9 shrink-0');
+
+    const fixedOverlayHtml = renderToStaticMarkup(
+      createElement(ChatFileDropOverlay, {
+        visible: true,
+        label: 'Lepas file untuk mengunggah',
+        fixed: true,
+      }),
+    );
+    expect(fixedOverlayHtml).toContain('fixed inset-4');
+    expect(fixedOverlayHtml).toContain('Lepas file untuk mengunggah');
+
+    const inlineOverlayHtml = renderToStaticMarkup(
+      createElement(ChatFileDropOverlay, {
+        visible: true,
+      }),
+    );
+    expect(inlineOverlayHtml).toContain('absolute inset-2');
   });
 
   test('renders FilesToolbar and FilesPagination without native select or font-mono', () => {

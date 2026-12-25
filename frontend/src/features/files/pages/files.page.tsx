@@ -67,6 +67,9 @@ export function FilesPage() {
   useLayoutEffect(() => {
     const previousWorkspaceId = previousWorkspaceIdRef.current;
     previousWorkspaceIdRef.current = activeWorkspaceId;
+    if (previousWorkspaceId !== activeWorkspaceId) {
+      setPendingDelete(null);
+    }
     if (
       previousWorkspaceId !== null &&
       activeWorkspaceId !== null &&
@@ -138,7 +141,7 @@ export function FilesPage() {
       className="relative flex min-h-[calc(100vh-8rem)] min-w-0 flex-col gap-6"
       {...dragHandlers}
     >
-      <ChatFileDropOverlay visible={isDraggingFiles} label="Lepas file untuk mengunggah" />
+      <ChatFileDropOverlay fixed visible={isDraggingFiles} label="Lepas file untuk mengunggah" />
 
       <input
         ref={fileInputRef}

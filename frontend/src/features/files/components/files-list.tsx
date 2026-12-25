@@ -52,7 +52,7 @@ export function FilesList({
 }: FilesListProps) {
   return (
     <>
-      <div className="hidden overflow-x-auto rounded-lg border border-border bg-card md:block">
+      <div className="hidden overflow-x-auto rounded-lg border border-border bg-card lg:block">
         <table className="w-full min-w-[640px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-border bg-muted/40 text-left text-xs font-medium text-muted-foreground">
@@ -154,7 +154,7 @@ export function FilesList({
         </table>
       </div>
 
-      <div className="flex flex-col gap-3 md:hidden">
+      <div className="flex flex-col gap-3 lg:hidden">
         {items.map((file) => {
           const typeLabel = formatFriendlyFileType(file.file_name, file.mime_type);
           const sizeLabel = formatFileSize(file.file_size) || '-';

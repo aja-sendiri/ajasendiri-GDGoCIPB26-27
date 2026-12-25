@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { uploadContextFile } from '@/features/chat/api/uploadContextFile';
 import type { ContextFileResource } from '@/features/chat/types/schema';
@@ -24,6 +24,15 @@ export interface UseFileActionsResult {
   readonly deleteFile: (file: ContextFileResource) => Promise<boolean>;
   readonly clearActionError: () => void;
   readonly clearDuplicateWarnings: () => void;
+}
+
+export function isWorkspaceActionStale(
+  originWorkspaceId: string | null,
+  originEpoch: number,
+  currentWorkspaceId: string | null,
+  currentEpoch: number,
+): boolean {
+  return currentWorkspaceId !== originWorkspaceId || currentEpoch !== originEpoch;
 }
 
 function resolveActionError(error: unknown, fallback: string): string {
@@ -56,6 +65,20 @@ export function useFileActions({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [duplicateWarnings, setDuplicateWarnings] = useState<readonly string[]>([]);
+  const activeWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
+  const workspaceEpochRef = useRef(0);
+
+  useLayoutEffect(() => {
+    if (activeWorkspaceIdRef.current !== activeWorkspaceId) {
+      activeWorkspaceIdRef.current = activeWorkspaceId;
+      workspaceEpochRef.current += 1;
+      setUploadingCount(0);
+      setDownloadingId(null);
+      setDeletingId(null);
+      setActionError(null);
+      setDuplicateWarnings([]);
+    }
+  }, [activeWorkspaceId]);
 
   const clearActionError = useCallback(() => {
     setActionError(null);
@@ -70,6 +93,16 @@ export function useFileActions({
       if (activeWorkspaceId === null || files.length === 0) {
         return;
       }
+
+      const originWorkspaceId = activeWorkspaceId;
+      const originEpoch = workspaceEpochRef.current;
+      const isStale = () =>
+        isWorkspaceActionStale(
+          originWorkspaceId,
+          originEpoch,
+          activeWorkspaceIdRef.current,
+          workspaceEpochRef.current,
+        );
 
       setActionError(null);
       setDuplicateWarnings([]);
@@ -88,23 +121,41 @@ export function useFileActions({
 
       let uploadedSuccessCount = 0;
       if (validFiles.length > 0) {
+        if (isStale()) {
+          return;
+        }
         setUploadingCount(validFiles.length);
         for (const file of validFiles) {
+          if (isStale()) {
+            return;
+          }
           try {
             const result = await uploadContextFile({
               file,
-              workspaceId: activeWorkspaceId,
+              workspaceId: originWorkspaceId,
             });
+            if (isStale()) {
+              return;
+            }
             uploadedSuccessCount += 1;
             if (result.is_duplicate && result.duplicate_warning !== null) {
               warnings.push(result.duplicate_warning);
             }
           } catch (error) {
+            if (isStale()) {
+              return;
+            }
             errors.push(resolveActionError(error, `Gagal mengunggah "${file.name}".`));
           } finally {
-            setUploadingCount((current) => Math.max(0, current - 1));
+            if (!isStale()) {
+              setUploadingCount((current) => Math.max(0, current - 1));
+            }
           }
         }
+      }
+
+      if (isStale()) {
+        return;
       }
 
       if (warnings.length > 0) {
@@ -136,20 +187,39 @@ export function useFileActions({
       if (activeWorkspaceId === null) {
         return;
       }
+      const originWorkspaceId = activeWorkspaceId;
+      const originEpoch = workspaceEpochRef.current;
+      const isStale = () =>
+        isWorkspaceActionStale(
+          originWorkspaceId,
+          originEpoch,
+          activeWorkspaceIdRef.current,
+          workspaceEpochRef.current,
+        );
+
       if (file.storage_path === null || file.storage_path.trim() === '') {
+        if (isStale()) {
+          return;
+        }
         const message = 'File ini tidak memiliki objek unduhan.';
         setActionError(message);
         toast.error(message);
         return;
       }
 
+      if (isStale()) {
+        return;
+      }
       setActionError(null);
       setDownloadingId(file.id);
       try {
         const result = await getContextDownloadUrl({
           id: file.id,
-          workspaceId: activeWorkspaceId,
+          workspaceId: originWorkspaceId,
         });
+        if (isStale()) {
+          return;
+        }
         if (!isSafeDownloadUrl(result.url)) {
           const message = 'Tautan unduhan tidak valid.';
           setActionError(message);
@@ -158,11 +228,16 @@ export function useFileActions({
         }
         triggerSignedDownload(result.url, result.file_name);
       } catch (error) {
+        if (isStale()) {
+          return;
+        }
         const message = resolveActionError(error, `Gagal mengunduh "${file.file_name}".`);
         setActionError(message);
         toast.error(message);
       } finally {
-        setDownloadingId((current) => (current === file.id ? null : current));
+        if (!isStale()) {
+          setDownloadingId((current) => (current === file.id ? null : current));
+        }
       }
     },
     [activeWorkspaceId],
@@ -173,24 +248,44 @@ export function useFileActions({
       if (activeWorkspaceId === null) {
         return false;
       }
+      const originWorkspaceId = activeWorkspaceId;
+      const originEpoch = workspaceEpochRef.current;
+      const isStale = () =>
+        isWorkspaceActionStale(
+          originWorkspaceId,
+          originEpoch,
+          activeWorkspaceIdRef.current,
+          workspaceEpochRef.current,
+        );
 
+      if (isStale()) {
+        return false;
+      }
       setActionError(null);
       setDeletingId(file.id);
       try {
         await deleteContextFile({
           id: file.id,
-          workspaceId: activeWorkspaceId,
+          workspaceId: originWorkspaceId,
         });
+        if (isStale()) {
+          return false;
+        }
         toast.success(`"${file.file_name}" berhasil dihapus.`);
         onMutated();
         return true;
       } catch (error) {
+        if (isStale()) {
+          return false;
+        }
         const message = resolveActionError(error, `Gagal menghapus "${file.file_name}".`);
         setActionError(message);
         toast.error(message);
         return false;
       } finally {
-        setDeletingId((current) => (current === file.id ? null : current));
+        if (!isStale()) {
+          setDeletingId((current) => (current === file.id ? null : current));
+        }
       }
     },
     [activeWorkspaceId, onMutated],
