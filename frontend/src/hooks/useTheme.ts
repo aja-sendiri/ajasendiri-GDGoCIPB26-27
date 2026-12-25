@@ -22,6 +22,38 @@ const LEGACY_THEME_STORAGE_KEY = 'artha-theme';
 const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 const THEME_CHANGE_EVENT = 'artha-theme-change';
 
+let themeChangeSequence = 0;
+let themePreferenceSyncWriter: ((preference: ThemePreference) => void) | null = null;
+
+export function getThemeChangeSequence(): number {
+  return themeChangeSequence;
+}
+
+export function resetThemeChangeSequenceForTests(): void {
+  themeChangeSequence = 0;
+}
+
+export function setThemePreferenceSyncWriter(
+  writer: ((preference: ThemePreference) => void) | null,
+): void {
+  themePreferenceSyncWriter = writer;
+}
+
+export function applySyncedThemePreference(
+  preference: ThemePreference,
+  expectedSequence: number,
+): boolean {
+  if (themeChangeSequence !== expectedSequence) {
+    return false;
+  }
+  const nextOverride: ThemeMode | null = preference === 'system' ? null : preference;
+  writeStoredThemeOverride(nextOverride);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+  }
+  return true;
+}
+
 export function readStoredTheme(): ThemeMode | null {
   if (typeof window === 'undefined') {
     return null;
@@ -164,19 +196,23 @@ export function useTheme(): UseThemeResult {
 
   const setThemePreference = useCallback(
     (nextPreference: ThemePreference) => {
+      themeChangeSequence += 1;
       const { nextTheme, nextOverride } = resolveThemeFromPreference(
         nextPreference,
         systemThemeRef.current,
       );
       applyThemeChange(nextTheme, nextOverride);
+      themePreferenceSyncWriter?.(nextPreference);
     },
     [applyThemeChange],
   );
 
   const toggleTheme = useCallback(() => {
+    themeChangeSequence += 1;
     const nextTheme = getNextTheme(themeRef.current);
     const nextOverride = resolveStoredThemeOverride(nextTheme, systemThemeRef.current);
     applyThemeChange(nextTheme, nextOverride);
+    themePreferenceSyncWriter?.(nextOverride ?? 'system');
   }, [applyThemeChange]);
 
   return { theme, systemTheme, preference, setThemePreference, toggleTheme };
