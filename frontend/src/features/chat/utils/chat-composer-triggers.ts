@@ -16,6 +16,7 @@ import {
   type SkillResource,
 } from '@/features/skills';
 import { listContextFiles } from '../api/listContextFiles';
+import { FileTypeIcon } from '../components/file-type-icon';
 import {
   attachedContextFileSchema,
   type AttachedContextFile,
@@ -154,6 +155,22 @@ export function extractSkillIdsFromValue(value: ComposerValue): string[] {
   return extractSkillTokensFromValue(value).map((skill) => skill.id);
 }
 
+function readFileIconMeta(item: ContextItem) {
+  const parsed = attachedContextFileSchema.safeParse(item.data);
+  if (parsed.success) {
+    return {
+      fileName: parsed.data.file_name,
+      mimeType: parsed.data.mime_type,
+      sourceType: parsed.data.source_type,
+    };
+  }
+  return {
+    fileName: item.label,
+    mimeType: null,
+    sourceType: null,
+  };
+}
+
 function toContextItem(file: ContextFileResource): ContextItem<AttachedContextFile> {
   const sizeLabel = formatFileSize(file.file_size);
   const typeLabel = file.source_type.toUpperCase();
@@ -169,6 +186,12 @@ function toContextItem(file: ContextFileResource): ContextItem<AttachedContextFi
     label: file.file_name,
     type: 'file',
     description: sizeLabel !== '' ? `${typeLabel} (${sizeLabel})` : typeLabel,
+    icon: createElement(FileTypeIcon, {
+      fileName: file.file_name,
+      mimeType: file.mime_type,
+      sourceType: file.source_type,
+      className: 'size-3.5',
+    }),
     data: payload,
   };
 }
@@ -201,6 +224,45 @@ export function createFileMentionTrigger(params: {
       }
       return fuzzyFilter(cachedItems, query);
     },
+    renderItem: (item) =>
+      createElement(
+        'div',
+        { className: 'flex min-w-0 flex-1 items-center gap-2.5' },
+        createElement(
+          'span',
+          { className: 'bricka-option-icon' },
+          createElement(FileTypeIcon, {
+            ...readFileIconMeta(item),
+            className: 'size-3.5',
+          }),
+        ),
+        createElement(
+          'div',
+          { className: 'flex min-w-0 flex-1 items-center justify-between gap-3' },
+          createElement(
+            'span',
+            { className: 'bricka-option-label max-w-[60%] shrink-0 truncate font-medium' },
+            item.label,
+          ),
+          item.description !== undefined && item.description !== ''
+            ? createElement(
+                'span',
+                { className: 'bricka-option-description min-w-0 flex-1 truncate text-right text-xs' },
+                item.description,
+              )
+            : null,
+        ),
+      ),
+    renderToken: (item) =>
+      createElement(
+        'span',
+        { className: 'inline-flex items-center gap-1' },
+        createElement(FileTypeIcon, {
+          ...readFileIconMeta(item),
+          className: 'size-3 shrink-0',
+        }),
+        createElement('span', null, item.label),
+      ),
   };
 }
 

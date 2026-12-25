@@ -66,7 +66,7 @@ export function ChatComposer({
 
   return (
     <div className="pointer-events-none shrink-0 bg-transparent px-4 pt-2 pb-3.5">
-      <div className="pointer-events-auto mx-auto flex w-full max-w-2xl flex-col gap-2">
+      <div className="pointer-events-auto mx-auto flex w-full max-w-3xl flex-col gap-2">
         {duplicateWarning !== null ? (
           <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-400">
             {duplicateWarning}

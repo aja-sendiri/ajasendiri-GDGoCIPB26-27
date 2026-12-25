@@ -2,13 +2,28 @@ import { describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ComposerValue } from '@mirayavandiepen/bricka';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { ChatHeaderMobile } from '@/features/chat/components/chat-header-mobile';
+import { ChatHistorySkeleton } from '@/features/chat/components/chat-states';
 import { ChatSessionTitle } from '@/features/chat/components/chat-session-title';
+import { ChatThread } from '@/features/chat/components/chat-thread';
+import { ChatThreadMobile } from '@/features/chat/components/chat-thread-mobile';
+import {
+  ChatCancelledDivider,
+  ChatTracePanel,
+} from '@/features/chat/components/chat-trace-panel';
+import { CHAT_HISTORY_SEARCH_DEBOUNCE_MS } from '@/features/chat/hooks/useChatHistorySearch';
+import {
+  applyRunEventToTraceSteps,
+  upsertReasoningStep,
+} from '@/features/chat/hooks/chat-state';
 import { fetchChatAutocomplete } from '@/features/chat/api/fetchChatAutocomplete';
 import { listContextFiles } from '@/features/chat/api/listContextFiles';
 import { renameConversation } from '@/features/chat/api/renameConversation';
 import {
   isChatAutocompleteResource,
   isContextsListResource,
+  isRunDetailResource,
   type AttachedContextFile,
   type ContextFileResource,
 } from '@/features/chat/types/schema';
@@ -292,5 +307,262 @@ describe('chat composer Bricka features (@, /, Tab autocomplete)', () => {
     );
     expect(readonlyHtml).toContain('Percakapan Baru');
     expect(readonlyHtml).not.toContain('Klik dua kali untuk ubah judul');
+  });
+
+  test('renders skeleton in ChatHeaderMobile while loading and skeleton rows for history loading', () => {
+    const loadingHeaderHtml = renderToStaticMarkup(
+      createElement(ChatHeaderMobile, {
+        activeConversation: null,
+        messages: [],
+        runStatus: null,
+        detailLoading: true,
+        isHistoryOpen: false,
+        onOpenHistory: () => {},
+        onNewConversation: () => {},
+      }),
+    );
+    expect(loadingHeaderHtml).toContain('data-slot="skeleton"');
+    expect(loadingHeaderHtml).toContain('Memuat judul percakapan');
+    expect(loadingHeaderHtml).not.toContain('Percakapan Baru');
+
+    const welcomeHeaderHtml = renderToStaticMarkup(
+      createElement(ChatHeaderMobile, {
+        activeConversation: null,
+        messages: [],
+        runStatus: null,
+        detailLoading: false,
+        isHistoryOpen: false,
+        onOpenHistory: () => {},
+        onNewConversation: () => {},
+      }),
+    );
+    expect(welcomeHeaderHtml).toContain('Percakapan Baru');
+    expect(welcomeHeaderHtml).not.toContain('data-slot="skeleton"');
+
+    const historySkeletonHtml = renderToStaticMarkup(createElement(ChatHistorySkeleton));
+    expect(historySkeletonHtml).toContain('data-slot="skeleton"');
+    expect(historySkeletonHtml).toContain('aria-label="Memuat riwayat percakapan"');
+    expect(historySkeletonHtml).toContain('role="status"');
+  });
+
+  test('renders cancelled trace steps without spinner, shows divider below thread, and uses 500ms history debounce', () => {
+    expect(CHAT_HISTORY_SEARCH_DEBOUNCE_MS).toBe(500);
+
+    const dividerHtml = renderToStaticMarkup(createElement(ChatCancelledDivider));
+    expect(dividerHtml).toContain('Anda menghentikan respons ini');
+    expect(dividerHtml).toContain('bg-border');
+    expect(dividerHtml).toContain('role="status"');
+
+    const cancelledSteps = [
+      {
+        id: 'tc-1',
+        toolCallId: 'tc-1',
+        toolName: 'read_products',
+        stepNumber: 1,
+        status: 'completed' as const,
+        latencyMs: 120,
+        errorMessage: null,
+        resultSummary: { count: 3 },
+      },
+      {
+        id: 'tc-2',
+        toolCallId: 'tc-2',
+        toolName: 'read_contacts',
+        stepNumber: 2,
+        status: 'running' as const,
+        latencyMs: null,
+        errorMessage: null,
+        resultSummary: null,
+      },
+    ];
+    const traceHtml = renderToStaticMarkup(
+      createElement(ChatTracePanel, {
+        runStatus: 'cancelled',
+        steps: cancelledSteps,
+      }),
+    );
+    expect(traceHtml).toContain('Eksekusi dihentikan');
+    expect(traceHtml).toContain('(2 alat)');
+    expect(traceHtml).not.toContain('animate-spin');
+
+    const threadMessages = [
+      {
+        id: 'm-1',
+        conversation_id: 'c-1',
+        role: 'user' as const,
+        content: 'Cek stok',
+        parts: [{ type: 'text', text: 'Cek stok' }],
+        context_files: [],
+        created_at: '2026-12-25T00:00:00.000Z',
+      },
+      {
+        id: 'm-2',
+        conversation_id: 'c-1',
+        role: 'assistant' as const,
+        content: 'Stok sebelumnya aman.',
+        parts: [{ type: 'text', text: 'Stok sebelumnya aman.' }],
+        context_files: [],
+        created_at: '2026-12-25T00:00:01.000Z',
+      },
+      {
+        id: 'm-3',
+        conversation_id: 'c-1',
+        role: 'user' as const,
+        content: 'Cek ulang sekarang',
+        parts: [{ type: 'text', text: 'Cek ulang sekarang' }],
+        context_files: [],
+        created_at: '2026-12-25T00:00:02.000Z',
+      },
+    ];
+    const commonProps = {
+      workspaceId: 'ws-1',
+      messages: threadMessages,
+      loading: false,
+      error: null,
+      onRetry: () => {},
+      onRetryStream: () => {},
+      runStatus: 'cancelled' as const,
+      traceSteps: cancelledSteps,
+      latestDrafts: [],
+      activeAskUser: null,
+      isStreaming: false,
+      streamError: null,
+      onAnswerAskUser: async () => {},
+      onDraftDecision: () => {},
+    };
+
+    const desktopHtml = renderToStaticMarkup(
+      createElement(TooltipProvider, null, createElement(ChatThread, commonProps)),
+    );
+    expect(desktopHtml).toContain('Anda menghentikan respons ini');
+    expect(desktopHtml).toContain('Eksekusi dihentikan');
+    expect(desktopHtml.indexOf('Cek ulang sekarang')).toBeLessThan(
+      desktopHtml.indexOf('Eksekusi dihentikan'),
+    );
+    expect(desktopHtml.indexOf('Eksekusi dihentikan')).toBeLessThan(
+      desktopHtml.indexOf('Anda menghentikan respons ini'),
+    );
+
+    const mobileEmptyTraceHtml = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(ChatThreadMobile, { ...commonProps, traceSteps: [], wasQueued: true }),
+      ),
+    );
+    expect(mobileEmptyTraceHtml).toContain('Anda menghentikan respons ini');
+    expect(mobileEmptyTraceHtml).toContain('Eksekusi dihentikan');
+    expect(mobileEmptyTraceHtml).toContain('Dihentikan saat menunggu antrean agen');
+    expect(mobileEmptyTraceHtml).toContain('aria-expanded="true"');
+
+    const queuedPanelHtml = renderToStaticMarkup(
+      createElement(ChatTracePanel, {
+        runStatus: 'cancelled',
+        steps: [],
+        wasQueued: true,
+      }),
+    );
+    expect(queuedPanelHtml).toContain('data-state="open"');
+    expect(queuedPanelHtml).toContain('Dihentikan saat menunggu antrean agen');
+
+    const preparingPanelHtml = renderToStaticMarkup(
+      createElement(ChatTracePanel, {
+        runStatus: 'cancelled',
+        steps: [],
+        wasQueued: false,
+      }),
+    );
+    expect(preparingPanelHtml).toContain('data-state="open"');
+    expect(preparingPanelHtml).toContain('Dihentikan saat menyiapkan konteks operasional');
+
+    const desktopPartialAssistantHtml = renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(ChatThread, {
+          ...commonProps,
+          messages: [
+            ...threadMessages,
+            {
+              id: 'm-4',
+              conversation_id: 'c-1',
+              role: 'assistant' as const,
+              content: 'Sebagian hasil yang sudah selesai.',
+              parts: [{ type: 'text', text: 'Sebagian hasil yang sudah selesai.' }],
+              context_files: [],
+              created_at: '2026-12-25T00:00:03.000Z',
+            },
+          ],
+        }),
+      ),
+    );
+    expect(desktopPartialAssistantHtml).toContain('Sebagian hasil yang sudah selesai.');
+    expect(desktopPartialAssistantHtml).toContain('Eksekusi dihentikan');
+    expect(desktopPartialAssistantHtml.indexOf('Eksekusi dihentikan')).toBeLessThan(
+      desktopPartialAssistantHtml.indexOf('Sebagian hasil yang sudah selesai.'),
+    );
+    expect(desktopPartialAssistantHtml.indexOf('Sebagian hasil yang sudah selesai.')).toBeLessThan(
+      desktopPartialAssistantHtml.indexOf('Anda menghentikan respons ini'),
+    );
+
+    const stepEvent = applyRunEventToTraceSteps([], {
+      seq: 2,
+      event_type: 'step_completed',
+      payload: { step_number: 2, reasoning: 'Menilai pemasok terbaik' },
+      created_at: '2026-12-25T00:00:02.000Z',
+    });
+    expect(stepEvent.reasoningStep).toEqual({
+      step_number: 2,
+      text: 'Menilai pemasok terbaik',
+    });
+
+    const orderedReasoning = upsertReasoningStep(
+      upsertReasoningStep([], { step_number: 2, text: 'Kedua' }),
+      { step_number: 1, text: 'Pertama' },
+    );
+    expect(orderedReasoning).toEqual([
+      { step_number: 1, text: 'Pertama' },
+      { step_number: 2, text: 'Kedua' },
+    ]);
+    expect(upsertReasoningStep(orderedReasoning, { step_number: 2, text: 'Kedua baru' })).toEqual([
+      { step_number: 1, text: 'Pertama' },
+      { step_number: 2, text: 'Kedua baru' },
+    ]);
+
+    expect(
+      isRunDetailResource({
+        run: {
+          id: 'run-1',
+          conversation_id: 'c-1',
+          trigger_message_id: null,
+          assistant_message_id: null,
+          status: 'cancelled',
+          steps_used: 1,
+          input_tokens: 1,
+          output_tokens: 1,
+          error_message: null,
+          started_at: '2026-12-25T00:00:00.000Z',
+          completed_at: null,
+          cancelled_at: '2026-12-25T00:00:02.000Z',
+          created_at: '2026-12-25T00:00:00.000Z',
+          updated_at: '2026-12-25T00:00:02.000Z',
+        },
+        tool_calls: [],
+        reasoning_steps: [{ step_number: 1, text: 'Memeriksa konteks stok' }],
+      }),
+    ).toBe(true);
+
+    const reasoningPanelHtml = renderToStaticMarkup(
+      createElement(ChatTracePanel, {
+        runStatus: 'cancelled',
+        runId: 'run-2',
+        steps: [],
+        reasoningSteps: [{ step_number: 1, text: 'Menyusun rencana cek stok <b>aman</b>' }],
+      }),
+    );
+    expect(reasoningPanelHtml).toContain('data-state="open"');
+    expect(reasoningPanelHtml).toContain('whitespace-pre-wrap break-words');
+    expect(reasoningPanelHtml).toContain('Menyusun rencana cek stok &lt;b&gt;aman&lt;/b&gt;');
+    expect(reasoningPanelHtml).not.toContain('Dihentikan saat menyiapkan konteks operasional');
   });
 });

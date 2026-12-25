@@ -1,6 +1,7 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { PanelLeftCloseIcon, PanelLeftOpenIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Sheet,
   SheetContent,
@@ -14,6 +15,7 @@ import { useChatComposerFeatures } from '../hooks/useChatComposerFeatures';
 import { useChatFileDrop } from '../hooks/useChatFileDrop';
 import { useChatShellLayout } from '../hooks/useChatShellLayout';
 import { resolveFullChatTitle } from '../utils/chat-formatters';
+import { ChatAskUserCard } from './chat-ask-user-card';
 import { ChatComposer } from './chat-composer';
 import { ChatFileDropOverlay } from './chat-file-drop-overlay';
 import { ChatHistoryPanel } from './chat-history-panel';
@@ -79,6 +81,32 @@ export function ChatShell({ chat }: ChatShellProps) {
     chat.activeConversation !== null
       ? resolveFullChatTitle(chat.activeConversation, chat.messages)
       : 'Percakapan Baru';
+
+  const threadStageRef = useRef<HTMLDivElement | null>(null);
+  const dockRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const stageNode = threadStageRef.current;
+    const dockNode = dockRef.current;
+    if (stageNode === null || dockNode === null || showWelcome) {
+      return;
+    }
+    const updateDockHeight = () => {
+      const nextHeight = Math.ceil(dockNode.getBoundingClientRect().height);
+      if (nextHeight > 0) {
+        stageNode.style.setProperty('--chat-dock-height', `${nextHeight}px`);
+      }
+    };
+    updateDockHeight();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(updateDockHeight);
+    observer.observe(dockNode);
+    return () => {
+      observer.disconnect();
+    };
+  }, [chat.activeAskUser, showWelcome]);
 
   const composerNode = (
     <ChatComposer
@@ -169,11 +197,18 @@ export function ChatShell({ chat }: ChatShellProps) {
               <PanelLeftOpenIcon className="size-4" aria-hidden="true" />
             )}
           </Button>
-          <ChatSessionTitle
-            title={headerTitle}
-            conversationId={activeConversationForRename}
-            onRename={activeConversationForRename !== null ? handleRename : undefined}
-          />
+          {chat.detailLoading ? (
+            <Skeleton
+              aria-label="Memuat judul percakapan"
+              className="h-4 w-40 rounded-md motion-reduce:animate-none"
+            />
+          ) : (
+            <ChatSessionTitle
+              title={headerTitle}
+              conversationId={activeConversationForRename}
+              onRename={activeConversationForRename !== null ? handleRename : undefined}
+            />
+          )}
         </div>
 
         {chat.invalidConversationParam ? (
@@ -185,7 +220,10 @@ export function ChatShell({ chat }: ChatShellProps) {
           </div>
         ) : null}
 
-        <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          ref={threadStageRef}
+          className="@container relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           <div
             className={cn(
               'flex min-h-0 flex-1 flex-col transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
@@ -201,20 +239,23 @@ export function ChatShell({ chat }: ChatShellProps) {
                 onRetry={chat.retryLoadConversation}
                 onRetryStream={chat.retryStream}
                 runStatus={chat.runStatus}
+                runId={chat.activeRunId}
+                wasQueued={!chat.hasRunStarted}
                 traceSteps={chat.traceSteps}
+                reasoningSteps={chat.reasoningSteps}
                 latestDrafts={chat.latestDrafts}
-                activeAskUser={chat.activeAskUser}
-                isStreaming={chat.isStreaming}
+                hasAskUser={chat.activeAskUser !== null}
                 streamError={chat.streamError}
-                onAnswerAskUser={chat.answerAskUser}
                 onDraftDecision={chat.notifyDraftDecision}
               />
             ) : null}
           </div>
 
           <div
+            ref={dockRef}
             className={cn(
               'pointer-events-none absolute inset-x-0 bottom-0 z-20 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+              !showWelcome && 'bg-gradient-to-t from-card from-70% via-card/95 to-transparent',
               showWelcome ? '-translate-y-[clamp(9.5rem,38dvh,25rem)]' : 'translate-y-0',
             )}
           >
@@ -228,6 +269,20 @@ export function ChatShell({ chat }: ChatShellProps) {
             >
               <ChatWelcome />
             </div>
+            {!showWelcome && chat.activeAskUser !== null ? (
+              <div className="pointer-events-none px-4 pb-1.5">
+                <div className="pointer-events-auto mx-auto max-h-[45dvh] w-full max-w-3xl overflow-y-auto rounded-xl transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none">
+                  <ChatAskUserCard
+                    askUser={chat.activeAskUser}
+                    askUserKey={chat.activeAskUserKey}
+                    disabled={chat.isStreaming}
+                    onAnswer={chat.answerAskUser}
+                    onDismiss={chat.dismissAskUser}
+                    onSkip={chat.skipAskUser}
+                  />
+                </div>
+              </div>
+            ) : null}
             {composerNode}
           </div>
         </div>

@@ -112,8 +112,22 @@ describe('chat auto-title truncation and formatters', () => {
     expect(formatLatencyMs(null)).toBeNull();
     expect(formatLatencyMs(-10)).toBeNull();
     expect(formatLatencyMs(Number.NaN)).toBeNull();
+    expect(formatLatencyMs(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(formatLatencyMs(0)).toBe('0 ms');
     expect(formatLatencyMs(245.4)).toBe('245 ms');
-    expect(formatLatencyMs(1250)).toBe('1,3 dtk');
+    expect(formatLatencyMs(580)).toBe('580 ms');
+    expect(formatLatencyMs(1000)).toBe('1,0 detik');
+    expect(formatLatencyMs(1100)).toBe('1,1 detik');
+    expect(formatLatencyMs(1250)).toBe('1,3 detik');
+    expect(formatLatencyMs(59_949)).toBe('59,9 detik');
+    expect(formatLatencyMs(59_950)).toBe('1 menit');
+    expect(formatLatencyMs(59_990)).toBe('1 menit');
+    expect(formatLatencyMs(60_000)).toBe('1 menit');
+    expect(formatLatencyMs(484_000)).toBe('8 menit 4 detik');
+    expect(formatLatencyMs(3_600_000)).toBe('1 jam');
+    expect(formatLatencyMs(3_900_000)).toBe('1 jam 5 menit');
+    expect(formatLatencyMs(7_204_000)).toBe('2 jam 4 detik');
+    expect(formatLatencyMs(3_664_000)).toBe('1 jam 1 menit 4 detik');
   });
 
   test('groups conversations by Hari Ini, Kemarin, and Sebelumnya', () => {
