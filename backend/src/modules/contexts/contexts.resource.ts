@@ -1,5 +1,6 @@
 import type {
   ContextAiStatus,
+  ContextDownloadDto,
   ContextFileRowDto,
   ContextSourceType,
 } from './contexts.dto.js';
@@ -23,6 +24,15 @@ export interface ContextFileResource {
 
 export interface ContextsListResource {
   readonly items: ContextFileResource[];
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export interface ContextDownloadResource {
+  readonly url: string;
+  readonly expires_in: number;
+  readonly file_name: string;
 }
 
 export interface ContextCreateResource {
@@ -59,11 +69,32 @@ export function toContextFileResource(row: ContextFileRowDto): ContextFileResour
   };
 }
 
+export interface ContextsListMeta {
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+}
+
 export function toContextsListResource(
   rows: readonly ContextFileRowDto[],
+  meta?: ContextsListMeta,
 ): ContextsListResource {
+  const items = rows.map(toContextFileResource);
   return {
-    items: rows.map(toContextFileResource),
+    items,
+    total: meta?.total ?? items.length,
+    limit: meta?.limit ?? items.length,
+    offset: meta?.offset ?? 0,
+  };
+}
+
+export function toContextDownloadResource(
+  download: ContextDownloadDto,
+): ContextDownloadResource {
+  return {
+    url: download.url,
+    expires_in: download.expires_in,
+    file_name: download.file_name,
   };
 }
 
