@@ -36,7 +36,7 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
     <Sidebar
       variant="floating"
       collapsible="icon"
-      className="md:pr-0 [&_[data-slot=sidebar-inner]]:relative [&_[data-slot=sidebar-inner]]:rounded-lg [&_[data-slot=sidebar-inner]]:border [&_[data-slot=sidebar-inner]]:border-sidebar-border [&_[data-slot=sidebar-inner]]:bg-card [&_[data-slot=sidebar-inner]]:shadow-none [&_[data-slot=sidebar-inner]]:ring-0 [&_[data-slot=sidebar-inner]]:md:rounded-tr-none"
+      className="md:pr-0 [&_[data-slot=sidebar-inner]]:relative [&_[data-slot=sidebar-inner]]:rounded-lg [&_[data-slot=sidebar-inner]]:border [&_[data-slot=sidebar-inner]]:border-sidebar-border [&_[data-slot=sidebar-inner]]:bg-card [&_[data-slot=sidebar-inner]]:shadow-none [&_[data-slot=sidebar-inner]]:ring-0"
     >
       <SidebarHeader className="shrink-0 justify-center px-2.5 pt-2.5 pb-2">
         <WorkspaceSwitcher />

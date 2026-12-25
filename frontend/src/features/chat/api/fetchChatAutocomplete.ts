@@ -50,6 +50,7 @@ export async function fetchChatAutocomplete(
         }),
         workspaceId: params.workspaceId,
         signal: params.signal,
+        silent: true,
       },
     );
     if (params.signal?.aborted) {

@@ -1,4 +1,5 @@
 import { env } from '@/config/env';
+import { beginApiRequest, endApiRequest } from '@/lib/api-progress';
 import { supabase } from '@/lib/supabase';
 import type { ApiResponse } from '@/types/api';
 
@@ -12,6 +13,7 @@ export interface ApiRequestOptions {
   readonly credentials?: RequestCredentials;
   readonly workspaceId?: string | null;
   readonly skipWorkspaceHeader?: boolean;
+  readonly silent?: boolean;
 }
 
 export class ApiError extends Error {
@@ -199,69 +201,80 @@ export async function apiRequest<T>(
   }
 
   attachWorkspaceHeader(headers, normalizedPath, options);
-  const attachedSupabaseToken = await attachSupabaseSessionHeader(headers);
-
-  const init: RequestInit = {
-    method: options?.method ?? 'GET',
-    headers,
-  };
-
-  if (options?.body !== undefined) {
-    init.body = options.body;
+  const trackProgress = options?.silent !== true;
+  if (trackProgress) {
+    beginApiRequest();
   }
 
-  if (options?.signal !== undefined) {
-    init.signal = options.signal;
-  }
-
-  if (options?.credentials !== undefined) {
-    init.credentials = options.credentials;
-  }
-
-  let response = await executeFetch(requestUrl, init);
-
-  if (response.status === 401 && attachedSupabaseToken) {
-    const refreshedToken = await refreshSupabaseAccessToken();
-    if (refreshedToken !== null) {
-      headers.set('Authorization', `Bearer ${refreshedToken}`);
-      response = await executeFetch(requestUrl, { ...init, headers });
-    }
-  }
-
-  let payload: unknown;
   try {
-    payload = await response.json();
-  } catch (error: unknown) {
-    if (isAbortError(error)) {
-      throw error;
+    const attachedSupabaseToken = await attachSupabaseSessionHeader(headers);
+
+    const init: RequestInit = {
+      method: options?.method ?? 'GET',
+      headers,
+    };
+
+    if (options?.body !== undefined) {
+      init.body = options.body;
     }
 
-    throw new ApiError(
-      resolveHttpFallbackMessage(response, 'Invalid JSON response from server'),
-      response.status,
-      'INVALID_JSON',
-    );
-  }
+    if (options?.signal !== undefined) {
+      init.signal = options.signal;
+    }
 
-  if (!isApiEnvelope(payload)) {
-    throw new ApiError(
-      resolveHttpFallbackMessage(response, 'Invalid API response envelope'),
-      response.status,
-      'INVALID_ENVELOPE',
-    );
-  }
+    if (options?.credentials !== undefined) {
+      init.credentials = options.credentials;
+    }
 
-  if (!response.ok || !payload.success) {
-    throw new ApiError(payload.message, response.status, 'HTTP_ERROR');
-  }
+    let response = await executeFetch(requestUrl, init);
 
-  if (!isValidData(payload.data)) {
-    throw new ApiError(
-      'Response data failed runtime validation',
-      response.status,
-      'INVALID_DATA',
-    );
-  }
+    if (response.status === 401 && attachedSupabaseToken) {
+      const refreshedToken = await refreshSupabaseAccessToken();
+      if (refreshedToken !== null) {
+        headers.set('Authorization', `Bearer ${refreshedToken}`);
+        response = await executeFetch(requestUrl, { ...init, headers });
+      }
+    }
 
-  return payload.data;
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch (error: unknown) {
+      if (isAbortError(error)) {
+        throw error;
+      }
+
+      throw new ApiError(
+        resolveHttpFallbackMessage(response, 'Invalid JSON response from server'),
+        response.status,
+        'INVALID_JSON',
+      );
+    }
+
+    if (!isApiEnvelope(payload)) {
+      throw new ApiError(
+        resolveHttpFallbackMessage(response, 'Invalid API response envelope'),
+        response.status,
+        'INVALID_ENVELOPE',
+      );
+    }
+
+    if (!response.ok || !payload.success) {
+      throw new ApiError(payload.message, response.status, 'HTTP_ERROR');
+    }
+
+    if (!isValidData(payload.data)) {
+      throw new ApiError(
+        'Response data failed runtime validation',
+        response.status,
+        'INVALID_DATA',
+      );
+    }
+
+    return payload.data;
+  } finally {
+    if (trackProgress) {
+      endApiRequest();
+    }
+  }
 }

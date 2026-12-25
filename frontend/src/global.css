@@ -243,6 +243,13 @@
   html {
     @apply font-sans;
     font-size-adjust: from-font;
+    accent-color: var(--primary);
+  }
+  input,
+  textarea,
+  [contenteditable="true"],
+  .bricka-input {
+    caret-color: var(--primary);
   }
   button:not(:disabled),
   a[href],
@@ -266,6 +273,72 @@ html.theme-switching *,
 html.theme-switching *::before,
 html.theme-switching *::after {
   transition: none !important;
+}
+
+::selection {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+::-moz-selection {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+[data-slot="code-block"] ::selection,
+pre ::selection,
+code::selection,
+code ::selection,
+input::selection,
+textarea::selection,
+.bricka-input::selection,
+.bricka-input ::selection {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+[data-slot="code-block"] ::-moz-selection,
+pre ::-moz-selection,
+code::-moz-selection,
+code ::-moz-selection,
+input::-moz-selection,
+textarea::-moz-selection,
+.bricka-input::-moz-selection,
+.bricka-input ::-moz-selection {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.bg-primary::selection,
+.bg-primary *::selection,
+[data-slot="sidebar-menu-button"][data-active="true"]::selection,
+[data-slot="sidebar-menu-button"][data-active="true"] *::selection,
+[data-slot="sidebar-menu-button"][data-active=""]::selection,
+[data-slot="sidebar-menu-button"][data-active=""] *::selection,
+[data-slot="bubble"][data-variant="default"]::selection,
+[data-slot="bubble"][data-variant="default"] *::selection,
+[data-slot="badge"][data-variant="default"]::selection,
+[data-slot="badge"][data-variant="default"] *::selection,
+.bricka-submit:not(:disabled)::selection,
+.bricka-submit:not(:disabled) *::selection {
+  background-color: var(--primary-foreground);
+  color: var(--primary);
+}
+
+.bg-primary::-moz-selection,
+.bg-primary *::-moz-selection,
+[data-slot="sidebar-menu-button"][data-active="true"]::-moz-selection,
+[data-slot="sidebar-menu-button"][data-active="true"] *::-moz-selection,
+[data-slot="sidebar-menu-button"][data-active=""]::-moz-selection,
+[data-slot="sidebar-menu-button"][data-active=""] *::-moz-selection,
+[data-slot="bubble"][data-variant="default"]::-moz-selection,
+[data-slot="bubble"][data-variant="default"] *::-moz-selection,
+[data-slot="badge"][data-variant="default"]::-moz-selection,
+[data-slot="badge"][data-variant="default"] *::-moz-selection,
+.bricka-submit:not(:disabled)::-moz-selection,
+.bricka-submit:not(:disabled) *::-moz-selection {
+  background-color: var(--primary-foreground);
+  color: var(--primary);
 }
 
 ::view-transition {
@@ -798,8 +871,12 @@ html .bricka-menu[data-state='closed'] {
   }
 }
 
-.bricka-attachment {
+html .bricka-attachment {
   min-width: 0;
+  gap: 10px;
+  height: auto;
+  min-height: 48px;
+  padding: 8px 12px 8px 8px;
 }
 
 .bricka-attachment-body {
