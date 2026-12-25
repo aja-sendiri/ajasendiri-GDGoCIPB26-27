@@ -94,7 +94,12 @@ export function useGmailConnection(): UseGmailConnectionResult {
         result.status === 'already_queued'
           ? 'Sinkronisasi Gmail sedang berjalan'
           : 'Sinkronisasi Gmail dijadwalkan',
+        {
+          description:
+            'Pesan terbaru diproses di latar belakang dan waktu sync diperbarui setelah selesai.',
+        },
       );
+      setAttempt((current) => current + 1);
       return true;
     } catch (err: unknown) {
       toast.error(err instanceof ApiError ? err.message : 'Gagal menjadwalkan sinkronisasi Gmail.');

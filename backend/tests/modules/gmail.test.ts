@@ -156,6 +156,33 @@ describe('gmail connection', () => {
     });
   });
 
+  test('resets sync cursors when reconnecting with a different Google account', async () => {
+    const { rows, repo, google } = setup();
+    rows.set(USER_ID, {
+      email: 'akun-lama@example.com',
+      refresh_token_encrypted: encryptSecret('old-token'),
+      granted_scopes: [GMAIL_SEND_SCOPE, GMAIL_READONLY_SCOPE],
+      attachment_workspace_id: USER_ID,
+      sync_enabled: true,
+      last_synced_at: '2026-12-24T12:00:00.000Z',
+      last_history_id: '999',
+      last_sync_error: 'old error',
+      needs_reconnect: true,
+    });
+    const reconnected = await connectGmail(
+      USER_ID,
+      { code: 'code', state: createGmailState(USER_ID) },
+      repo,
+      google,
+    );
+    expect(reconnected.email).toBe('toko@example.com');
+    expect(reconnected.last_synced_at).toBeNull();
+    expect(reconnected.last_history_id).toBeNull();
+    expect(reconnected.last_sync_error).toBeNull();
+    expect(reconnected.needs_reconnect).toBe(false);
+    expect(reconnected.attachment_workspace_id).toBe(USER_ID);
+  });
+
   test('rejects forged, expired, and other users state', async () => {
     const { rows, repo, google } = setup();
     for (const state of [
@@ -174,7 +201,7 @@ describe('gmail connection', () => {
     const { rows, repo, google } = setup({ grant: null });
     await expect(
       connectGmail(USER_ID, { code: 'code', state: createGmailState(USER_ID) }, repo, google),
-    ).rejects.toThrow('izin mengirim email');
+    ).rejects.toThrow('izin mengirim serta membaca kotak masuk');
     expect(rows.size).toBe(0);
   });
 

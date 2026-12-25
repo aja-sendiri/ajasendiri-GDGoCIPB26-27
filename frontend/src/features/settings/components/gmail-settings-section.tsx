@@ -167,33 +167,37 @@ export function GmailSettingsSection() {
                 <div className="flex flex-col gap-4 rounded-lg border border-border p-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex flex-col gap-0.5">
-                      <span className="text-sm font-medium text-foreground">
-                        Sync otomatis tiap 10 menit
-                      </span>
+                      <label
+                        className={
+                          savingSettings || status.needs_reconnect
+                            ? 'flex min-h-11 cursor-not-allowed items-center justify-between gap-3 text-sm font-medium text-foreground sm:min-h-9 sm:justify-start'
+                            : 'flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-medium text-foreground sm:min-h-9 sm:justify-start'
+                        }
+                      >
+                        <span>Sync otomatis tiap 10 menit</span>
+                        <Switch
+                          checked={status.sync_enabled}
+                          disabled={savingSettings || status.needs_reconnect}
+                          onCheckedChange={handleSyncEnabledChange}
+                          aria-label="Aktifkan sync otomatis Gmail tiap 10 menit"
+                        />
+                      </label>
                       <p className="text-xs text-muted-foreground tabular-nums">
                         {status.last_synced_at !== null
                           ? `Terakhir disinkronkan: ${formatGmailTimestamp(status.last_synced_at)}`
                           : 'Belum pernah disinkronkan.'}
                       </p>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <Switch
-                        checked={status.sync_enabled}
-                        disabled={savingSettings || status.needs_reconnect}
-                        onCheckedChange={handleSyncEnabledChange}
-                        aria-label="Aktifkan sync otomatis Gmail tiap 10 menit"
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={syncing || status.needs_reconnect}
-                        onClick={() => void handleSyncClick()}
-                        className="min-h-11 sm:min-h-9"
-                      >
-                        <RefreshCwIcon className="size-4" />
-                        <span>{syncing ? 'Menjadwalkan...' : 'Sync sekarang'}</span>
-                      </Button>
-                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={syncing || status.needs_reconnect}
+                      onClick={() => void handleSyncClick()}
+                      className="min-h-11 shrink-0 sm:min-h-9"
+                    >
+                      <RefreshCwIcon className="size-4" />
+                      <span>{syncing ? 'Menjadwalkan...' : 'Sync sekarang'}</span>
+                    </Button>
                   </div>
 
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -208,7 +212,7 @@ export function GmailSettingsSection() {
                     </div>
                     <Select
                       value={selectedWorkspaceValue}
-                      disabled={savingSettings}
+                      disabled={savingSettings || status.needs_reconnect}
                       onValueChange={handleWorkspaceChange}
                     >
                       <SelectTrigger

@@ -94,20 +94,22 @@ export async function connectGmail(
   if (grant === null) {
     throw new AppException(
       400,
-      'Gmail belum terhubung. Ulangi dan pastikan izin mengirim email dicentang.',
+      'Gmail belum terhubung. Ulangi dan pastikan izin mengirim serta membaca kotak masuk dicentang.',
     );
   }
 
   const existing = await repo.find(userId);
   const canReadInbox = hasGmailReadonlyScope(grant.grantedScopes);
+  const sameAccount =
+    existing !== null && existing.email.toLowerCase() === grant.email.toLowerCase();
   const connection: GmailConnectionDto = {
     email: grant.email,
     refresh_token_encrypted: encryptSecret(grant.refreshToken),
     granted_scopes: grant.grantedScopes,
     attachment_workspace_id: existing?.attachment_workspace_id ?? null,
     sync_enabled: existing?.sync_enabled ?? false,
-    last_synced_at: existing?.last_synced_at ?? null,
-    last_history_id: existing?.last_history_id ?? null,
+    last_synced_at: sameAccount ? existing.last_synced_at : null,
+    last_history_id: sameAccount ? existing.last_history_id : null,
     last_sync_error: null,
     needs_reconnect: !canReadInbox,
   };

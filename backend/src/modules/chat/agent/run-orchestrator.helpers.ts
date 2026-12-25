@@ -1,6 +1,7 @@
 import type { ToolSet } from 'ai';
 import { z } from 'zod';
 import type { JobQueue } from '../../../jobs/job-queue.dto.js';
+import { getJobQueue } from '../../../jobs/job-queue.js';
 import type { ActionPolicyRepository, AgentMode } from '../chat-policies.dto.js';
 import { createAskUserTool, type AskUserPayload } from '../tools/ask-user.tool.js';
 import { createActionDraftTool } from '../tools/draft-tool.js';
@@ -43,6 +44,31 @@ export interface GmailToolsInput {
   readonly messagesRepo?: GmailMessagesRepository | undefined;
   readonly gmailRepo?: GmailRepository | undefined;
   readonly syncQueue?: GmailSyncQueue | undefined;
+}
+
+export function createDefaultGmailSyncQueue(
+  resolveQueue: () => Pick<JobQueue, 'enqueueSyncGmail'> = getJobQueue,
+): GmailSyncQueue {
+  return {
+    async enqueueSyncGmail(payload) {
+      const queue = resolveQueue();
+      if (queue.enqueueSyncGmail === undefined) {
+        throw new Error('sync_gmail queue adapter is not configured.');
+      }
+      return queue.enqueueSyncGmail(payload);
+    },
+  };
+}
+
+export function resolveDefaultGmailTools(
+  override?: GmailToolsInput,
+  resolveQueue: () => Pick<JobQueue, 'enqueueSyncGmail'> = getJobQueue,
+): Required<GmailToolsInput> {
+  return {
+    messagesRepo: override?.messagesRepo ?? supabaseGmailMessagesRepository,
+    gmailRepo: override?.gmailRepo ?? supabaseGmailRepository,
+    syncQueue: override?.syncQueue ?? createDefaultGmailSyncQueue(resolveQueue),
+  };
 }
 
 export interface BuildOrchestratorToolsInput {

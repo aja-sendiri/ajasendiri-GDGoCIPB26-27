@@ -6,8 +6,14 @@ import { getLanguageModel, toSanitizedAiException } from '../../../lib/ai.js';
 import { supabaseApprovalsRepository } from '../../approvals/approvals.service.js';
 import type { ActionPolicyRepository, AgentMode } from '../chat-policies.dto.js';
 import { defaultActionPolicyRepository } from '../chat-policies.repository.js';
-import { supabaseGmailMessagesRepository, supabaseGmailRepository } from '../../gmail/gmail.repository.js';
-import type { GmailToolsInput } from './run-orchestrator.helpers.js';
+import {
+  agentRunJobPayloadSchema,
+  buildOrchestratorTools,
+  clampMaxSteps,
+  recordRunFailure,
+  resolveDefaultGmailTools,
+  type GmailToolsInput,
+} from './run-orchestrator.helpers.js';
 import type { AskUserPayload } from '../tools/ask-user.tool.js';
 import type { FileContextRepository } from '../tools/file-context.dto.js';
 import { createSupabaseFileContextRepository } from '../tools/file-context.repository.js';
@@ -20,12 +26,6 @@ import { createSupabaseAgentRunRepository } from './agent.repository.js';
 import { buildAgentMessages, buildAgentSystemInstructions } from './prompts.js';
 import { createRunAbortGuard } from './run-abort-guard.js';
 import { generateAndPersistConversationTitle } from '../chat-title.service.js';
-import {
-  agentRunJobPayloadSchema,
-  buildOrchestratorTools,
-  clampMaxSteps,
-  recordRunFailure,
-} from './run-orchestrator.helpers.js';
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_CANCEL_POLL_INTERVAL_MS = 1_000;
@@ -170,9 +170,7 @@ export async function runAgentOrchestration(
       gmailSyncQueue: deps.gmailTools?.syncQueue,
       policyRepo: deps.policyRepo,
       jobQueue: deps.jobQueue,
-      onAskUserRequested: (payload) => {
-        askUserPayload = payload;
-      },
+      onAskUserRequested: (payload) => { askUserPayload = payload; },
       getCurrentStep: () => stepsUsed + 1,
     });
 
@@ -255,17 +253,12 @@ export async function runAgentOrchestration(
       parentSignal: abortGuard.signal,
     });
 
-    const completed = await deps.agentRepo.completeRun(
-      input.runId,
-      input.userId,
-      input.workspaceId,
-      {
-        assistant_message_id: assistantMessage.id,
-        steps_used: stepsUsed,
-        input_tokens: inputTokens,
-        output_tokens: outputTokens,
-      },
-    );
+    const completed = await deps.agentRepo.completeRun(input.runId, input.userId, input.workspaceId, {
+      assistant_message_id: assistantMessage.id,
+      steps_used: stepsUsed,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+    });
 
     if (!completed) {
       if (await deps.agentRepo.isRunCancelled(input.runId, input.userId, input.workspaceId)) {
@@ -274,18 +267,12 @@ export async function runAgentOrchestration(
       return { status: 'skipped', reason: 'run_state_changed' };
     }
 
-    await deps.agentRepo.appendEvent(
-      input.runId,
-      input.userId,
-      input.workspaceId,
-      'run_completed',
-      {
-        assistant_message_id: assistantMessage.id,
-        steps_used: stepsUsed,
-        input_tokens: inputTokens,
-        output_tokens: outputTokens,
-      },
-    );
+    await deps.agentRepo.appendEvent(input.runId, input.userId, input.workspaceId, 'run_completed', {
+      assistant_message_id: assistantMessage.id,
+      steps_used: stepsUsed,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+    });
 
     return { status: 'completed', stepsUsed, assistantMessageId: assistantMessage.id };
   } catch (error: unknown) {
@@ -319,10 +306,10 @@ export function createAgentRunJobHandler(
       approvals: supabaseApprovalsRepository,
     },
     fileRepo: deps?.fileRepo ?? createSupabaseFileContextRepository(),
-    gmailTools: deps?.gmailTools ?? {
-      messagesRepo: supabaseGmailMessagesRepository,
-      gmailRepo: supabaseGmailRepository,
-    },
+    gmailTools: resolveDefaultGmailTools(
+      deps?.gmailTools,
+      deps?.jobQueue !== undefined ? () => deps.jobQueue! : undefined,
+    ),
     policyRepo: deps?.policyRepo ?? defaultActionPolicyRepository,
     jobQueue: deps?.jobQueue,
     getModel: deps?.getModel ?? (() => getLanguageModel()),

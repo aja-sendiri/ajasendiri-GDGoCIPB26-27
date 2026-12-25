@@ -153,6 +153,7 @@ export const supabaseGmailMessagesRepository: GmailMessagesRepository = {
 
     const { data, error, count } = await builder
       .order('received_at', { ascending: false })
+      .order('id', { ascending: false })
       .range(query.offset, query.offset + query.limit - 1);
 
     if (error !== null) failQuery('list gmail messages', error.message);

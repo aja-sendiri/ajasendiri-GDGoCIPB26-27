@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import type { JobQueue } from '../../../src/jobs/job-queue.dto.js';
+import { resolveDefaultGmailTools } from '../../../src/modules/chat/agent/run-orchestrator.helpers.js';
 import { createGmailTools } from '../../../src/modules/chat/tools/gmail-tools.js';
 import type {
   GmailConnectionDto,
@@ -145,5 +147,70 @@ describe('gmail chat tools', () => {
       { toolCallId: 'tc-3', messages: [] },
     );
     expect(otherRes).toEqual({ ok: false, error: 'Pesan Gmail tidak ditemukan.' });
+  });
+
+  test('resolveDefaultGmailTools lazily wires syncQueue to trigger background refresh', async () => {
+    let enqueued = 0;
+    const fakeJobQueue: Pick<JobQueue, 'enqueueSyncGmail'> = {
+      async enqueueSyncGmail() {
+        enqueued += 1;
+        return {
+          job: {
+            id: 'job-default-1',
+            job_type: 'sync_gmail',
+            workspace_id: null,
+            payload: {},
+            idempotency_key: 'k-default',
+            status: 'queued',
+            attempts: 0,
+            max_attempts: 3,
+            run_after: '',
+            locked_at: null,
+            locked_until: null,
+            worker_id: null,
+            last_error: null,
+            created_at: '',
+            updated_at: '',
+          },
+          alreadyQueued: false,
+        };
+      },
+    };
+
+    const staleConnection: GmailConnectionDto = {
+      email: 'toko@example.com',
+      refresh_token_encrypted: 'enc',
+      granted_scopes: [GMAIL_SEND_SCOPE, GMAIL_READONLY_SCOPE],
+      attachment_workspace_id: null,
+      sync_enabled: true,
+      last_synced_at: null,
+      last_history_id: null,
+      last_sync_error: null,
+      needs_reconnect: false,
+    };
+    const gmailRepo: GmailRepository = {
+      find: async () => staleConnection,
+      save: async () => {},
+      updateSettings: async () => null,
+      remove: async () => {},
+    };
+
+    const resolved = resolveDefaultGmailTools(
+      { messagesRepo: makeMessagesRepo(), gmailRepo },
+      () => fakeJobQueue,
+    );
+    const tools = createGmailTools({
+      userId: USER_A,
+      messagesRepo: resolved.messagesRepo,
+      gmailRepo: resolved.gmailRepo,
+      syncQueue: resolved.syncQueue,
+    });
+
+    const result = await tools.list_gmail_messages.execute!(
+      { limit: 5 },
+      { toolCallId: 'tc-4', messages: [] },
+    );
+    expect(enqueued).toBe(1);
+    expect(result).toMatchObject({ ok: true, sync_refresh_queued: true });
   });
 });

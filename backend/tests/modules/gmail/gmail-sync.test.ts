@@ -364,4 +364,80 @@ describe('sync_gmail worker handler & attachment extraction', () => {
     });
     expect(reconnectMsg).toContain('Hubungkan ulang Gmail');
   });
+
+  test('rolls back uploaded storage and keeps original error when create fails', async () => {
+    const removed: string[] = [];
+    const contextsRepo: ContextsRepository = {
+      list: async () => [],
+      findById: async () => null,
+      findDuplicateByHash: async () => null,
+      create: async () => {
+        throw new Error('db insert boom');
+      },
+      deleteById: async () => false,
+      uploadToStorage: async () => {},
+      removeFromStorage: async (path) => {
+        removed.push(path);
+        throw new Error('cleanup failure');
+      },
+      recordAuditLog: async () => {},
+    };
+    const extractor = createContextAttachmentExtractor(contextsRepo);
+    const validTxt = new TextEncoder().encode('Data nota');
+    await expect(
+      extractor(
+        { gmailAttachmentId: 'a-rb', fileName: 'nota.txt', mimeType: 'text/plain', fileSize: validTxt.length },
+        validTxt,
+        USER_A,
+        WS_A,
+      ),
+    ).rejects.toThrow('db insert boom');
+    expect(removed.length).toBe(1);
+  });
+
+  test('does not record last_sync_error when aborted by shutdown signal', async () => {
+    const syncErrors: string[] = [];
+    const controller = new AbortController();
+    const conn: SyncGmailConnectionRecord = {
+      user_id: USER_A,
+      email: 'toko@example.com',
+      refresh_token_encrypted: 'enc',
+      granted_scopes: [GMAIL_SEND_SCOPE, GMAIL_READONLY_SCOPE],
+      attachment_workspace_id: null,
+      sync_enabled: true,
+      last_history_id: null,
+      needs_reconnect: false,
+    };
+    const repo: SyncGmailRepository = {
+      findConnection: async () => conn,
+      markSyncSuccess: async () => {},
+      markSyncError: async (_uid, msg) => void syncErrors.push(msg),
+      markReconnectRequired: async () => {},
+      upsertMessage: async () => MSG_ID_A,
+      findAttachment: async () => null,
+      upsertAttachment: async () => {},
+      updateProgress: async () => {},
+      listEligibleUsers: async () => [],
+    };
+    const handler = createSyncGmailJobHandler({
+      repo,
+      gmail: {
+        refreshAccessToken: async () => {
+          controller.abort(new Error('shutdown'));
+          throw new Error('aborted during refresh');
+        },
+        fetchMessageIds: async () => [],
+        fetchMessageDetail: async () => {
+          throw new Error('unreachable');
+        },
+        fetchAttachmentBytes: async () => new Uint8Array(),
+      },
+      decryptToken: () => 'plain',
+    });
+
+    await expect(
+      handler({ job: makeJob(USER_A), workerId: 'w-1', signal: controller.signal }),
+    ).rejects.toThrow('aborted during refresh');
+    expect(syncErrors).toEqual([]);
+  });
 });

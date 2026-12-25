@@ -90,14 +90,14 @@ export function createContextAttachmentExtractor(
 
     const storagePath = buildContextStoragePath(userId, workspaceId, attachment.fileName);
     await contextsRepo.uploadToStorage(storagePath, bytes, mimeType);
-    const parsed = await parseContextLocally({
-      sourceType,
-      fileName: attachment.fileName,
-      mimeType,
-      bytes,
-    });
 
     try {
+      const parsed = await parseContextLocally({
+        sourceType,
+        fileName: attachment.fileName,
+        mimeType,
+        bytes,
+      });
       const row = await contextsRepo.create({
         user_id: userId,
         workspace_id: workspaceId,
@@ -114,7 +114,7 @@ export function createContextAttachmentExtractor(
       });
       return { contextFileId: row.id, status: 'extracted' };
     } catch (error: unknown) {
-      await contextsRepo.removeFromStorage(storagePath);
+      await contextsRepo.removeFromStorage(storagePath).catch(() => undefined);
       throw error;
     }
   };
@@ -176,6 +176,9 @@ export function createSyncGmailJobHandler(deps: SyncGmailDependencies = {}): Job
       if (error instanceof GmailReconnectError) {
         await repo.markReconnectRequired(userId, error.message);
         return;
+      }
+      if (signal.aborted) {
+        throw error;
       }
       await repo.markSyncError(userId, sanitizeGmailSyncError(error));
       throw error;
@@ -265,6 +268,9 @@ export function createSyncGmailJobHandler(deps: SyncGmailDependencies = {}): Job
       if (error instanceof GmailReconnectError) {
         await repo.markReconnectRequired(userId, error.message);
         return;
+      }
+      if (signal.aborted) {
+        throw error;
       }
       await repo.markSyncError(userId, sanitizeGmailSyncError(error));
       throw error;
