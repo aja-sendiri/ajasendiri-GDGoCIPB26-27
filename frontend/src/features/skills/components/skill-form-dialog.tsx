@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,20 +17,18 @@ import {
   SKILL_ICON_ALLOWLIST,
   SKILL_INSTRUCTIONS_MAX,
   SKILL_NAME_MAX,
-  SKILL_NAME_MIN,
   SKILL_SLUG_MAX,
-  SKILL_SLUG_MIN,
-  SKILL_SLUG_REGEX,
-  buildDuplicateSkillSlug,
-  slugifySkillName,
   type CreateSkillPayload,
-  type SkillIconName,
   type SkillResource,
 } from '../types/schema';
+import {
+  useSkillFormDialog,
+  type SkillFormMode,
+} from '../hooks/useSkillFormDialog';
 import { SkillIcon } from './skill-icon';
 import { SKILL_ICON_META } from './skill-icon-meta';
 
-export type SkillFormMode = 'create' | 'edit' | 'duplicate';
+export type { SkillFormMode } from '../hooks/useSkillFormDialog';
 
 export interface SkillFormDialogProps {
   readonly open: boolean;
@@ -40,41 +38,6 @@ export interface SkillFormDialogProps {
   readonly serverError: string | null;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSubmit: (payload: CreateSkillPayload) => Promise<void>;
-}
-
-function getInitialValues(mode: SkillFormMode, skill: SkillResource | null) {
-  if (skill === null || mode === 'create') {
-    return {
-      name: '',
-      slug: '',
-      description: '',
-      icon: 'sparkles' as SkillIconName,
-      instructions: '',
-      isEnabled: true,
-      slugTouched: false,
-    };
-  }
-  if (mode === 'duplicate') {
-    const duplicateName = `${skill.name} (Salinan)`.slice(0, SKILL_NAME_MAX);
-    return {
-      name: duplicateName,
-      slug: buildDuplicateSkillSlug(skill.slug),
-      description: skill.description,
-      icon: skill.icon,
-      instructions: skill.instructions,
-      isEnabled: true,
-      slugTouched: true,
-    };
-  }
-  return {
-    name: skill.name,
-    slug: skill.slug,
-    description: skill.description,
-    icon: skill.icon,
-    instructions: skill.instructions,
-    isEnabled: skill.is_enabled,
-    slugTouched: true,
-  };
 }
 
 export function SkillFormDialog({
@@ -121,88 +84,29 @@ function SkillFormInner({
   onCancel,
   onSubmit,
 }: SkillFormInnerProps) {
-  const initial = getInitialValues(mode, initialSkill);
-  const [name, setName] = useState(initial.name);
-  const [slug, setSlug] = useState(initial.slug);
-  const [slugTouched, setSlugTouched] = useState(initial.slugTouched);
-  const [description, setDescription] = useState(initial.description);
-  const [icon, setIcon] = useState<SkillIconName>(initial.icon);
-  const [instructions, setInstructions] = useState(initial.instructions);
-  const [isEnabled, setIsEnabled] = useState(initial.isEnabled);
-  const [validationError, setValidationError] = useState<string | null>(null);
-
-  const isEdit = mode === 'edit';
-  const title =
-    mode === 'edit'
-      ? 'Ubah Skill'
-      : mode === 'duplicate'
-        ? 'Duplikat Skill'
-        : 'Tambah Skill Baru';
-  const descriptionText =
-    mode === 'edit'
-      ? 'Perbarui detail dan instruksi skill kustom pada workspace ini.'
-      : 'Buat instruksi khusus yang bisa dipanggil lewat tanda "/" di Chat AI.';
-
-  const handleNameChange = (value: string) => {
-    setName(value);
-    if (!slugTouched) {
-      setSlug(slugifySkillName(value));
-    }
-    setValidationError(null);
-  };
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmedName = name.trim();
-    const normalizedSlug = slug.trim().toLowerCase();
-    const trimmedDescription = description.trim();
-    const trimmedInstructions = instructions.trim();
-
-    if (trimmedName.length < SKILL_NAME_MIN || trimmedName.length > SKILL_NAME_MAX) {
-      setValidationError(`Nama skill harus antara ${SKILL_NAME_MIN} sampai ${SKILL_NAME_MAX} karakter.`);
-      return;
-    }
-    if (
-      normalizedSlug.length < SKILL_SLUG_MIN ||
-      normalizedSlug.length > SKILL_SLUG_MAX ||
-      !SKILL_SLUG_REGEX.test(normalizedSlug)
-    ) {
-      setValidationError('Slug harus 2 sampai 40 karakter huruf kecil, angka, atau tanda hubung.');
-      return;
-    }
-    if (trimmedDescription.length > SKILL_DESCRIPTION_MAX) {
-      setValidationError(`Deskripsi maksimal ${SKILL_DESCRIPTION_MAX} karakter.`);
-      return;
-    }
-    if (trimmedInstructions.length === 0 || trimmedInstructions.length > SKILL_INSTRUCTIONS_MAX) {
-      setValidationError(`Instruksi harus antara 1 sampai ${SKILL_INSTRUCTIONS_MAX} karakter.`);
-      return;
-    }
-
-    setValidationError(null);
-    await onSubmit({
-      name: trimmedName,
-      slug: normalizedSlug,
-      description: trimmedDescription,
-      icon,
-      instructions: trimmedInstructions,
-      is_enabled: isEnabled,
-    });
-  };
-
-  const activeError = validationError ?? serverError;
+  const form = useSkillFormDialog({
+    mode,
+    initialSkill,
+    serverError,
+    onSubmit,
+  });
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="grid gap-4">
+    <form onSubmit={(event) => void form.handleSubmit(event)} className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{descriptionText}</DialogDescription>
+        <DialogTitle>{form.title}</DialogTitle>
+        <DialogDescription>{form.descriptionText}</DialogDescription>
       </DialogHeader>
 
-      {activeError !== null ? (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
-          {activeError}
-        </p>
+      {form.activeError !== null ? (
+        <Alert
+          variant="destructive"
+          className="border-destructive/30 bg-destructive/10 px-3 py-2"
+        >
+          <AlertDescription className="text-xs font-medium text-destructive">
+            {form.activeError}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       <div className="grid gap-1.5">
@@ -211,10 +115,10 @@ function SkillFormInner({
         </label>
         <Input
           id="skill-name"
-          value={name}
+          value={form.name}
           maxLength={SKILL_NAME_MAX}
           placeholder="Contoh: Rekap Margin Mingguan"
-          onChange={(event) => handleNameChange(event.target.value)}
+          onChange={(event) => form.handleNameChange(event.target.value)}
           className="min-h-11 sm:min-h-9"
           required
         />
@@ -230,14 +134,10 @@ function SkillFormInner({
           </span>
           <Input
             id="skill-slug"
-            value={slug}
+            value={form.slug}
             maxLength={SKILL_SLUG_MAX}
             placeholder="rekap-margin"
-            onChange={(event) => {
-              setSlugTouched(true);
-              setSlug(event.target.value.toLowerCase());
-              setValidationError(null);
-            }}
+            onChange={(event) => form.handleSlugChange(event.target.value)}
             className="min-h-11 sm:min-h-9"
             required
           />
@@ -253,10 +153,10 @@ function SkillFormInner({
         </label>
         <Input
           id="skill-description"
-          value={description}
+          value={form.description}
           maxLength={SKILL_DESCRIPTION_MAX}
           placeholder="Ringkas kapan skill ini digunakan."
-          onChange={(event) => setDescription(event.target.value)}
+          onChange={(event) => form.setDescription(event.target.value)}
           className="min-h-11 sm:min-h-9"
         />
       </div>
@@ -265,25 +165,27 @@ function SkillFormInner({
         <legend className="text-sm font-medium text-foreground">Ikon</legend>
         <div className="grid grid-cols-6 gap-2">
           {SKILL_ICON_ALLOWLIST.map((iconName) => {
-            const selected = icon === iconName;
+            const selected = form.icon === iconName;
             const meta = SKILL_ICON_META[iconName];
             return (
-              <button
+              <Button
                 key={iconName}
                 type="button"
+                variant="outline"
+                size="icon"
                 aria-label={meta.label}
                 aria-pressed={selected}
                 title={meta.label}
-                onClick={() => setIcon(iconName)}
+                onClick={() => form.setIcon(iconName)}
                 className={cn(
-                  'flex min-h-11 cursor-pointer items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9',
+                  'min-h-11 w-full cursor-pointer sm:min-h-9',
                   selected
-                    ? 'border-primary bg-accent text-accent-foreground'
-                    : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
+                    ? 'border-primary bg-accent text-accent-foreground hover:bg-accent hover:text-accent-foreground dark:border-primary dark:bg-accent dark:hover:bg-accent dark:hover:text-accent-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground dark:border-border dark:bg-card dark:hover:bg-muted dark:hover:text-foreground',
                 )}
               >
                 <SkillIcon name={iconName} className="size-4" />
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -295,19 +197,16 @@ function SkillFormInner({
             Instruksi skill
           </label>
           <span className="text-xs tabular-nums text-muted-foreground">
-            {instructions.length}/{SKILL_INSTRUCTIONS_MAX}
+            {form.instructions.length}/{SKILL_INSTRUCTIONS_MAX}
           </span>
         </div>
         <Textarea
           id="skill-instructions"
-          value={instructions}
+          value={form.instructions}
           maxLength={SKILL_INSTRUCTIONS_MAX}
           rows={5}
           placeholder="Tulis panduan kerja untuk Artha AI. Aturan keamanan dan persetujuan tetap berlaku."
-          onChange={(event) => {
-            setInstructions(event.target.value);
-            setValidationError(null);
-          }}
+          onChange={(event) => form.handleInstructionsChange(event.target.value)}
           className="resize-y"
           required
         />
@@ -324,8 +223,8 @@ function SkillFormInner({
         </div>
         <Switch
           id="skill-enabled"
-          checked={isEnabled}
-          onCheckedChange={setIsEnabled}
+          checked={form.isEnabled}
+          onCheckedChange={form.setIsEnabled}
         />
       </div>
 
@@ -340,7 +239,7 @@ function SkillFormInner({
           Batal
         </Button>
         <Button type="submit" disabled={isSaving} className="min-h-11 sm:min-h-9">
-          {isSaving ? 'Menyimpan...' : isEdit ? 'Simpan Perubahan' : 'Simpan Skill'}
+          {isSaving ? 'Menyimpan...' : form.isEdit ? 'Simpan Perubahan' : 'Simpan Skill'}
         </Button>
       </DialogFooter>
     </form>

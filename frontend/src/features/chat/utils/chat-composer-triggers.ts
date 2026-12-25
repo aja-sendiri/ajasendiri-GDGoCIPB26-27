@@ -56,7 +56,7 @@ function toSkillContextItem(skill: SkillResource): ContextItem<SkillTokenData> {
 
 function readSkillIcon(item: ContextItem): SkillIconName {
   const parsed = skillTokenDataSchema.safeParse(item.data);
-  return parsed.success ? parsed.data.icon : 'sparkles';
+  return parsed.success ? parsed.data.icon : 'wrench';
 }
 
 export function createSlashCommandTrigger(params: {

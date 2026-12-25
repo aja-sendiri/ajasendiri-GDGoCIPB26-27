@@ -11,6 +11,7 @@ import {
   SettingsIcon,
   SparklesIcon,
   UsersIcon,
+  WrenchIcon,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -26,7 +27,8 @@ export type SidebarIconName =
   | 'message-square'
   | 'settings'
   | 'folder'
-  | 'sparkles';
+  | 'sparkles'
+  | 'wrench';
 
 export type SidebarBadgeKey = 'pendingApprovals';
 
@@ -52,6 +54,7 @@ export const SIDEBAR_ICON_MAP: Record<SidebarIconName, LucideIcon> = {
   settings: SettingsIcon,
   folder: FolderIcon,
   sparkles: SparklesIcon,
+  wrench: WrenchIcon,
 };
 
 export const SIDEBAR_NAV_ITEMS: readonly SidebarNavItem[] = [
@@ -88,7 +91,7 @@ export const SIDEBAR_NAV_ITEMS: readonly SidebarNavItem[] = [
     id: 'skills',
     label: 'Skills',
     path: '/skills',
-    icon: 'sparkles',
+    icon: 'wrench',
     order: 5,
   },
 ];

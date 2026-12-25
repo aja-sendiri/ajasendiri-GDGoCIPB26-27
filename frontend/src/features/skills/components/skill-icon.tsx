@@ -7,7 +7,7 @@ export interface SkillIconProps {
 }
 
 export function SkillIcon({ name, className }: SkillIconProps) {
-  const entry = SKILL_ICON_META[name] ?? SKILL_ICON_META.sparkles;
+  const entry = SKILL_ICON_META[name] ?? SKILL_ICON_META.wrench;
   const Icon = entry.Icon;
   return <Icon className={className} aria-hidden="true" />;
 }
