@@ -12,6 +12,7 @@ import {
   parseListSkillsQuery,
   parseUpdateSkillRequest,
 } from '../../../src/modules/skills/skills.request.js';
+import { throwSanitizedSkillsDbError } from '../../../src/modules/skills/skills.repository.js';
 import { toSkillResource } from '../../../src/modules/skills/skills.resource.js';
 import {
   createSkill,
@@ -349,5 +350,53 @@ describe('skills request validation', () => {
 
     const badQueryRes = await app.request('/skills?enabled=maybe');
     expect(badQueryRes.status).toBe(400);
+  });
+
+  test('returns Indonesian 500 messages and logs structured errors without raw details', async () => {
+    const logged: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map((arg) => String(arg)).join(' '));
+    };
+
+    try {
+      expect(() =>
+        throwSanitizedSkillsDbError(
+          'listAccessible',
+          { code: '42P01', message: 'secret table details' },
+          'Gagal memuat daftar skill.',
+        ),
+      ).toThrow('Gagal memuat daftar skill.');
+
+      const repo = createInMemorySkillsRepo([BUILTIN_STOK]);
+      repo.createCustom = async () => {
+        throw { code: 'XX000', message: 'raw pg failure' };
+      };
+      await expect(
+        createSkill(
+          USER_A,
+          WS_1,
+          {
+            slug: 'baru',
+            name: 'Baru',
+            description: '',
+            icon: 'sparkles',
+            instructions: 'Instruksi.',
+            is_enabled: true,
+          },
+          repo,
+        ),
+      ).rejects.toMatchObject({
+        statusCode: 500,
+        message: 'Gagal menyimpan skill.',
+      });
+    } finally {
+      console.error = originalError;
+    }
+
+    expect(logged.join(' ')).not.toContain('secret table details');
+    expect(logged.join(' ')).not.toContain('raw pg failure');
+    expect(logged.join(' ')).toContain('skills_repository');
+    expect(logged.join(' ')).toContain('skills_service');
   });
 });

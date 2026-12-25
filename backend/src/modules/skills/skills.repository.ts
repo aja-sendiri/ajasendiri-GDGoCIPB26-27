@@ -13,10 +13,29 @@ const chatMessageSkillLinkRowSchema = z.object({
   skill_id: z.string(),
 });
 
+export function throwSanitizedSkillsDbError(
+  operation: string,
+  error: { readonly code?: string | undefined; readonly message: string },
+  publicMessage: string,
+): never {
+  console.error(
+    JSON.stringify({
+      scope: 'skills_repository',
+      operation,
+      code: error.code ?? null,
+    }),
+  );
+  throw new AppException(500, publicMessage);
+}
+
 function parseSkillRows(data: unknown): SkillRecord[] {
   const parsed = z.array(skillRowSchema).safeParse(data ?? []);
   if (!parsed.success) {
-    throw new AppException(500, 'Database rows for skills failed validation.');
+    throwSanitizedSkillsDbError(
+      'parseSkillRows',
+      { code: 'ZOD_VALIDATION', message: 'invalid skill rows' },
+      'Data skill tidak valid.',
+    );
   }
   return parsed.data;
 }
@@ -24,7 +43,11 @@ function parseSkillRows(data: unknown): SkillRecord[] {
 function parseSingleSkillRow(data: unknown): SkillRecord {
   const parsed = skillRowSchema.safeParse(data);
   if (!parsed.success) {
-    throw new AppException(500, 'Database row for skills failed validation.');
+    throwSanitizedSkillsDbError(
+      'parseSingleSkillRow',
+      { code: 'ZOD_VALIDATION', message: 'invalid skill row' },
+      'Data skill tidak valid.',
+    );
   }
   return parsed.data;
 }
@@ -48,8 +71,9 @@ export const defaultSkillsRepository: SkillsRepository = {
         .order('updated_at', { ascending: false }),
     ]);
 
-    if (builtinRes.error !== null || customRes.error !== null) {
-      throw new AppException(500, 'Failed to list skills.');
+    const dbError = builtinRes.error ?? customRes.error;
+    if (dbError !== null) {
+      throwSanitizedSkillsDbError('listAccessible', dbError, 'Gagal memuat daftar skill.');
     }
 
     return [...parseSkillRows(builtinRes.data), ...parseSkillRows(customRes.data)];
@@ -66,7 +90,7 @@ export const defaultSkillsRepository: SkillsRepository = {
       .maybeSingle();
 
     if (builtinRes.error !== null) {
-      throw new AppException(500, 'Failed to read skill.');
+      throwSanitizedSkillsDbError('findByIdForAccess.builtin', builtinRes.error, 'Gagal memuat detail skill.');
     }
     if (builtinRes.data !== null) {
       return parseSingleSkillRow(builtinRes.data);
@@ -82,7 +106,7 @@ export const defaultSkillsRepository: SkillsRepository = {
       .maybeSingle();
 
     if (customRes.error !== null) {
-      throw new AppException(500, 'Failed to read skill.');
+      throwSanitizedSkillsDbError('findByIdForAccess.custom', customRes.error, 'Gagal memuat detail skill.');
     }
     if (customRes.data === null) {
       return null;
@@ -102,7 +126,7 @@ export const defaultSkillsRepository: SkillsRepository = {
       .maybeSingle();
 
     if (error !== null) {
-      throw new AppException(500, 'Failed to check built-in skill slug.');
+      throwSanitizedSkillsDbError('findBuiltinBySlug', error, 'Gagal memeriksa slug skill bawaan.');
     }
     return data !== null ? parseSingleSkillRow(data) : null;
   },
@@ -119,7 +143,11 @@ export const defaultSkillsRepository: SkillsRepository = {
       .maybeSingle();
 
     if (error !== null) {
-      throw new AppException(500, 'Failed to check workspace skill slug.');
+      throwSanitizedSkillsDbError(
+        'findCustomBySlug',
+        error,
+        'Gagal memeriksa slug skill di workspace ini.',
+      );
     }
     return data !== null ? parseSingleSkillRow(data) : null;
   },
@@ -198,7 +226,7 @@ export const defaultSkillsRepository: SkillsRepository = {
       .select('id');
 
     if (error !== null) {
-      throw new AppException(500, 'Failed to delete skill.');
+      throwSanitizedSkillsDbError('deleteCustom', error, 'Gagal menghapus skill.');
     }
     return Array.isArray(data) && data.length > 0;
   },
@@ -211,7 +239,11 @@ export const defaultSkillsRepository: SkillsRepository = {
       .eq('message_id', messageId);
 
     if (linksRes.error !== null) {
-      throw new AppException(500, 'Failed to load message skills.');
+      throwSanitizedSkillsDbError(
+        'listEnabledSkillsByMessageId.links',
+        linksRes.error,
+        'Gagal memuat skill pada pesan.',
+      );
     }
 
     const parsedLinks = z
@@ -240,8 +272,13 @@ export const defaultSkillsRepository: SkillsRepository = {
         .in('id', orderedIds),
     ]);
 
-    if (builtinRes.error !== null || customRes.error !== null) {
-      throw new AppException(500, 'Failed to load skill instructions.');
+    const dbError = builtinRes.error ?? customRes.error;
+    if (dbError !== null) {
+      throwSanitizedSkillsDbError(
+        'listEnabledSkillsByMessageId.skills',
+        dbError,
+        'Gagal memuat instruksi skill.',
+      );
     }
 
     const byId = new Map<string, SkillPromptEntry>();
