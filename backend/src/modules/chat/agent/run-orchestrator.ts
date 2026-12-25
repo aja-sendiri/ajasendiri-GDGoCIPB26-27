@@ -26,6 +26,8 @@ import {
   clampMaxSteps,
   loadActiveSkillsForMessage,
   recordRunFailure,
+  resolveDefaultGmailTools,
+  type GmailToolsInput,
 } from './run-orchestrator.helpers.js';
 
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -36,6 +38,7 @@ export interface AgentOrchestratorDependencies {
   readonly agentRepo: AgentRunRepository;
   readonly readRepos: ReadToolsRepositories;
   readonly fileRepo?: FileContextRepository | undefined;
+  readonly gmailTools?: GmailToolsInput | undefined;
   readonly policyRepo?: Pick<ActionPolicyRepository, 'isActionAllowed'> | undefined;
   readonly skillsRepo?: Pick<SkillsRepository, 'listEnabledSkillsByMessageId'> | undefined;
   readonly jobQueue?: JobQueue | undefined;
@@ -147,11 +150,12 @@ export async function runAgentOrchestration(
       agentRepo: deps.agentRepo,
       readRepos: deps.readRepos,
       fileRepo: deps.fileRepo,
+      gmailMessagesRepo: deps.gmailTools?.messagesRepo,
+      gmailRepo: deps.gmailTools?.gmailRepo,
+      gmailSyncQueue: deps.gmailTools?.syncQueue,
       policyRepo: deps.policyRepo,
       jobQueue: deps.jobQueue,
-      onAskUserRequested: (payload) => {
-        askUserPayload = payload;
-      },
+      onAskUserRequested: (payload) => { askUserPayload = payload; },
       getCurrentStep: () => stepsUsed + 1,
     });
 
@@ -240,17 +244,12 @@ export async function runAgentOrchestration(
       parentSignal: abortGuard.signal,
     });
 
-    const completed = await deps.agentRepo.completeRun(
-      input.runId,
-      input.userId,
-      input.workspaceId,
-      {
-        assistant_message_id: assistantMessage.id,
-        steps_used: stepsUsed,
-        input_tokens: inputTokens,
-        output_tokens: outputTokens,
-      },
-    );
+    const completed = await deps.agentRepo.completeRun(input.runId, input.userId, input.workspaceId, {
+      assistant_message_id: assistantMessage.id,
+      steps_used: stepsUsed,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+    });
 
     if (!completed) {
       if (await deps.agentRepo.isRunCancelled(input.runId, input.userId, input.workspaceId)) {
@@ -259,18 +258,12 @@ export async function runAgentOrchestration(
       return { status: 'skipped', reason: 'run_state_changed' };
     }
 
-    await deps.agentRepo.appendEvent(
-      input.runId,
-      input.userId,
-      input.workspaceId,
-      'run_completed',
-      {
-        assistant_message_id: assistantMessage.id,
-        steps_used: stepsUsed,
-        input_tokens: inputTokens,
-        output_tokens: outputTokens,
-      },
-    );
+    await deps.agentRepo.appendEvent(input.runId, input.userId, input.workspaceId, 'run_completed', {
+      assistant_message_id: assistantMessage.id,
+      steps_used: stepsUsed,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+    });
 
     return { status: 'completed', stepsUsed, assistantMessageId: assistantMessage.id };
   } catch (error: unknown) {
@@ -304,6 +297,10 @@ export function createAgentRunJobHandler(
       approvals: supabaseApprovalsRepository,
     },
     fileRepo: deps?.fileRepo ?? createSupabaseFileContextRepository(),
+    gmailTools: resolveDefaultGmailTools(
+      deps?.gmailTools,
+      deps?.jobQueue !== undefined ? () => deps.jobQueue! : undefined,
+    ),
     policyRepo: deps?.policyRepo ?? defaultActionPolicyRepository,
     skillsRepo: deps?.skillsRepo ?? defaultSkillsRepository,
     jobQueue: deps?.jobQueue,

@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { app } from '../../src/app.js';
 import { env } from '../../src/config/env.js';
 import { decryptSecret, encryptSecret } from '../../src/lib/crypto.js';
-import { exchangeGoogleCode, GmailReconnectError } from '../../src/lib/google-oauth.js';
+import {
+  exchangeGoogleCode,
+  GMAIL_READONLY_SCOPE,
+  GMAIL_SEND_SCOPE,
+  GmailReconnectError,
+} from '../../src/lib/google-oauth.js';
 import { sendEmail } from '../../src/lib/mailer.js';
 import type {
   GmailConnectionDto,
@@ -19,7 +24,6 @@ import {
 
 const USER_ID = '00000000-0000-4000-8000-00000000000a';
 const OTHER_USER_ID = '00000000-0000-4000-8000-00000000000b';
-const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 const originalEnv = { ...env };
 const originalFetch = globalThis.fetch;
 
@@ -37,7 +41,9 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-function setup(options: { grant?: null; revokeError?: Error } = {}) {
+function setup(
+  options: { grant?: null; grantedScopes?: readonly string[]; revokeError?: Error } = {},
+) {
   const rows = new Map<string, GmailConnectionDto>();
   const revoked: string[] = [];
   const repo: GmailRepository = {
@@ -45,13 +51,34 @@ function setup(options: { grant?: null; revokeError?: Error } = {}) {
     async save(userId, connection) {
       rows.set(userId, connection);
     },
+    async updateSettings(userId, settings) {
+      const existing = rows.get(userId);
+      if (existing === undefined) return null;
+      const updated: GmailConnectionDto = {
+        ...existing,
+        attachment_workspace_id:
+          settings.attachment_workspace_id !== undefined
+            ? settings.attachment_workspace_id
+            : existing.attachment_workspace_id,
+        sync_enabled:
+          settings.sync_enabled !== undefined ? settings.sync_enabled : existing.sync_enabled,
+      };
+      rows.set(userId, updated);
+      return updated;
+    },
     async remove(userId) {
       rows.delete(userId);
     },
   };
   const google: GoogleClient = {
     exchangeCode: async () =>
-      options.grant === null ? null : { email: 'toko@example.com', refreshToken: 'refresh-1' },
+      options.grant === null
+        ? null
+        : {
+            email: 'toko@example.com',
+            refreshToken: 'refresh-1',
+            grantedScopes: options.grantedScopes ?? [GMAIL_SEND_SCOPE, GMAIL_READONLY_SCOPE],
+          },
     async revokeToken(token) {
       if (options.revokeError !== undefined) throw options.revokeError;
       revoked.push(token);
@@ -80,10 +107,12 @@ function idToken(claims: Record<string, unknown>): string {
 }
 
 describe('gmail connection', () => {
-  test('builds a Google URL that only asks to send email', () => {
+  test('builds a Google URL requesting send and readonly scopes', () => {
     const url = new URL(createGmailAuthUrl(USER_ID));
     expect(url.host).toBe('accounts.google.com');
-    expect(url.searchParams.get('scope')).toBe(`openid email ${SEND_SCOPE}`);
+    expect(url.searchParams.get('scope')).toBe(
+      `openid email ${GMAIL_SEND_SCOPE} ${GMAIL_READONLY_SCOPE}`,
+    );
     expect(url.searchParams.get('access_type')).toBe('offline');
     expect(url.searchParams.get('redirect_uri')).toBe('http://localhost:5173/settings/gmail');
   });
@@ -102,7 +131,56 @@ describe('gmail connection', () => {
     expect(toGmailStatusResource(connection, true)).toEqual({
       available: true,
       email: 'toko@example.com',
+      can_read_inbox: true,
+      needs_reconnect: false,
+      granted_scopes: [GMAIL_SEND_SCOPE, GMAIL_READONLY_SCOPE],
+      attachment_workspace_id: null,
+      sync_enabled: false,
+      last_synced_at: null,
+      last_sync_error: null,
     });
+  });
+
+  test('marks legacy send-only connection as needs_reconnect and can_read_inbox false', async () => {
+    const { repo, google } = setup({ grantedScopes: [GMAIL_SEND_SCOPE] });
+    const connection = await connectGmail(
+      USER_ID,
+      { code: 'code', state: createGmailState(USER_ID) },
+      repo,
+      google,
+    );
+    expect(toGmailStatusResource(connection, true)).toMatchObject({
+      email: 'toko@example.com',
+      can_read_inbox: false,
+      needs_reconnect: true,
+    });
+  });
+
+  test('resets sync cursors when reconnecting with a different Google account', async () => {
+    const { rows, repo, google } = setup();
+    rows.set(USER_ID, {
+      email: 'akun-lama@example.com',
+      refresh_token_encrypted: encryptSecret('old-token'),
+      granted_scopes: [GMAIL_SEND_SCOPE, GMAIL_READONLY_SCOPE],
+      attachment_workspace_id: USER_ID,
+      sync_enabled: true,
+      last_synced_at: '2026-12-24T12:00:00.000Z',
+      last_history_id: '999',
+      last_sync_error: 'old error',
+      needs_reconnect: true,
+    });
+    const reconnected = await connectGmail(
+      USER_ID,
+      { code: 'code', state: createGmailState(USER_ID) },
+      repo,
+      google,
+    );
+    expect(reconnected.email).toBe('toko@example.com');
+    expect(reconnected.last_synced_at).toBeNull();
+    expect(reconnected.last_history_id).toBeNull();
+    expect(reconnected.last_sync_error).toBeNull();
+    expect(reconnected.needs_reconnect).toBe(false);
+    expect(reconnected.attachment_workspace_id).toBe(USER_ID);
   });
 
   test('rejects forged, expired, and other users state', async () => {
@@ -123,7 +201,7 @@ describe('gmail connection', () => {
     const { rows, repo, google } = setup({ grant: null });
     await expect(
       connectGmail(USER_ID, { code: 'code', state: createGmailState(USER_ID) }, repo, google),
-    ).rejects.toThrow('izin mengirim email');
+    ).rejects.toThrow('izin mengirim serta membaca kotak masuk');
     expect(rows.size).toBe(0);
   });
 
@@ -135,6 +213,13 @@ describe('gmail connection', () => {
       rows.set(USER_ID, {
         email: 'toko@example.com',
         refresh_token_encrypted: encryptSecret('refresh-1'),
+        granted_scopes: [GMAIL_SEND_SCOPE, GMAIL_READONLY_SCOPE],
+        attachment_workspace_id: null,
+        sync_enabled: false,
+        last_synced_at: null,
+        last_history_id: null,
+        last_sync_error: null,
+        needs_reconnect: false,
       });
       await disconnectGmail(USER_ID, repo, google);
       expect(rows.size).toBe(0);
@@ -142,12 +227,16 @@ describe('gmail connection', () => {
     }
   });
 
-  test('requires a signed-in user', async () => {
+  test('requires a signed-in user for all gmail routes', async () => {
     for (const [method, path] of [
       ['GET', '/api/gmail'],
       ['POST', '/api/gmail/auth-url'],
       ['POST', '/api/gmail/connect'],
       ['DELETE', '/api/gmail'],
+      ['PATCH', '/api/gmail/settings'],
+      ['POST', '/api/gmail/sync'],
+      ['GET', '/api/gmail/messages'],
+      ['GET', `/api/gmail/messages/${USER_ID}`],
     ] as const) {
       expect((await app.request(path, { method })).status).toBe(401);
     }
@@ -155,16 +244,21 @@ describe('gmail connection', () => {
 });
 
 describe('google client', () => {
-  test('rejects a grant without the send permission', async () => {
+  test('rejects a grant without send scope and returns granted scopes', async () => {
     const id_token = idToken({ email: 'toko@example.com', email_verified: true });
     stubFetch([
       Response.json({ refresh_token: 'refresh-1', id_token, scope: 'openid email' }),
-      Response.json({ refresh_token: 'refresh-1', id_token, scope: `openid email ${SEND_SCOPE}` }),
+      Response.json({
+        refresh_token: 'refresh-1',
+        id_token,
+        scope: `openid email ${GMAIL_SEND_SCOPE} ${GMAIL_READONLY_SCOPE}`,
+      }),
     ]);
     expect(await exchangeGoogleCode('code')).toBeNull();
     expect(await exchangeGoogleCode('code')).toEqual({
       email: 'toko@example.com',
       refreshToken: 'refresh-1',
+      grantedScopes: ['openid', 'email', GMAIL_SEND_SCOPE, GMAIL_READONLY_SCOPE],
     });
   });
 

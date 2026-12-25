@@ -4,7 +4,8 @@ import { env } from '../config/env.js';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 const SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
-const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+export const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+export const GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const TIMEOUT_MS = 30_000;
 
 const codeResponseSchema = z.object({
@@ -27,6 +28,11 @@ export class GmailReconnectError extends Error {
 export interface GoogleGrant {
   readonly email: string;
   readonly refreshToken: string;
+  readonly grantedScopes: readonly string[];
+}
+
+export function hasGmailReadonlyScope(scopes: readonly string[]): boolean {
+  return scopes.includes(GMAIL_READONLY_SCOPE);
 }
 
 export function isGoogleConfigured(): boolean {
@@ -43,7 +49,7 @@ export function buildGoogleAuthUrl(state: string): string {
     client_id: env.googleClientId,
     redirect_uri: redirectUri(),
     response_type: 'code',
-    scope: `openid email ${SEND_SCOPE}`,
+    scope: `openid email ${GMAIL_SEND_SCOPE} ${GMAIL_READONLY_SCOPE}`,
     access_type: 'offline',
     prompt: 'consent select_account',
     state,
@@ -70,13 +76,17 @@ export async function exchangeGoogleCode(code: string): Promise<GoogleGrant | nu
   if (!response.ok) return null;
 
   const token = codeResponseSchema.safeParse(await response.json());
-  if (!token.success || !token.data.scope.split(' ').includes(SEND_SCOPE)) return null;
+  if (!token.success) return null;
+  const grantedScopes = Array.from(
+    new Set(token.data.scope.split(/\s+/).filter((scope) => scope !== '')),
+  );
+  if (!grantedScopes.includes(GMAIL_SEND_SCOPE)) return null;
 
   const encodedClaims = token.data.id_token.split('.')[1] ?? '';
   const claims = idTokenClaimsSchema.parse(
     JSON.parse(Buffer.from(encodedClaims, 'base64url').toString('utf8')),
   );
-  return { email: claims.email, refreshToken: token.data.refresh_token };
+  return { email: claims.email, refreshToken: token.data.refresh_token, grantedScopes };
 }
 
 export async function revokeGoogleToken(refreshToken: string): Promise<void> {
@@ -84,7 +94,7 @@ export async function revokeGoogleToken(refreshToken: string): Promise<void> {
   if (!response.ok) throw new Error(`Google token revoke failed with status ${response.status}.`);
 }
 
-async function refreshAccessToken(refreshToken: string): Promise<string> {
+export async function refreshAccessToken(refreshToken: string): Promise<string> {
   const response = await postForm(TOKEN_URL, {
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
