@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import type { AskUserOption } from '../types/schema';
 
 const ASK_USER_ROW_BASE_CLASS =
-  'group flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-8 sm:py-1.5';
+  'group flex h-auto min-h-11 w-full cursor-pointer justify-start gap-2.5 rounded-lg border-0 px-2 py-2 text-left font-normal whitespace-normal transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-8 sm:py-1.5';
 
 function askUserBadgeClass(active: boolean, alignTop: boolean): string {
   return cn(
@@ -34,8 +34,9 @@ export function AskUserOptionRow({
   readonly onSelect: (label: string) => void;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
       disabled={disabled}
       onMouseEnter={() => onActivate(index)}
       onFocus={() => onActivate(index)}
@@ -44,7 +45,7 @@ export function AskUserOptionRow({
         ASK_USER_ROW_BASE_CLASS,
         'items-start sm:items-center',
         isActive
-          ? 'bg-primary/10 text-foreground dark:bg-primary/15'
+          ? 'bg-primary/10 text-foreground hover:bg-primary/10 hover:text-foreground dark:bg-primary/15 dark:hover:bg-primary/15'
           : 'hover:bg-muted/70 dark:hover:bg-muted/50',
       )}
     >
@@ -61,7 +62,7 @@ export function AskUserOptionRow({
           </span>
         ) : null}
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -148,17 +149,19 @@ export function AskUserFreeTextRow({
   }
 
   return (
-    <button
+    <Button
       ref={triggerRef}
       type="button"
+      variant="ghost"
       disabled={disabled}
       onMouseEnter={() => onActivate(index)}
       onFocus={() => onActivate(index)}
       onClick={onOpen}
       className={cn(
         ASK_USER_ROW_BASE_CLASS,
+        'items-center',
         isActive
-          ? 'bg-primary/10 text-foreground dark:bg-primary/15'
+          ? 'bg-primary/10 text-foreground hover:bg-primary/10 hover:text-foreground dark:bg-primary/15 dark:hover:bg-primary/15'
           : 'hover:bg-muted/70 dark:hover:bg-muted/50',
       )}
     >
@@ -169,6 +172,6 @@ export function AskUserFreeTextRow({
         <PencilIcon className="size-3 shrink-0" aria-hidden="true" />
         <span className="truncate">Tulis jawaban sendiri...</span>
       </span>
-    </button>
+    </Button>
   );
 }
