@@ -2,6 +2,7 @@ import type { ToolSet } from 'ai';
 import { z } from 'zod';
 import type { JobQueue } from '../../../jobs/job-queue.dto.js';
 import { getJobQueue } from '../../../jobs/job-queue.js';
+import { sanitizeJobError } from '../../../jobs/postgres-job-queue.js';
 import type { ActionPolicyRepository, AgentMode } from '../chat-policies.dto.js';
 import type { SkillPromptEntry, SkillsRepository } from '../../skills/skills.dto.js';
 import { createAskUserTool, type AskUserPayload } from '../tools/ask-user.tool.js';
@@ -102,6 +103,7 @@ export function buildOrchestratorTools(input: BuildOrchestratorToolsInput): Tool
     mode: input.mode ?? 'manual',
     approvalsRepo: input.readRepos.approvals,
     contactsRepo: input.readRepos.contacts,
+    productsRepo: input.readRepos.products,
     policyRepo: input.policyRepo,
     jobQueue: input.jobQueue,
   });
@@ -199,6 +201,80 @@ export async function recordRunFailure(
       workspaceId,
       'run_failed',
       { error: errorMessage, steps_used: stepsUsed },
+    );
+  }
+}
+
+export function sanitizeReasoningText(raw: string, maxChars = 500): string | null {
+  const collapsed = raw.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  if (collapsed === '') {
+    return null;
+  }
+  const scrubbed = sanitizeJobError(collapsed, maxChars);
+  return scrubbed === 'Job execution failed.' ? null : scrubbed;
+}
+
+export function buildStepCompletedPayload(
+  stepNumber: number,
+  finishReason: string,
+  toolCallCount: number,
+  reasoningText: string | undefined,
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    step_number: stepNumber,
+    finish_reason: finishReason,
+    tool_call_count: toolCallCount,
+  };
+  if (typeof reasoningText === 'string') {
+    const sanitized = sanitizeReasoningText(reasoningText, 500);
+    if (sanitized !== null) {
+      payload.reasoning = sanitized;
+    }
+  }
+  return payload;
+}
+
+export async function persistPartialCancelledAssistantMessage(params: {
+  readonly agentRepo: AgentRunRepository;
+  readonly runId: string;
+  readonly conversationId: string;
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly partialText: string;
+  readonly stepsUsed: number;
+  readonly providerName: string;
+  readonly modelName: string;
+  readonly mode: AgentMode;
+}): Promise<void> {
+  const trimmed = params.partialText.trim();
+  if (trimmed === '') {
+    return;
+  }
+  try {
+    await params.agentRepo.saveAssistantMessage({
+      conversation_id: params.conversationId,
+      user_id: params.userId,
+      workspace_id: params.workspaceId,
+      content: trimmed,
+      parts: [{ type: 'text', text: trimmed }],
+      metadata: {
+        run_id: params.runId,
+        steps_used: params.stepsUsed,
+        provider: params.providerName,
+        model: params.modelName,
+        mode: params.mode,
+        cancelled: true,
+      },
+      idempotency_key: `assistant:${params.runId}`,
+    });
+  } catch (error: unknown) {
+    const reason = error instanceof Error ? error.name : 'unknown';
+    console.warn(
+      JSON.stringify({
+        scope: 'run_orchestrator',
+        operation: 'persistPartialCancelledAssistantMessage',
+        reason,
+      }),
     );
   }
 }

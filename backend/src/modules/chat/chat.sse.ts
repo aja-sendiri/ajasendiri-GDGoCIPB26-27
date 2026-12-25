@@ -4,7 +4,12 @@ import type { AgentRunStatus } from './agent/agent.dto.js';
 import type { ChatRepository } from './chat.dto.js';
 import { toRunEventSsePayload } from './chat.resource.js';
 
-const TERMINAL_STATUSES = new Set<AgentRunStatus>(['completed', 'failed', 'cancelled']);
+const STREAM_STOP_STATUSES = new Set<AgentRunStatus>([
+  'waiting_input',
+  'completed',
+  'failed',
+  'cancelled',
+]);
 const DEFAULT_POLL_INTERVAL_MS = 500;
 const DEFAULT_KEEP_ALIVE_MS = 15_000;
 const DEFAULT_MAX_STREAM_DURATION_MS = 180_000;
@@ -105,7 +110,7 @@ export function createRunEventsSseResponse(
     };
 
     await emitMissedEvents();
-    if (TERMINAL_STATUSES.has(options.initialStatus)) {
+    if (STREAM_STOP_STATUSES.has(options.initialStatus)) {
       await stream.writeSSE({
         event: 'done',
         data: JSON.stringify({ status: options.initialStatus, last_seq: lastSeq }),
@@ -134,7 +139,7 @@ export function createRunEventsSseResponse(
         options.userId,
         options.workspaceId,
       );
-      if (currentRun === null || TERMINAL_STATUSES.has(currentRun.status)) {
+      if (currentRun === null || STREAM_STOP_STATUSES.has(currentRun.status)) {
         await emitMissedEvents();
         if (!clientAborted && !stream.aborted && !stream.closed) {
           await stream.writeSSE({

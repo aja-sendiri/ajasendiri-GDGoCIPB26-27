@@ -1,7 +1,13 @@
 import type { AgentMode } from '../chat-policies.dto.js';
 import type { AttachedContextFileSummary } from '../tools/file-context.dto.js';
 
-export type AgentRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+export type AgentRunStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting_input'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
 
 export interface AgentRunRecord {
   readonly id: string;
@@ -137,6 +143,12 @@ export interface AgentRunRepository {
   ): Promise<ChatMessageRecord[]>;
   saveAssistantMessage(input: SaveAssistantMessageInput): Promise<ChatMessageRecord>;
   completeRun(
+    runId: string,
+    userId: string,
+    workspaceId: string,
+    update: CompleteRunInput,
+  ): Promise<boolean>;
+  markWaitingInput(
     runId: string,
     userId: string,
     workspaceId: string,

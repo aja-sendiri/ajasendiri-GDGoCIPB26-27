@@ -250,6 +250,30 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
       return Array.isArray(data) && data.length > 0;
     },
 
+    async markWaitingInput(runId, userId, workspaceId, update) {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
+        .from('agent_runs')
+        .update({
+          status: 'waiting_input',
+          assistant_message_id: update.assistant_message_id,
+          steps_used: update.steps_used,
+          input_tokens: update.input_tokens,
+          output_tokens: update.output_tokens,
+        })
+        .eq('id', runId)
+        .eq('user_id', userId)
+        .eq('workspace_id', workspaceId)
+        .eq('status', 'running')
+        .select('id');
+
+      if (error !== null) {
+        throw new AppException(500, 'Failed to mark agent run as waiting input.');
+      }
+
+      return Array.isArray(data) && data.length > 0;
+    },
+
     async failRun(runId, userId, workspaceId, sanitizedError, stepsUsed) {
       const supabase = getSupabaseAdmin();
       const { data, error } = await supabase
@@ -285,7 +309,7 @@ export function createSupabaseAgentRunRepository(): AgentRunRepository {
         .eq('id', runId)
         .eq('user_id', userId)
         .eq('workspace_id', workspaceId)
-        .in('status', ['queued', 'running'])
+        .in('status', ['queued', 'running', 'waiting_input'])
         .select('id');
 
       if (error !== null) {

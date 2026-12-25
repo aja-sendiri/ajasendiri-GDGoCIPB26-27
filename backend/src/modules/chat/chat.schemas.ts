@@ -42,6 +42,7 @@ export const messageRowSchema = z.object({
 export const agentRunStatusSchema = z.enum([
   'queued',
   'running',
+  'waiting_input',
   'completed',
   'failed',
   'cancelled',
