@@ -10,7 +10,6 @@ import { Link } from 'react-router';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import {
   Item,
   ItemContent,
@@ -30,6 +29,18 @@ export interface ChatDraftCardProps {
   readonly draft: ChatDraftSummary;
   readonly workspaceId?: string | null;
   readonly onDecisionComplete?: () => void;
+}
+
+function getStatusBadgeVariant(
+  status: string | null | undefined,
+): 'outline' | 'destructive' | 'default' {
+  if (status === null || status === undefined || status === 'pending_review') {
+    return 'outline';
+  }
+  if (status === 'failed' || status === 'rejected') {
+    return 'destructive';
+  }
+  return 'default';
 }
 
 function getStatusBadgeLabel(status: string | null | undefined, autoApproved?: boolean): string {
@@ -64,8 +75,6 @@ export function ChatDraftCard({
     setPrevPropStatus(propStatus);
     setStatus(propStatus);
   }
-  const [showRejectInput, setShowRejectInput] = useState(false);
-  const [rejectReason, setRejectReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -90,12 +99,10 @@ export function ChatDraftCard({
         decision,
         undefined,
         workspaceId,
-        decision === 'reject' ? rejectReason : null,
+        null,
         scope,
       );
       setStatus(updated.status);
-      setShowRejectInput(false);
-      setRejectReason('');
       onDecisionComplete?.();
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
@@ -130,7 +137,7 @@ export function ChatDraftCard({
               <Badge variant="secondary" className="text-[11px]">
                 {formatActionTypeLabel(draft.actionType)}
               </Badge>
-              <Badge variant={isPending ? 'outline' : 'default'} className="text-[11px]">
+              <Badge variant={getStatusBadgeVariant(status)} className="text-[11px]">
                 {getStatusBadgeLabel(status, draft.autoApproved)}
               </Badge>
             </div>
@@ -170,86 +177,48 @@ export function ChatDraftCard({
       ) : null}
 
       {isPending ? (
-        <div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
-          {showRejectInput ? (
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                value={rejectReason}
-                onChange={(event) => setRejectReason(event.target.value)}
-                maxLength={500}
-                placeholder="Alasan penolakan (opsional)..."
-                aria-label="Alasan penolakan"
-                disabled={submitting}
-                className="min-h-11 flex-1 text-base sm:min-h-9 sm:text-xs"
-              />
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={submitting}
-                  onClick={() => setShowRejectInput(false)}
-                  className="min-h-11 flex-1 cursor-pointer sm:min-h-9 sm:flex-none"
-                >
-                  Batal
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  disabled={submitting}
-                  onClick={() => void handleDecision('reject')}
-                  className="min-h-11 flex-1 cursor-pointer disabled:cursor-not-allowed sm:min-h-9 sm:flex-none"
-                >
-                  Konfirmasi Tolak
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                size="sm"
-                disabled={submitting}
-                onClick={() => void handleDecision('approve', 'once')}
-                className="min-h-11 cursor-pointer gap-1 disabled:cursor-not-allowed sm:min-h-8"
-              >
-                <CheckIcon className="size-3.5" aria-hidden="true" />
-                Izinkan sekali
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={submitting}
-                onClick={() => void handleDecision('approve', 'session')}
-                className="min-h-11 cursor-pointer disabled:cursor-not-allowed sm:min-h-8"
-              >
-                Izinkan sesi ini
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={submitting}
-                onClick={() => void handleDecision('approve', 'always')}
-                className="min-h-11 cursor-pointer disabled:cursor-not-allowed sm:min-h-8"
-              >
-                Selalu izinkan
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={submitting}
-                onClick={() => setShowRejectInput(true)}
-                className="min-h-11 cursor-pointer gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed sm:min-h-8"
-              >
-                <XIcon className="size-3.5" aria-hidden="true" />
-                Tolak
-              </Button>
-            </div>
-          )}
+        <div className="flex flex-wrap gap-2 border-t border-border/60 pt-2.5">
+          <Button
+            type="button"
+            size="sm"
+            disabled={submitting}
+            onClick={() => void handleDecision('approve', 'once')}
+            className="min-h-11 cursor-pointer gap-1 disabled:cursor-not-allowed sm:min-h-8"
+          >
+            <CheckIcon className="size-3.5" aria-hidden="true" />
+            Izinkan sekali
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={submitting}
+            onClick={() => void handleDecision('approve', 'session')}
+            className="min-h-11 cursor-pointer disabled:cursor-not-allowed sm:min-h-8"
+          >
+            Izinkan sesi ini
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={submitting}
+            onClick={() => void handleDecision('approve', 'always')}
+            className="min-h-11 cursor-pointer disabled:cursor-not-allowed sm:min-h-8"
+          >
+            Selalu izinkan
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={submitting}
+            onClick={() => void handleDecision('reject')}
+            className="min-h-11 cursor-pointer gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed sm:min-h-8"
+          >
+            <XIcon className="size-3.5" aria-hidden="true" />
+            Tolak
+          </Button>
         </div>
       ) : null}
     </Item>

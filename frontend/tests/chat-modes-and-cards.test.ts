@@ -53,8 +53,10 @@ describe('chat integration contracts, modes, and cards', () => {
     ]);
     expect(formatFileSize(null)).toBe('');
     expect(formatFileSize(512)).toBe('512 B');
-    expect(formatFileSize(2048)).toBe('2,0 KB');
-    expect(formatFileSize(2 * 1024 * 1024)).toBe('2,0 MB');
+    expect(formatFileSize(2048)).toBe('2.0 KB');
+    expect(formatFileSize(8909)).toBe('8.7 KB');
+    expect(formatFileSize(Math.round(1.2 * 1024 * 1024))).toBe('1.2 MB');
+    expect(formatFileSize(2 * 1024 * 1024)).toBe('2.0 MB');
   });
 
   test('parses ask_user_requested SSE event, fallback error field, and reload metadata', () => {
@@ -120,7 +122,45 @@ describe('chat integration contracts, modes, and cards', () => {
     expect(draftHtml).toContain('Izinkan sesi ini');
     expect(draftHtml).toContain('Selalu izinkan');
     expect(draftHtml).toContain('Tolak');
+    expect(draftHtml).not.toContain('Alasan penolakan');
+    expect(draftHtml).not.toContain('Konfirmasi Tolak');
     expect(draftHtml).toContain(`/approvals?draft=${SAMPLE_DRAFT_ID}`);
+
+    const failedDraftHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(ChatDraftCard, {
+          draft: {
+            draftId: SAMPLE_DRAFT_ID,
+            actionType: 'stock_adjustment',
+            title: 'Koreksi Stok',
+            summary: 'Draf gagal dijalankan.',
+            status: 'failed',
+          },
+        }),
+      ),
+    );
+    expect(failedDraftHtml).toContain('Gagal dijalankan');
+    expect(failedDraftHtml).toContain('data-variant="destructive"');
+
+    const rejectedDraftHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(ChatDraftCard, {
+          draft: {
+            draftId: SAMPLE_DRAFT_ID,
+            actionType: 'stock_adjustment',
+            title: 'Koreksi Stok',
+            summary: 'Draf ditolak.',
+            status: 'rejected',
+          },
+        }),
+      ),
+    );
+    expect(rejectedDraftHtml).toContain('Ditolak');
+    expect(rejectedDraftHtml).toContain('data-variant="destructive"');
 
     const askHtml = renderToStaticMarkup(
       createElement(ChatAskUserCard, {
@@ -136,7 +176,9 @@ describe('chat integration contracts, modes, and cards', () => {
     expect(askHtml).toContain('Berapa jumlah pesanan?');
     expect(askHtml).toContain('10 kg');
     expect(askHtml).toContain('Cukup 1 minggu');
-    expect(askHtml).toContain('Tulis jawaban Anda...');
+    expect(askHtml).toContain('Tulis jawaban sendiri...');
+    expect(askHtml).not.toContain('<input');
+    expect(askHtml).not.toContain('border-primary/25');
   });
 
   test('ChatModeSelector renders only short label in closed trigger', () => {

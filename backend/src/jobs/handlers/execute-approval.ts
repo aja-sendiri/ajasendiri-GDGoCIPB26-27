@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateStockActionPayload } from '../../modules/approvals/approvals-payload.js';
 import { sanitizeJobError } from '../postgres-job-queue.js';
 import type { JobHandler } from '../worker-runner.js';
 import {
@@ -24,38 +25,26 @@ const executeJobPayloadSchema = z.object({
   workspace_id: z.uuid(),
 });
 
-const stockItemSchema = z.object({
-  product_id: z.uuid('ID produk tidak valid.'),
-  qty: z.number().finite().positive().optional(),
-  delta_qty: z.number().finite().optional(),
-  reason: z.string().trim().max(300).optional(),
-});
-
 async function applyStockDeltas(
   tx: ApprovalExecutorTx,
   draft: ExecutableDraftRow,
   transactionId: string,
   mode: 'purchase' | 'sale' | 'adjustment',
 ): Promise<void> {
-  const rawItems = extractDraftItems(draft.payload);
-  if (mode === 'adjustment' && rawItems.length === 0) {
-    throw new DomainExecutionError('Penyesuaian stok memerlukan minimal satu item produk yang valid.');
+  const actionType =
+    mode === 'adjustment'
+      ? 'stock_adjustment'
+      : mode === 'purchase'
+        ? 'record_purchase'
+        : 'record_sale';
+  const validation = validateStockActionPayload(actionType, draft.payload);
+  if (!validation.ok) {
+    throw new DomainExecutionError(validation.executorError);
   }
 
-  const parsedItems: Array<z.infer<typeof stockItemSchema>> = [];
-  for (const rawItem of rawItems) {
-    if (mode !== 'adjustment' && rawItem.product_id === undefined) {
-      continue;
-    }
-
-    const parsed = stockItemSchema.safeParse(rawItem);
-    if (!parsed.success) {
-      throw new DomainExecutionError('Data item produk pada draf tidak valid.');
-    }
-    parsedItems.push(parsed.data);
-  }
-
-  parsedItems.sort((a, b) => a.product_id.localeCompare(b.product_id));
+  const parsedItems = [...validation.items].sort((a, b) =>
+    a.product_id.localeCompare(b.product_id),
+  );
 
   for (const item of parsedItems) {
     const product = await tx.getProductForUser(
@@ -69,20 +58,12 @@ async function applyStockDeltas(
       );
     }
 
-    let deltaQty: number;
-    if (mode === 'adjustment') {
-      if (item.delta_qty === undefined || item.delta_qty === 0) {
-        throw new DomainExecutionError(
-          'Nilai perubahan stok (delta_qty) tidak boleh nol atau kosong.',
-        );
-      }
-      deltaQty = item.delta_qty;
-    } else {
-      if (item.qty === undefined || item.qty <= 0) {
-        throw new DomainExecutionError('Jumlah item produk harus lebih besar dari nol.');
-      }
-      deltaQty = mode === 'purchase' ? item.qty : -item.qty;
-    }
+    const deltaQty =
+      mode === 'adjustment'
+        ? (item.delta_qty ?? 0)
+        : mode === 'purchase'
+          ? (item.qty ?? 0)
+          : -(item.qty ?? 0);
 
     if (product.stock_qty + deltaQty < 0) {
       throw new DomainExecutionError(

@@ -346,4 +346,119 @@ describe('create_action_draft tool', () => {
     expect(Object.prototype.hasOwnProperty.call(items[0] ?? {}, 'constructor')).toBe(false);
     expect(items[0]?.val).toBe(42);
   });
+
+  test('rejects invalid stock_adjustment and record_purchase/record_sale payloads without creating draft', async () => {
+    const validProductId = '77777777-7777-4777-8777-000000000101';
+    const missingProductId = '77777777-7777-4777-8777-000000000999';
+    const deps = createFakeDraftDeps();
+    const productsRepo = {
+      async existsForUser(productId: string, userId: string, workspaceId: string) {
+        return (
+          productId === validProductId &&
+          userId === OWNER_ID &&
+          workspaceId === WORKSPACE_A
+        );
+      },
+    };
+    const draftTool = createActionDraftTool({
+      userId: OWNER_ID,
+      workspaceId: WORKSPACE_A,
+      sessionId: SESSION_ID,
+      messageId: MESSAGE_ID,
+      runId: RUN_ID,
+      approvalsRepo: deps.approvalsRepo,
+      contactsRepo: deps.contactsRepo,
+      productsRepo,
+    });
+
+    const excelLikeRes = await draftTool.execute(
+      {
+        action_type: 'stock_adjustment',
+        title: 'Penyesuaian Stok TokoHasan',
+        payload: {
+          items: [
+            {
+              no: 1,
+              row: 2,
+              name: 'Kopi Arabika',
+              stok: 2,
+              status_baru: 'Habis',
+              status_lama: 'Menipis',
+            },
+          ],
+        },
+      },
+      { toolCallId: 'tc-tokohasan', messages: [] },
+    );
+    expect(excelLikeRes.ok).toBe(false);
+    expect(deps.drafts.length).toBe(0);
+
+    const zeroDeltaRes = await draftTool.execute(
+      {
+        action_type: 'stock_adjustment',
+        title: 'Delta Nol',
+        payload: { items: [{ product_id: validProductId, delta_qty: 0 }] },
+      },
+      { toolCallId: 'tc-zero-delta', messages: [] },
+    );
+    expect(zeroDeltaRes.ok).toBe(false);
+    expect(deps.drafts.length).toBe(0);
+
+    const missingProductRes = await draftTool.execute(
+      {
+        action_type: 'stock_adjustment',
+        title: 'Produk Tidak Ada',
+        payload: { items: [{ product_id: missingProductId, delta_qty: 5 }] },
+      },
+      { toolCallId: 'tc-missing-prod', messages: [] },
+    );
+    expect(missingProductRes.ok).toBe(false);
+    expect(deps.drafts.length).toBe(0);
+
+    const emptyItemsRes = await draftTool.execute(
+      {
+        action_type: 'stock_adjustment',
+        title: 'Items Kosong',
+        payload: { items: [] },
+      },
+      { toolCallId: 'tc-empty-items', messages: [] },
+    );
+    expect(emptyItemsRes.ok).toBe(false);
+    expect(deps.drafts.length).toBe(0);
+
+    const badPurchaseIdRes = await draftTool.execute(
+      {
+        action_type: 'record_purchase',
+        title: 'Beli ID Salah',
+        total_amount: 50000,
+        payload: { items: [{ product_id: 'bukan-uuid', qty: 2 }] },
+      },
+      { toolCallId: 'tc-bad-buy-id', messages: [] },
+    );
+    expect(badPurchaseIdRes.ok).toBe(false);
+    expect(deps.drafts.length).toBe(0);
+
+    const badSaleQtyRes = await draftTool.execute(
+      {
+        action_type: 'record_sale',
+        title: 'Jual Qty Nol',
+        total_amount: 50000,
+        payload: { items: [{ product_id: validProductId, qty: 0 }] },
+      },
+      { toolCallId: 'tc-bad-sale-qty', messages: [] },
+    );
+    expect(badSaleQtyRes.ok).toBe(false);
+    expect(deps.drafts.length).toBe(0);
+
+    const validAdjRes = await draftTool.execute(
+      {
+        action_type: 'stock_adjustment',
+        title: 'Koreksi Stok Kopi',
+        payload: { items: [{ product_id: validProductId, delta_qty: -2, reason: 'Rusak' }] },
+      },
+      { toolCallId: 'tc-valid-adj', messages: [] },
+    );
+    expect(validAdjRes.ok).toBe(true);
+    expect(deps.drafts.length).toBe(1);
+  });
 });
