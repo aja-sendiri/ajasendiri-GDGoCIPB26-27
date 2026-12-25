@@ -32,7 +32,9 @@ export function useChatComposerFeatures({
     const fileTrigger = createFileMentionTrigger({
       getWorkspaceId: () => activeWorkspaceId,
     });
-    const slashTrigger = createSlashCommandTrigger();
+    const slashTrigger = createSlashCommandTrigger({
+      getWorkspaceId: () => activeWorkspaceId,
+    });
     return [fileTrigger, slashTrigger];
   }, [activeWorkspaceId]);
 

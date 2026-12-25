@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AppException } from '../../exceptions/app-exception.js';
 import type { ApprovalActionType } from '../approvals/approvals.dto.js';
 import { approvalActionTypeSchema } from '../approvals/approvals.request.js';
+import { MAX_SKILL_IDS_PER_MESSAGE } from '../skills/skills.dto.js';
 import { agentModeSchema } from './chat-policies.dto.js';
 import type {
   ChatAutocompleteDto,
@@ -61,6 +62,15 @@ const enqueueMessageBodySchema = z.object({
   context_file_ids: z
     .array(z.uuid('Setiap ID berkas konteks harus berupa UUID valid.'))
     .max(MAX_CONTEXT_FILE_IDS, `Maksimal ${MAX_CONTEXT_FILE_IDS} berkas konteks per pesan.`)
+    .optional(),
+  skill_ids: z
+    .array(z.uuid('Setiap ID skill harus berupa UUID valid.'))
+    .max(20, `Maksimal ${MAX_SKILL_IDS_PER_MESSAGE} skill per pesan.`)
+    .transform((ids) => Array.from(new Set(ids)))
+    .refine(
+      (ids) => ids.length <= MAX_SKILL_IDS_PER_MESSAGE,
+      `Maksimal ${MAX_SKILL_IDS_PER_MESSAGE} skill per pesan.`,
+    )
     .optional(),
 });
 
@@ -198,6 +208,7 @@ export async function parseEnqueueMessageRequest(c: Context): Promise<EnqueueMes
     idempotency_key: parsed.data.idempotency_key ?? randomUUID(),
     mode: parsed.data.mode,
     context_file_ids: uniqueFileIds,
+    skill_ids: parsed.data.skill_ids,
   };
 }
 

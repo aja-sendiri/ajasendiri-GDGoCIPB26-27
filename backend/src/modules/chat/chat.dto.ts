@@ -39,6 +39,7 @@ export interface EnqueueMessageDto {
   readonly idempotency_key: string;
   readonly mode?: AgentMode | undefined;
   readonly context_file_ids?: readonly string[] | undefined;
+  readonly skill_ids?: readonly string[] | undefined;
 }
 
 export interface EnqueueMessageResult {

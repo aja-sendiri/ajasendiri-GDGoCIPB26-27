@@ -2,6 +2,7 @@ import type { ToolSet } from 'ai';
 import { z } from 'zod';
 import type { JobQueue } from '../../../jobs/job-queue.dto.js';
 import type { ActionPolicyRepository, AgentMode } from '../chat-policies.dto.js';
+import type { SkillPromptEntry, SkillsRepository } from '../../skills/skills.dto.js';
 import { createAskUserTool, type AskUserPayload } from '../tools/ask-user.tool.js';
 import { createActionDraftTool } from '../tools/draft-tool.js';
 import type { FileContextRepository } from '../tools/file-context.dto.js';
@@ -102,6 +103,18 @@ export function buildOrchestratorTools(input: BuildOrchestratorToolsInput): Tool
   }
 
   return tools;
+}
+
+export async function loadActiveSkillsForMessage(
+  skillsRepo: Pick<SkillsRepository, 'listEnabledSkillsByMessageId'> | undefined,
+  messageId: string,
+  userId: string,
+  workspaceId: string,
+): Promise<SkillPromptEntry[]> {
+  if (skillsRepo?.listEnabledSkillsByMessageId === undefined) {
+    return [];
+  }
+  return skillsRepo.listEnabledSkillsByMessageId(messageId, userId, workspaceId);
 }
 
 export async function recordRunFailure(

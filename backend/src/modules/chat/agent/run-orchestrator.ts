@@ -6,6 +6,8 @@ import { getLanguageModel, toSanitizedAiException } from '../../../lib/ai.js';
 import { supabaseApprovalsRepository } from '../../approvals/approvals.service.js';
 import type { ActionPolicyRepository, AgentMode } from '../chat-policies.dto.js';
 import { defaultActionPolicyRepository } from '../chat-policies.repository.js';
+import type { SkillsRepository } from '../../skills/skills.dto.js';
+import { defaultSkillsRepository } from '../../skills/skills.repository.js';
 import type { AskUserPayload } from '../tools/ask-user.tool.js';
 import type { FileContextRepository } from '../tools/file-context.dto.js';
 import { createSupabaseFileContextRepository } from '../tools/file-context.repository.js';
@@ -22,6 +24,7 @@ import {
   agentRunJobPayloadSchema,
   buildOrchestratorTools,
   clampMaxSteps,
+  loadActiveSkillsForMessage,
   recordRunFailure,
 } from './run-orchestrator.helpers.js';
 
@@ -34,6 +37,7 @@ export interface AgentOrchestratorDependencies {
   readonly readRepos: ReadToolsRepositories;
   readonly fileRepo?: FileContextRepository | undefined;
   readonly policyRepo?: Pick<ActionPolicyRepository, 'isActionAllowed'> | undefined;
+  readonly skillsRepo?: Pick<SkillsRepository, 'listEnabledSkillsByMessageId'> | undefined;
   readonly jobQueue?: JobQueue | undefined;
   readonly getModel: () => LanguageModel;
   readonly providerName?: string | undefined;
@@ -64,20 +68,10 @@ export async function runAgentOrchestration(
   input: AgentOrchestrationInput,
   deps: AgentOrchestratorDependencies,
 ): Promise<AgentOrchestrationOutcome> {
-  const existingRun = await deps.agentRepo.findRunById(
-    input.runId,
-    input.userId,
-    input.workspaceId,
-  );
-  if (existingRun === null) {
-    return { status: 'skipped', reason: 'run_not_found' };
-  }
-  if (existingRun.workspace_id !== input.workspaceId) {
-    return { status: 'skipped', reason: 'workspace_mismatch' };
-  }
-  if (existingRun.status === 'cancelled') {
-    return { status: 'cancelled', stepsUsed: existingRun.steps_used };
-  }
+    const existingRun = await deps.agentRepo.findRunById(input.runId, input.userId, input.workspaceId);
+  if (existingRun === null) return { status: 'skipped', reason: 'run_not_found' };
+  if (existingRun.workspace_id !== input.workspaceId) return { status: 'skipped', reason: 'workspace_mismatch' };
+  if (existingRun.status === 'cancelled') return { status: 'cancelled', stepsUsed: existingRun.steps_used };
   if (existingRun.status === 'completed' || existingRun.status === 'failed') {
     return { status: 'skipped', reason: `already_${existingRun.status}` };
   }
@@ -87,10 +81,7 @@ export async function runAgentOrchestration(
   const runMode: AgentMode = existingRun.mode ?? 'manual';
   const maxSteps = clampMaxSteps(deps.maxSteps ?? env.aiMaxSteps);
   const timeoutMs = Math.max(100, Math.trunc(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS));
-  const cancelPollMs = Math.max(
-    50,
-    Math.trunc(deps.cancelPollIntervalMs ?? DEFAULT_CANCEL_POLL_INTERVAL_MS),
-  );
+  const cancelPollMs = Math.max(50, Math.trunc(deps.cancelPollIntervalMs ?? DEFAULT_CANCEL_POLL_INTERVAL_MS));
   const maxHistory = Math.max(1, Math.trunc(deps.maxHistoryMessages ?? DEFAULT_MAX_HISTORY_MESSAGES));
 
   const allowReclaimRunning = (input.attempt ?? 1) > 1;
@@ -103,14 +94,8 @@ export async function runAgentOrchestration(
     allowReclaimRunning,
   );
   if (claimed === null || claimed.workspace_id !== input.workspaceId) {
-    const latest = await deps.agentRepo.findRunById(
-      input.runId,
-      input.userId,
-      input.workspaceId,
-    );
-    if (latest?.status === 'cancelled') {
-      return { status: 'cancelled', stepsUsed: latest.steps_used };
-    }
+    const latest = await deps.agentRepo.findRunById(input.runId, input.userId, input.workspaceId);
+    if (latest?.status === 'cancelled') return { status: 'cancelled', stepsUsed: latest.steps_used };
     return { status: 'skipped', reason: 'run_not_claimable' };
   }
 
@@ -170,9 +155,15 @@ export async function runAgentOrchestration(
       getCurrentStep: () => stepsUsed + 1,
     });
 
+    const activeSkills = await loadActiveSkillsForMessage(
+      deps.skillsRepo,
+      input.triggerMessageId,
+      input.userId,
+      input.workspaceId,
+    );
     const result = await generateText({
       model: deps.getModel(),
-      instructions: buildAgentSystemInstructions(runMode),
+      instructions: buildAgentSystemInstructions(runMode, activeSkills),
       messages,
       tools,
       stopWhen: [isStepCount(maxSteps), () => askUserPayload !== null],
@@ -314,6 +305,7 @@ export function createAgentRunJobHandler(
     },
     fileRepo: deps?.fileRepo ?? createSupabaseFileContextRepository(),
     policyRepo: deps?.policyRepo ?? defaultActionPolicyRepository,
+    skillsRepo: deps?.skillsRepo ?? defaultSkillsRepository,
     jobQueue: deps?.jobQueue,
     getModel: deps?.getModel ?? (() => getLanguageModel()),
     providerName: deps?.providerName,

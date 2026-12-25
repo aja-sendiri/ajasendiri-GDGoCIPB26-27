@@ -7,6 +7,7 @@ import { DashboardPage } from '@/features/dashboard';
 import { FilesPage } from '@/features/files';
 import { NotificationsPage, type UseNotificationsResult } from '@/features/notifications';
 import { GmailCallbackPage, SettingsPage } from '@/features/settings';
+import { SkillsPage } from '@/features/skills';
 
 export interface FeatureRouteEntry {
   readonly path: string;
@@ -15,6 +16,7 @@ export interface FeatureRouteEntry {
 
 const FEATURE_ROUTES: readonly FeatureRouteEntry[] = [
   { path: '/files', Component: FilesPage },
+  { path: '/skills', Component: SkillsPage },
   { path: '/settings', Component: SettingsPage },
   { path: '/settings/gmail', Component: GmailCallbackPage },
 ];
