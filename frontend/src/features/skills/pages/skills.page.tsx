@@ -127,7 +127,7 @@ export function SkillsPage() {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
       <PageHeader
         title="Skills"
-        description="Kelola instruksi bawaan dan kustom untuk dipanggil sebagai perintah / di Chat AI pada workspace ini."
+        description="Kelola instruksi bawaan dan kustom untuk dipanggil sebagai perintah"
         trailing={
           <Button
             type="button"
