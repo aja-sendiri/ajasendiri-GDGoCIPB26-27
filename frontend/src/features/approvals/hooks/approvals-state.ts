@@ -2,7 +2,7 @@ import type {
   ActionDraft,
   ApprovalStatusCounts,
   ApprovalsMeta,
-} from '../types/schema';
+} from '@/features/approvals/types/schema';
 
 export type ApprovalsViewStatus = 'loading' | 'empty' | 'error' | 'success';
 

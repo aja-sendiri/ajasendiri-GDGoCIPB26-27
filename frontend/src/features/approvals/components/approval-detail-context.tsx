@@ -3,14 +3,14 @@ import { ExternalLinkIcon, FileTextIcon, HistoryIcon, UserIcon } from 'lucide-re
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { ActionDraftDetail } from '../types/schema';
+import type { ActionDraftDetail } from '@/features/approvals/types/schema';
 import {
   extractAuditNote,
   formatAuditEventLabel,
   formatFileSizeId,
   getSafeSignedFileUrl,
-} from '../utils/approval-detail-helpers';
-import { formatTimestampId } from '../utils/approval-formatters';
+} from '@/features/approvals/utils/approval-detail-helpers';
+import { formatTimestampId } from '@/features/approvals/utils/approval-formatters';
 
 export interface ApprovalDetailContextProps {
   readonly draft: ActionDraftDetail;

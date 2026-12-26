@@ -46,9 +46,7 @@ export function ChatShellMobile({ chat }: ChatShellMobileProps) {
   }, [chat]);
 
   const showWelcome =
-    chat.activeConversationId === null &&
-    chat.messages.length === 0 &&
-    !chat.detailLoading;
+    chat.activeConversationId === null && chat.messages.length === 0;
 
   return (
     <div

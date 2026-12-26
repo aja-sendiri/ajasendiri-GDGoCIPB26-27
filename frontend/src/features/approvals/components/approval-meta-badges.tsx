@@ -1,6 +1,6 @@
 import { Badge } from '@/components/ui/badge';
-import type { ApprovalRiskLevel } from '../types/schema';
-import { RISK_BADGE_CONFIG } from '../utils/approval-formatters';
+import type { ApprovalRiskLevel } from '@/features/approvals/types/schema';
+import { RISK_BADGE_CONFIG } from '@/features/approvals/utils/approval-formatters';
 
 export interface RiskLevelBadgeProps {
   readonly riskLevel: ApprovalRiskLevel;
@@ -17,9 +17,10 @@ export function RiskLevelBadge({ riskLevel }: RiskLevelBadgeProps) {
 
 export interface ConfidenceMeterProps {
   readonly score: number;
+  readonly compact?: boolean | undefined;
 }
 
-export function ConfidenceMeter({ score }: ConfidenceMeterProps) {
+export function ConfidenceMeter({ score, compact = false }: ConfidenceMeterProps) {
   const clamped = Math.max(0, Math.min(100, Math.round(score)));
   const barClassName =
     clamped >= 85
@@ -29,22 +30,26 @@ export function ConfidenceMeter({ score }: ConfidenceMeterProps) {
         : 'bg-destructive';
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
       <div
         role="progressbar"
         aria-label={`Tingkat keyakinan ${clamped} persen`}
         aria-valuenow={clamped}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="h-1.5 w-16 overflow-hidden rounded-full bg-muted"
+        className={
+          compact
+            ? 'h-1.5 w-10 overflow-hidden rounded-full bg-muted'
+            : 'h-1.5 w-16 overflow-hidden rounded-full bg-muted'
+        }
       >
         <div
-          className={`h-full rounded-full transition-all ${barClassName}`}
+          className={`h-full rounded-full transition-all duration-200 ease-in-out motion-reduce:transition-none ${barClassName}`}
           style={{ width: `${clamped}%` }}
         />
       </div>
-      <span className="text-xs text-muted-foreground tabular-nums">
-        Keyakinan {clamped}%
+      <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+        {compact ? `${clamped}%` : `Keyakinan ${clamped}%`}
       </span>
     </div>
   );

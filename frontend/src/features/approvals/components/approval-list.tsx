@@ -6,15 +6,15 @@ import type {
   ApprovalTabCounts,
   ApprovalsViewStatus,
   PendingDecision,
-} from '../hooks/useApprovals';
+} from '@/features/approvals/hooks/useApprovals';
 import {
   DEFAULT_APPROVAL_LIMIT,
   computeApprovalsReachableTotalPages,
   computeApprovalsTotalPages,
   isApprovalsPageOutOfRange,
   type ApprovalsUrlLimit,
-} from '../hooks/approvals-url-state';
-import type { ActionDraft, ApprovalTab } from '../types/schema';
+} from '@/features/approvals/hooks/approvals-url-state';
+import type { ActionDraft, ApprovalTab } from '@/features/approvals/types/schema';
 import { ApprovalCard } from './approval-card';
 import {
   ApprovalListEmpty,
@@ -23,7 +23,6 @@ import {
   ApprovalListOutOfRange,
 } from './approval-list-states';
 import { ApprovalPagination } from './approval-pagination';
-import { ApprovalRejectDialog } from './approval-reject-dialog';
 import {
   ApprovalToolbar,
   type ApprovalActionTypeFilter,
@@ -78,12 +77,10 @@ export function ApprovalList({
   errorMessage,
   isRefreshing,
   pendingDecision,
-  decisionError = null,
   onRequestDecision,
   onSelectDraft,
   onCancelDecision,
   onConfirmDecision,
-  isSubmittingDecision = false,
   retryingDraftId = null,
   onRetryDraft,
   onRefresh,
@@ -166,7 +163,7 @@ export function ApprovalList({
     }
 
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 md:gap-4">
         {items.map((draft) => (
           <ApprovalCard
             key={draft.id}
@@ -198,6 +195,9 @@ export function ApprovalList({
         onActionTypeFilterChange={onActionTypeFilterChange}
         searchQuery={searchQuery}
         onSearchQueryChange={onSearchQueryChange}
+        onResetFilters={handleResetFilters}
+        isRefreshing={isRefreshing}
+        onRefresh={onRefresh}
       />
 
       <DataTabs value={activeTab} onValueChange={onTabChange} tabs={tabs}>
@@ -211,31 +211,37 @@ export function ApprovalList({
             onCancelDecision();
           }
         }}
-        title="Setujui dan jalankan aksi"
+        title="Setujui usulan aksi"
         description={
           pendingDecision !== null
-            ? `Aksi "${pendingDecision.draft.title}" akan ditandai disetujui dan diteruskan ke antrean eksekusi.`
+            ? `Aksi "${pendingDecision.draft.title}" akan disetujui dan langsung dijalankan.`
             : ''
         }
-        confirmLabel="Ya, Setujui & Jalankan"
+        confirmLabel="Ya, Setujui"
         variant="default"
         onConfirm={() => {
           void onConfirmDecision();
         }}
       />
 
-      <ApprovalRejectDialog
-        key={isRejectOpen ? (pendingDecision?.draft.id ?? 'none') : 'closed'}
+      <ConfirmActionDialog
         open={isRejectOpen}
-        draftTitle={pendingDecision?.draft.title ?? ''}
-        errorMessage={decisionError}
-        isSubmitting={isSubmittingDecision}
         onOpenChange={(open) => {
           if (!open) {
             onCancelDecision();
           }
         }}
-        onConfirm={(reason) => onConfirmDecision(reason)}
+        title="Tolak usulan aksi"
+        description={
+          pendingDecision !== null
+            ? `Aksi "${pendingDecision.draft.title}" akan ditolak dan tidak dijalankan.`
+            : ''
+        }
+        confirmLabel="Ya, Tolak"
+        variant="destructive"
+        onConfirm={() => {
+          void onConfirmDecision();
+        }}
       />
     </div>
   );

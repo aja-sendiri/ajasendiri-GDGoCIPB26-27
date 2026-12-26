@@ -26,7 +26,7 @@ describe('navigation config', () => {
     expect(items.map((item) => item.label)).toEqual([
       'Dashboard',
       'Chat AI',
-      'Approval',
+      'Persetujuan',
       'Files',
       'Skills',
     ]);

@@ -1,47 +1,27 @@
 import {
-  AlertCircleIcon,
   CheckIcon,
-  EyeIcon,
+  ChevronRightIcon,
   Loader2Icon,
   RotateCcwIcon,
-  TriangleAlertIcon,
   XIcon,
 } from 'lucide-react';
-import { DetailGrid, DetailItem } from '@/components/custom/detail-item';
-import { StatusBadge } from '@/components/custom/status-badge';
-import type { SemanticStatus } from '@/components/custom/status-badge';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import type { ApprovalDecision } from '../hooks/useApprovals';
-import type { ActionDraft, ApprovalStatus } from '../types/schema';
-import { formatTimestampId, resolveDraftRiskLevel } from '../utils/approval-formatters';
-import { ConfidenceMeter, RiskLevelBadge } from './approval-meta-badges';
+  formatRupiahId,
+  formatTimestampId,
+  resolveCanonicalActionLabel,
+  resolveDraftRiskLevel,
+} from '@/features/approvals/utils/approval-formatters';
+import { ApprovalCardMobile } from './approval-card-mobile';
+import {
+  renderApprovalStatusBadge,
+  resolveCardNotice,
+  type ApprovalCardProps,
+} from './approval-card-shared';
 
-export interface ApprovalCardProps {
-  readonly draft: ActionDraft;
-  readonly onRequestDecision: (draft: ActionDraft, decision: ApprovalDecision) => void;
-  readonly onSelectDraft?: ((draft: ActionDraft) => void) | undefined;
-  readonly onRetryDraft?: ((draft: ActionDraft) => void) | undefined;
-  readonly isRetrying?: boolean | undefined;
-}
-
-const STATUS_TO_SEMANTIC: Record<ApprovalStatus, SemanticStatus> = {
-  pending_review: 'pending',
-  approved: 'approved',
-  executing: 'executing',
-  rejected: 'rejected',
-  executed: 'completed',
-  failed: 'failed',
-};
+export type { ApprovalCardProps } from './approval-card-shared';
 
 export function ApprovalCard({
   draft,
@@ -51,104 +31,81 @@ export function ApprovalCard({
   isRetrying = false,
 }: ApprovalCardProps) {
   const isPending = draft.status === 'pending_review';
-  const isExecuting = draft.status === 'executing';
   const isFailed = draft.status === 'failed';
-  const executionError =
-    draft.status === 'failed' && draft.execution_error !== undefined && draft.execution_error !== null
-      ? draft.execution_error
-      : null;
-  const rejectionReason =
-    draft.status === 'rejected' &&
-    draft.rejection_reason !== undefined &&
-    draft.rejection_reason !== null
-      ? draft.rejection_reason
-      : null;
-  const hasBodyContent =
-    draft.duplicate_warning !== null ||
-    executionError !== null ||
-    rejectionReason !== null ||
-    draft.details.length > 0;
+  const riskLevel = resolveDraftRiskLevel(draft);
+  const isHighRisk = riskLevel === 'high';
+  const formattedAmount =
+    draft.total_amount !== null ? formatRupiahId(draft.total_amount) : null;
+  const notice = resolveCardNotice(draft);
+  const canonicalActionLabel = resolveCanonicalActionLabel(draft.action_type);
 
   return (
-    <Card>
-      <CardHeader className="flex flex-col gap-2">
-        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+    <Card className="overflow-hidden rounded-xl py-0 shadow-none transition-colors duration-150 hover:border-foreground/20 motion-reduce:transition-none">
+      <ApprovalCardMobile
+        draft={draft}
+        riskLevel={riskLevel}
+        formattedAmount={formattedAmount}
+        notice={notice}
+        onRequestDecision={onRequestDecision}
+        onSelectDraft={onSelectDraft}
+        onRetryDraft={onRetryDraft}
+        isRetrying={isRetrying}
+      />
+
+      <div className="hidden items-center justify-between gap-6 px-5 py-4 md:flex">
+        <div
+          className={
+            onSelectDraft !== undefined
+              ? 'relative min-w-0 flex-1'
+              : 'min-w-0 flex-1'
+          }
+        >
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{draft.action_label}</Badge>
-            <RiskLevelBadge riskLevel={resolveDraftRiskLevel(draft)} />
-          </div>
-          <ConfidenceMeter score={draft.confidence_score} />
-        </div>
-        <CardTitle className="text-base font-medium text-foreground">{draft.title}</CardTitle>
-        <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {draft.summary !== null && <span>{draft.summary}</span>}
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {formatTimestampId(draft.created_at)}
-          </span>
-        </CardDescription>
-      </CardHeader>
-
-      {hasBodyContent && (
-        <CardContent className="flex flex-col gap-4">
-          {draft.duplicate_warning !== null && (
-            <Alert variant="warning">
-              <TriangleAlertIcon />
-              <AlertTitle>Potensi duplikat</AlertTitle>
-              <AlertDescription>{draft.duplicate_warning}</AlertDescription>
-            </Alert>
-          )}
-          {executionError !== null && (
-            <Alert variant="destructive">
-              <AlertCircleIcon />
-              <AlertTitle>Eksekusi gagal</AlertTitle>
-              <AlertDescription>{executionError}</AlertDescription>
-            </Alert>
-          )}
-          {rejectionReason !== null && (
-            <Alert>
-              <AlertTitle>Alasan penolakan</AlertTitle>
-              <AlertDescription>{rejectionReason}</AlertDescription>
-            </Alert>
-          )}
-          {draft.details.length > 0 && (
-            <DetailGrid>
-              {draft.details.map((detail) => (
-                <DetailItem
-                  key={`${draft.id}-${detail.label}`}
-                  label={detail.label}
-                  value={detail.value}
-                  mono={detail.mono ?? false}
-                  fullWidth={detail.fullWidth ?? false}
-                />
-              ))}
-            </DetailGrid>
-          )}
-        </CardContent>
-      )}
-
-      <CardFooter className="flex-wrap justify-between gap-3">
-        {isPending ? (
-          <>
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              {onSelectDraft !== undefined && (
-                <Button
+            <h3 className="text-[15px] font-semibold leading-snug text-foreground">
+              {onSelectDraft !== undefined ? (
+                <button
                   type="button"
-                  variant="ghost"
                   onClick={() => onSelectDraft(draft)}
-                  className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
+                  className="cursor-pointer text-left hover:text-primary after:absolute after:inset-0 focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
-                  <EyeIcon data-icon="inline-start" />
-                  Lihat Detail
-                </Button>
+                  {draft.title}
+                </button>
+              ) : (
+                draft.title
               )}
-              <span className="font-mono text-xs text-muted-foreground">{draft.action_type}</span>
-            </div>
-            <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+            </h3>
+            {isHighRisk && isPending && (
+              <Badge
+                variant="outline"
+                className="border-destructive/30 bg-destructive/10 text-[11px] text-destructive"
+              >
+                Perlu dicek teliti
+              </Badge>
+            )}
+          </div>
+
+          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+            {canonicalActionLabel} · {formatTimestampId(draft.created_at)}
+          </p>
+
+          {notice !== null && <div className="mt-2">{notice}</div>}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-4">
+          {formattedAmount !== null && (
+            <span className="text-[15px] font-semibold text-foreground tabular-nums">
+              {formattedAmount}
+            </span>
+          )}
+
+          {isPending ? (
+            <div className="flex items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
                 onClick={() => onRequestDecision(draft, 'reject')}
-                className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
+                className="min-h-9 cursor-pointer bg-background"
               >
                 <XIcon data-icon="inline-start" />
                 Tolak
@@ -156,61 +113,50 @@ export function ApprovalCard({
               <Button
                 type="button"
                 variant="default"
+                size="sm"
                 onClick={() => onRequestDecision(draft, 'approve')}
-                className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
+                className="min-h-9 cursor-pointer"
               >
                 <CheckIcon data-icon="inline-start" />
-                Setujui &amp; Jalankan
+                Setujui
               </Button>
             </div>
-          </>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge
-                status={STATUS_TO_SEMANTIC[draft.status]}
-                {...(isExecuting
-                  ? {
-                      label: 'Sedang dieksekusi',
-                      icon: Loader2Icon,
-                      iconClassName: 'animate-spin',
-                    }
-                  : {})}
-              />
-              {onSelectDraft !== undefined && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => onSelectDraft(draft)}
-                  className="min-h-11 cursor-pointer sm:min-h-9"
-                >
-                  <EyeIcon data-icon="inline-start" />
-                  Lihat Detail
-                </Button>
-              )}
-            </div>
-            <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+          ) : (
+            <div className="flex items-center gap-2">
+              {renderApprovalStatusBadge(draft.status)}
               {isFailed && onRetryDraft !== undefined && (
                 <Button
                   type="button"
                   variant="outline"
+                  size="sm"
                   disabled={isRetrying}
                   onClick={() => onRetryDraft(draft)}
-                  className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
+                  className="min-h-9 cursor-pointer bg-background disabled:cursor-not-allowed"
                 >
                   {isRetrying ? (
                     <Loader2Icon data-icon="inline-start" className="animate-spin" />
                   ) : (
                     <RotateCcwIcon data-icon="inline-start" />
                   )}
-                  {isRetrying ? 'Menjadwalkan ulang' : 'Coba Lagi'}
+                  {isRetrying ? 'Menjadwalkan' : 'Coba Lagi'}
                 </Button>
               )}
-              <span className="font-mono text-xs text-muted-foreground">{draft.action_type}</span>
+              {onSelectDraft !== undefined && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => onSelectDraft(draft)}
+                  aria-label={`Lihat detail ${draft.title}`}
+                  className="cursor-pointer text-muted-foreground hover:text-foreground"
+                >
+                  <ChevronRightIcon className="size-4" aria-hidden="true" />
+                </Button>
+              )}
             </div>
-          </>
-        )}
-      </CardFooter>
+          )}
+        </div>
+      </div>
     </Card>
   );
 }

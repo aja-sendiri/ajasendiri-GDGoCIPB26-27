@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiError } from '@/lib/api-client';
-import { decideApproval } from '../api/decideApproval';
-import type { ActionDraft } from '../types/schema';
+import { decideApproval } from '@/features/approvals/api/decideApproval';
+import type { ActionDraft } from '@/features/approvals/types/schema';
 import { resolveDecisionSubmitBehavior } from './approval-actions';
 
 export type ApprovalDecision = 'approve' | 'reject';
@@ -89,9 +89,7 @@ export function useApprovalDecision({
       setIsSubmittingDecision(true);
       setDecisionError(null);
 
-      if (decision === 'approve') {
-        setPendingDecisionState({ workspaceId: targetWorkspaceId, pending: null });
-      }
+      setPendingDecisionState({ workspaceId: targetWorkspaceId, pending: null });
 
       try {
         const updatedDraft = await decideApproval(
@@ -105,9 +103,6 @@ export function useApprovalDecision({
           return false;
         }
 
-        if (decision === 'reject') {
-          setPendingDecisionState({ workspaceId: targetWorkspaceId, pending: null });
-        }
         onDecisionSuccess(targetWorkspaceId, draft, updatedDraft);
 
         if (decision === 'approve') {
@@ -133,11 +128,9 @@ export function useApprovalDecision({
         if (behavior.showInlineError) {
           setDecisionError(message);
         }
-        if (behavior.showErrorToast) {
-          toast.error(message, {
-            description: draft.title,
-          });
-        }
+        toast.error(message, {
+          description: draft.title,
+        });
         return false;
       } finally {
         isSubmittingRef.current = false;

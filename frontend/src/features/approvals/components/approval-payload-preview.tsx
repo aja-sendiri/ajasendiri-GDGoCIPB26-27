@@ -1,11 +1,11 @@
 import { DetailGrid, DetailItem } from '@/components/custom/detail-item';
 import { Badge } from '@/components/ui/badge';
-import type { ActionDraft } from '../types/schema';
+import type { ActionDraft } from '@/features/approvals/types/schema';
 import {
   formatRupiahId,
   parsePayloadPreview,
   type ParsedPayloadItem,
-} from '../utils/approval-formatters';
+} from '@/features/approvals/utils/approval-formatters';
 
 export interface ApprovalPayloadPreviewProps {
   readonly draft: ActionDraft;
@@ -101,6 +101,19 @@ export function ApprovalPayloadPreview({ draft }: ApprovalPayloadPreviewProps) {
         <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm leading-relaxed text-foreground whitespace-pre-wrap break-words">
           {parsed.message ?? draft.summary ?? 'Isi pesan tindak lanjut belum tersedia.'}
         </div>
+        {draft.details.length > 0 && (
+          <DetailGrid>
+            {draft.details.map((detail) => (
+              <DetailItem
+                key={`${draft.id}-${detail.label}`}
+                label={detail.label}
+                value={detail.value}
+                mono={detail.mono ?? false}
+                fullWidth={detail.fullWidth ?? false}
+              />
+            ))}
+          </DetailGrid>
+        )}
         {parsed.fallbackEntries.length > 0 && (
           <DetailGrid>
             {parsed.fallbackEntries.map((entry) => (
@@ -149,7 +162,7 @@ export function ApprovalPayloadPreview({ draft }: ApprovalPayloadPreviewProps) {
       {parsed.items.length > 0 &&
         (isStockAdjustment ? renderStockItems(parsed.items) : renderLineItems(parsed.items))}
 
-      {draft.details.length > 0 && parsed.items.length === 0 && (
+      {draft.details.length > 0 && (
         <DetailGrid>
           {draft.details.map((detail) => (
             <DetailItem

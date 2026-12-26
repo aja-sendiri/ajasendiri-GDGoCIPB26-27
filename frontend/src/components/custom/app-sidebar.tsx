@@ -75,7 +75,13 @@ export function AppSidebar({ pendingApprovalCount }: AppSidebarProps) {
                       </Link>
                     </SidebarMenuButton>
                     {badgeCount > 0 ? (
-                      <SidebarMenuBadge className="bg-terracotta-soft text-terracotta-soft-foreground text-[11px] tabular-nums transition-opacity duration-150 motion-reduce:transition-none peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:opacity-0">
+                      <SidebarMenuBadge
+                        className={
+                          isActive
+                            ? 'bg-primary-foreground/20 text-primary-foreground peer-data-active/menu-button:text-primary-foreground peer-hover/menu-button:text-primary-foreground text-[11px] tabular-nums transition-opacity duration-150 motion-reduce:transition-none peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:opacity-0'
+                            : 'bg-primary/10 text-primary peer-hover/menu-button:text-primary text-[11px] tabular-nums transition-opacity duration-150 motion-reduce:transition-none peer-data-[size=default]/menu-button:top-1/2 -translate-y-1/2 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:opacity-0 dark:bg-primary/20'
+                        }
+                      >
                         {badgeCount}
                       </SidebarMenuBadge>
                     ) : null}

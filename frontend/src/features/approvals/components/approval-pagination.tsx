@@ -13,7 +13,7 @@ import {
   computeApprovalsReachableTotalPages,
   computeApprovalsTotalPages,
   type ApprovalsUrlLimit,
-} from '../hooks/approvals-url-state';
+} from '@/features/approvals/hooks/approvals-url-state';
 
 export interface ApprovalPaginationProps {
   readonly total: number;
@@ -59,55 +59,63 @@ export function ApprovalPagination({
   return (
     <nav
       aria-label="Navigasi halaman persetujuan"
-      className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground lg:flex-row lg:items-center lg:justify-between"
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm text-card-foreground lg:flex-row lg:items-center lg:justify-between"
     >
-      <p className="text-muted-foreground tabular-nums">
-        Menampilkan{' '}
-        <span className="font-medium whitespace-nowrap text-foreground">
-          {NUMBER_FORMATTER.format(range.start)}-{NUMBER_FORMATTER.format(range.end)}
-        </span>{' '}
-        dari{' '}
-        <span className="font-medium whitespace-nowrap text-foreground">
-          {NUMBER_FORMATTER.format(total)}
-        </span>{' '}
-        draf
-      </p>
-
-      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-        <Select
-          value={String(limit)}
-          onValueChange={handleLimitChange}
-          disabled={isBusy}
-        >
-          <SelectTrigger
-            aria-label="Jumlah draf per halaman"
-            className="min-h-11 min-w-0 flex-1 bg-background data-[size=default]:h-11 sm:min-h-9 sm:w-44 sm:flex-none sm:data-[size=default]:h-9"
-          >
-            <SelectValue>{limit} per halaman</SelectValue>
-          </SelectTrigger>
-          <SelectContent position="popper" align="end">
-            {APPROVAL_PAGE_LIMITS.map((option) => (
-              <SelectItem
-                key={option}
-                value={String(option)}
-                className="min-h-10 sm:min-h-8"
-              >
-                {option} per halaman
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:text-sm">
-          Halaman{' '}
-          <span className="font-medium text-foreground">{NUMBER_FORMATTER.format(page)}</span>{' '}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground tabular-nums sm:text-sm">
+          Menampilkan{' '}
+          <span className="font-medium whitespace-nowrap text-foreground">
+            {NUMBER_FORMATTER.format(range.start)}-{NUMBER_FORMATTER.format(range.end)}
+          </span>{' '}
           dari{' '}
-          <span className="font-medium text-foreground">
-            {NUMBER_FORMATTER.format(totalPages)}
-          </span>
-        </span>
+          <span className="font-medium whitespace-nowrap text-foreground">
+            {NUMBER_FORMATTER.format(total)}
+          </span>{' '}
+          draf
+        </p>
 
-        <div className="flex w-full items-center gap-2 sm:w-auto">
+        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums lg:hidden">
+          {NUMBER_FORMATTER.format(page)}/{NUMBER_FORMATTER.format(totalPages)}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 lg:justify-end">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <Select
+            value={String(limit)}
+            onValueChange={handleLimitChange}
+            disabled={isBusy}
+          >
+            <SelectTrigger
+              aria-label="Jumlah draf per halaman"
+              className="min-h-11 w-full bg-background data-[size=default]:h-11 sm:min-h-9 sm:w-44 sm:data-[size=default]:h-9"
+            >
+              <SelectValue>{limit} per halaman</SelectValue>
+            </SelectTrigger>
+            <SelectContent position="popper" align="end">
+              {APPROVAL_PAGE_LIMITS.map((option) => (
+                <SelectItem
+                  key={option}
+                  value={String(option)}
+                  className="min-h-10 sm:min-h-8"
+                >
+                  {option} per halaman
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <span className="hidden text-xs whitespace-nowrap text-muted-foreground tabular-nums lg:inline sm:text-sm">
+            Halaman{' '}
+            <span className="font-medium text-foreground">{NUMBER_FORMATTER.format(page)}</span>{' '}
+            dari{' '}
+            <span className="font-medium text-foreground">
+              {NUMBER_FORMATTER.format(totalPages)}
+            </span>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
           <Button
             type="button"
             variant="outline"
@@ -115,7 +123,7 @@ export function ApprovalPagination({
             disabled={!canGoPrevious}
             onClick={() => onPageChange(page - 1)}
             aria-label="Halaman sebelumnya"
-            className="min-h-11 flex-1 cursor-pointer disabled:cursor-not-allowed sm:min-h-9 sm:flex-none"
+            className="min-h-11 cursor-pointer disabled:cursor-not-allowed sm:min-h-9"
           >
             <ChevronLeftIcon data-icon="inline-start" />
             Sebelumnya
@@ -127,7 +135,7 @@ export function ApprovalPagination({
             disabled={!canGoNext}
             onClick={() => onPageChange(page + 1)}
             aria-label="Halaman berikutnya"
-            className="min-h-11 flex-1 cursor-pointer disabled:cursor-not-allowed sm:min-h-9 sm:flex-none"
+            className="min-h-11 cursor-pointer disabled:cursor-not-allowed sm:min-h-9"
           >
             Berikutnya
             <ChevronRightIcon data-icon="inline-end" />

@@ -1,6 +1,6 @@
 import { apiRequest } from '@/lib/api-client';
-import { isActionDraft } from '../types/schema';
-import type { ActionDraft } from '../types/schema';
+import { isActionDraft } from '@/features/approvals/types/schema';
+import type { ActionDraft } from '@/features/approvals/types/schema';
 
 export type ApprovalDecisionPayload = 'approve' | 'reject';
 export type ApprovalPermissionScope = 'once' | 'session' | 'always';

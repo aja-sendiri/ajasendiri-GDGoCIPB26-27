@@ -1,5 +1,28 @@
 import { z } from 'zod';
-import type { ActionDraft, ApprovalRiskLevel } from '../types/schema';
+import type { ActionDraft, ApprovalActionType, ApprovalRiskLevel } from '@/features/approvals/types/schema';
+
+export const ACTION_TYPE_DISPLAY_LABELS: Record<ApprovalActionType, string> = {
+  record_purchase: 'Catat pembelian',
+  record_sale: 'Catat penjualan',
+  stock_adjustment: 'Penyesuaian stok',
+  purchase_order_draft: 'Draf pesanan (PO)',
+  invoice_draft: 'Draf invoice',
+  followup_message: 'Tindak lanjut tagihan',
+};
+
+export function resolveCanonicalActionLabel(actionType: string): string {
+  switch (actionType) {
+    case 'record_purchase':
+    case 'record_sale':
+    case 'stock_adjustment':
+    case 'purchase_order_draft':
+    case 'invoice_draft':
+    case 'followup_message':
+      return ACTION_TYPE_DISPLAY_LABELS[actionType];
+    default:
+      return 'Aksi lainnya';
+  }
+}
 
 const uuidSchema = z.uuid();
 

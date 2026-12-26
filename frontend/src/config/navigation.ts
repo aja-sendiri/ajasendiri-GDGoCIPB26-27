@@ -74,7 +74,7 @@ export const SIDEBAR_NAV_ITEMS: readonly SidebarNavItem[] = [
   },
   {
     id: 'approvals',
-    label: 'Approval',
+    label: 'Persetujuan',
     path: '/approvals',
     icon: 'check-square',
     order: 3,

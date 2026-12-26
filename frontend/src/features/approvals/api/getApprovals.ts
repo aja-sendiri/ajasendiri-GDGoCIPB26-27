@@ -1,10 +1,10 @@
 import { apiRequest } from '@/lib/api-client';
-import { isApprovalsResponse } from '../types/schema';
+import { isApprovalsResponse } from '@/features/approvals/types/schema';
 import type {
   ApprovalActionType,
   ApprovalStatus,
   ApprovalsResponse,
-} from '../types/schema';
+} from '@/features/approvals/types/schema';
 
 export interface GetApprovalsParams {
   readonly status?: ApprovalStatus | undefined;

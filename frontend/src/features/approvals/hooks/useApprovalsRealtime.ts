@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { env } from '@/config/env';
 import { supabase } from '@/lib/supabase';
-import type { ApprovalStatusCounts } from '../types/schema';
-import { isValidDraftUuid } from '../utils/approval-formatters';
+import type { ApprovalStatusCounts } from '@/features/approvals/types/schema';
+import { isValidDraftUuid } from '@/features/approvals/utils/approval-formatters';
 
 export const APPROVALS_REALTIME_DEBOUNCE_MS = 300;
 export const APPROVALS_FALLBACK_POLL_MS = 5_000;
