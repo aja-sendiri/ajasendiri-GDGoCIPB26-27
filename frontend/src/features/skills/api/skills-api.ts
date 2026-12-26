@@ -7,7 +7,7 @@ import {
   type SkillResource,
   type SkillsListResource,
   type UpdateSkillPayload,
-} from '../types/schema';
+} from '@/features/skills/types/schema';
 
 export interface ListSkillsParams {
   readonly workspaceId: string;

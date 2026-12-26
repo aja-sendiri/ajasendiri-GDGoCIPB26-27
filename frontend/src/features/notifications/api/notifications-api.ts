@@ -34,15 +34,21 @@ export function buildNotificationsQueryString(params?: GetNotificationsParams): 
   return query === '' ? '' : `?${query}`;
 }
 
+export interface GetNotificationsOptions {
+  readonly silent?: boolean | undefined;
+}
+
 export async function getNotifications(
   params?: GetNotificationsParams,
   signal?: AbortSignal,
   workspaceId?: string | null,
+  options?: GetNotificationsOptions,
 ): Promise<NotificationsListResponse> {
   const queryString = buildNotificationsQueryString(params);
   return apiRequest(`/api/notifications${queryString}`, isNotificationsListResponse, {
     ...(signal !== undefined ? { signal } : {}),
     ...(workspaceId !== undefined ? { workspaceId } : {}),
+    ...(options?.silent === true ? { silent: true } : {}),
   });
 }
 

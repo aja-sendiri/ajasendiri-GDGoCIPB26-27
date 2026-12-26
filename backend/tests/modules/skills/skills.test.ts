@@ -64,6 +64,17 @@ function createInMemorySkillsRepo(seed: SkillRecord[] = []): SkillsRepository {
         ) ?? null
       );
     },
+    async findCustomByOverrideSlug(userId, workspaceId, builtinSlug) {
+      return (
+        rows.find(
+          (row) =>
+            !row.is_builtin &&
+            row.user_id === userId &&
+            row.workspace_id === workspaceId &&
+            row.overrides_builtin_slug === builtinSlug,
+        ) ?? null
+      );
+    },
     async createCustom(userId, workspaceId, input: CreateSkillDto) {
       const now = `2026-12-25T00:00:0${seq}.000Z`;
       seq += 1;
@@ -78,6 +89,28 @@ function createInMemorySkillsRepo(seed: SkillRecord[] = []): SkillsRepository {
         instructions: input.instructions,
         is_builtin: false,
         is_enabled: input.is_enabled,
+        overrides_builtin_slug: null,
+        created_at: now,
+        updated_at: now,
+      };
+      rows.push(record);
+      return record;
+    },
+    async createCustomOverride(userId, workspaceId, builtinSlug, input: CreateSkillDto) {
+      const now = `2026-12-25T00:00:0${seq}.000Z`;
+      seq += 1;
+      const record: SkillRecord = {
+        id: `00000000-0000-4000-8000-00000000000${seq}`,
+        user_id: userId,
+        workspace_id: workspaceId,
+        slug: input.slug,
+        name: input.name,
+        description: input.description,
+        icon: input.icon,
+        instructions: input.instructions,
+        is_builtin: false,
+        is_enabled: input.is_enabled,
+        overrides_builtin_slug: builtinSlug,
         created_at: now,
         updated_at: now,
       };
@@ -137,6 +170,7 @@ const BUILTIN_STOK: SkillRecord = {
   instructions: 'Gunakan read_products untuk cek stok.',
   is_builtin: true,
   is_enabled: true,
+  overrides_builtin_slug: null,
   created_at: '2026-12-25T00:00:00.000Z',
   updated_at: '2026-12-25T00:00:00.000Z',
 };
@@ -162,6 +196,7 @@ describe('skills service', () => {
     const resource = toSkillResource(created);
     expect('user_id' in resource).toBe(false);
     expect('workspace_id' in resource).toBe(false);
+    expect('overrides_builtin_slug' in resource).toBe(false);
     expect(resource.slug).toBe('promo-ramadan');
     expect(resource.is_builtin).toBe(false);
 
@@ -284,12 +319,40 @@ describe('skills service', () => {
       statusCode: 404,
     });
 
+    const overridden = await updateSkill(
+      BUILTIN_STOK_ID,
+      USER_A,
+      WS_1,
+      { name: 'Stok Toko A', slug: 'stok-toko-a', description: 'Khusus toko A' },
+      repo,
+    );
+    expect(overridden.is_builtin).toBe(false);
+    expect(overridden.workspace_id).toBe(WS_1);
+    expect(overridden.overrides_builtin_slug).toBe('stok');
+    expect(overridden.slug).toBe('stok-toko-a');
+
+    const ws1List = await listSkills(USER_A, WS_1, {}, repo);
+    expect(ws1List.map((row) => row.slug)).toEqual(['stok-toko-a', 'khusus-ws1']);
+
+    const ws2List = await listSkills(USER_A, WS_2, {}, repo);
+    expect(ws2List.map((row) => row.slug)).toEqual(['stok']);
+
+    const renamedBack = await updateSkill(
+      overridden.id,
+      USER_A,
+      WS_1,
+      { slug: 'stok' },
+      repo,
+    );
+    expect(renamedBack.slug).toBe('stok');
+
     await expect(
-      updateSkill(BUILTIN_STOK_ID, USER_A, WS_1, { name: 'Ubah' }, repo),
+      updateSkill(overridden.id, USER_A, WS_1, { slug: 'khusus-ws1' }, repo),
     ).rejects.toMatchObject({
-      statusCode: 403,
-      message: 'Skill bawaan tidak dapat diubah.',
+      statusCode: 409,
+      message: 'Skill sudah ada.',
     });
+
     await expect(
       deleteSkill(BUILTIN_STOK_ID, USER_A, WS_1, repo),
     ).rejects.toMatchObject({
@@ -350,6 +413,28 @@ describe('skills request validation', () => {
 
     const badQueryRes = await app.request('/skills?enabled=maybe');
     expect(badQueryRes.status).toBe(400);
+
+    const injectedOverrideRes = await app.request('/skills', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        slug: 'inject-override',
+        name: 'Inject Override',
+        instructions: 'Instruksi valid.',
+        overrides_builtin_slug: 'stok',
+      }),
+    });
+    expect(injectedOverrideRes.status).toBe(400);
+
+    const injectedPatchRes = await app.request('/skills', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Ubah Nama',
+        is_builtin: true,
+      }),
+    });
+    expect(injectedPatchRes.status).toBe(400);
   });
 
   test('returns Indonesian 500 messages and logs structured errors without raw details', async () => {

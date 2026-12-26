@@ -96,6 +96,8 @@ export function useApprovals(
   const [requestCount, setRequestCount] = useState(0);
   const activeWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
   const requestSeqRef = useRef(0);
+  const silentNextFetchRef = useRef(false);
+  const deferListFetchRef = useRef(deferListFetch);
   const {
     activeTab,
     actionTypeFilter,
@@ -115,7 +117,8 @@ export function useApprovals(
 
   useEffect(() => {
     activeWorkspaceIdRef.current = activeWorkspaceId;
-  }, [activeWorkspaceId]);
+    deferListFetchRef.current = deferListFetch;
+  }, [activeWorkspaceId, deferListFetch]);
 
   const resolved = resolveApprovalsForWorkspace(state, activeWorkspaceId, workspaceError);
   const activeQueryKey = activeQueryReady
@@ -131,6 +134,7 @@ export function useApprovals(
   );
 
   const refresh = useCallback(() => {
+    silentNextFetchRef.current = false;
     if (activeWorkspaceId === null) {
       onRetryWorkspace?.();
       return;
@@ -155,6 +159,7 @@ export function useApprovals(
 
   useEffect(() => {
     if (activeWorkspaceId === null || !activeQueryReady || isSearchPending) {
+      silentNextFetchRef.current = false;
       return;
     }
 
@@ -165,14 +170,21 @@ export function useApprovals(
     const seq = requestSeqRef.current;
 
     async function loadApprovals(): Promise<void> {
+      const isSilent = silentNextFetchRef.current || !deferListFetchRef.current;
+      silentNextFetchRef.current = false;
       try {
-        const response = await getApprovals(controller.signal, targetWorkspaceId, {
-          status: activeTab,
-          ...(actionTypeFilter !== 'all' ? { action_type: actionTypeFilter } : {}),
-          ...(debouncedQuery !== '' ? { q: debouncedQuery } : {}),
-          limit,
-          offset,
-        });
+        const response = await getApprovals(
+          controller.signal,
+          targetWorkspaceId,
+          {
+            status: activeTab,
+            ...(actionTypeFilter !== 'all' ? { action_type: actionTypeFilter } : {}),
+            ...(debouncedQuery !== '' ? { q: debouncedQuery } : {}),
+            limit,
+            offset,
+          },
+          { silent: isSilent },
+        );
         if (
           !shouldApplyApprovalsResponse(
             seq,
@@ -288,6 +300,7 @@ export function useApprovals(
   });
 
   const handleRealtimeChange = useCallback(() => {
+    silentNextFetchRef.current = true;
     setRequestCount((count) => count + 1);
   }, []);
 

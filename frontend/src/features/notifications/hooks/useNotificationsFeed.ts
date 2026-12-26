@@ -96,6 +96,8 @@ export function useNotificationsFeed({
   const activeWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
   const previousWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
   const queryKey = buildNotificationsFeedQueryKey(activeWorkspaceId, filter, limit, offset);
+  const previousRevisionRef = useRef(revision);
+  const previousTriggerKeyRef = useRef(`${activeWorkspaceId ?? ''}:${queryKey}:${retryCount}`);
 
   useEffect(() => {
     activeWorkspaceIdRef.current = activeWorkspaceId;
@@ -117,6 +119,12 @@ export function useNotificationsFeed({
     requestSeqRef.current = requestSeq;
     const targetWorkspaceId = activeWorkspaceId;
     const targetQueryKey = queryKey;
+    const triggerKey = `${activeWorkspaceId}:${queryKey}:${retryCount}`;
+    const isRevisionOnly =
+      previousRevisionRef.current !== revision &&
+      previousTriggerKeyRef.current === triggerKey;
+    previousRevisionRef.current = revision;
+    previousTriggerKeyRef.current = triggerKey;
 
     void (async () => {
       try {
@@ -128,6 +136,7 @@ export function useNotificationsFeed({
           },
           controller.signal,
           targetWorkspaceId,
+          { silent: isRevisionOnly },
         );
         if (
           controller.signal.aborted ||

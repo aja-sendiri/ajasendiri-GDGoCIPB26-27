@@ -1,5 +1,5 @@
-import type { SkillIconName } from '../types/schema';
-import { SKILL_ICON_META } from './skill-icon-meta';
+import { resolveSkillIconEntry } from '@/features/skills/components/skill-icon-meta';
+import type { SkillIconName } from '@/features/skills/types/schema';
 
 export interface SkillIconProps {
   readonly name: SkillIconName;
@@ -7,7 +7,7 @@ export interface SkillIconProps {
 }
 
 export function SkillIcon({ name, className }: SkillIconProps) {
-  const entry = SKILL_ICON_META[name] ?? SKILL_ICON_META.wrench;
+  const entry = resolveSkillIconEntry(name);
   const Icon = entry.Icon;
   return <Icon className={className} aria-hidden="true" />;
 }

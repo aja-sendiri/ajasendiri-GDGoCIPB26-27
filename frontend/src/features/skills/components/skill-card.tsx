@@ -1,118 +1,81 @@
-import { CopyIcon, MessageSquareIcon, PencilIcon, Trash2Icon } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
+import { SkillIcon } from '@/features/skills/components/skill-icon';
+import type { SkillResource } from '@/features/skills/types/schema';
 import { cn } from '@/lib/utils';
-import type { SkillResource } from '../types/schema';
-import { SkillIcon } from './skill-icon';
 
 export interface SkillCardProps {
   readonly skill: SkillResource;
-  readonly onUseInChat: () => void;
-  readonly onDuplicate: (skill: SkillResource) => void;
-  readonly onEdit: (skill: SkillResource) => void;
-  readonly onDelete: (skill: SkillResource) => void;
+  readonly isToggling: boolean;
+  readonly onSelect: (skill: SkillResource) => void;
+  readonly onToggleEnabled: (skill: SkillResource, nextEnabled: boolean) => void;
 }
 
 export function SkillCard({
   skill,
-  onUseInChat,
-  onDuplicate,
-  onEdit,
-  onDelete,
+  isToggling,
+  onSelect,
+  onToggleEnabled,
 }: SkillCardProps) {
   return (
-    <Card
+    <article
       className={cn(
-        'flex h-full flex-col justify-between gap-4 transition-colors',
-        !skill.is_enabled && 'opacity-75',
+        'group relative flex h-full flex-col gap-3 rounded-xl border border-border bg-card p-5 transition-colors duration-150 ease-in-out hover:border-border hover:bg-muted/35 motion-reduce:transition-none',
+        !skill.is_enabled && 'bg-card/70',
       )}
     >
-      <CardHeader className="gap-3">
+      <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-accent text-accent-foreground">
+          <div
+            className={cn(
+              'flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-accent text-accent-foreground transition-opacity duration-150 motion-reduce:transition-none',
+              !skill.is_enabled && 'opacity-60',
+            )}
+          >
             <SkillIcon name={skill.icon} className="size-4" />
           </div>
           <div className="min-w-0 flex-1">
-            <CardTitle className="truncate text-base">{skill.name}</CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="min-w-0 truncate font-heading text-base font-medium text-foreground">
+                <button
+                  type="button"
+                  onClick={() => onSelect(skill)}
+                  className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+                >
+                  {skill.name}
+                </button>
+              </h3>
+            </div>
             <p className="truncate text-xs font-medium text-muted-foreground">
               /{skill.slug}
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={skill.is_builtin ? 'secondary' : 'outline'}>
-            {skill.is_builtin ? 'Bawaan' : 'Kustom'}
-          </Badge>
-          {!skill.is_enabled ? <Badge variant="warning">Nonaktif</Badge> : null}
-        </div>
-        <CardDescription className="line-clamp-2 min-h-10 text-sm">
-          {skill.description !== '' ? skill.description : 'Tanpa deskripsi singkat.'}
-        </CardDescription>
-      </CardHeader>
 
-      <CardContent className="pt-0">
-        <div className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-          <p className="line-clamp-3">{skill.instructions}</p>
-        </div>
-      </CardContent>
+        {!skill.is_builtin ? (
+          <div className="relative z-10 flex shrink-0 items-center pt-1">
+            <Switch
+              checked={skill.is_enabled}
+              disabled={isToggling}
+              aria-label={
+                skill.is_enabled
+                  ? `Nonaktifkan skill ${skill.name}`
+                  : `Aktifkan skill ${skill.name}`
+              }
+              onCheckedChange={(checked) => onToggleEnabled(skill, checked)}
+              className="disabled:cursor-not-allowed"
+            />
+          </div>
+        ) : null}
+      </div>
 
-      <CardFooter className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onUseInChat}
-          className="min-h-11 sm:min-h-9"
-        >
-          <MessageSquareIcon className="size-3.5" aria-hidden="true" />
-          Gunakan di Chat
-        </Button>
-        <div className="flex items-center gap-1.5">
-          {skill.is_builtin ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onDuplicate(skill)}
-              className="min-h-11 sm:min-h-9"
-            >
-              <CopyIcon className="size-3.5" aria-hidden="true" />
-              Duplikat
-            </Button>
-          ) : (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Ubah skill ${skill.name}`}
-                onClick={() => onEdit(skill)}
-                className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9"
-              >
-                <PencilIcon className="size-4" aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Hapus skill ${skill.name}`}
-                onClick={() => onDelete(skill)}
-                className="min-h-11 min-w-11 text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9 sm:min-w-9"
-              >
-                <Trash2Icon className="size-4" aria-hidden="true" />
-              </Button>
-            </>
-          )}
-        </div>
-      </CardFooter>
-    </Card>
+      <p
+        className={cn(
+          'line-clamp-2 min-h-10 text-sm leading-relaxed text-muted-foreground',
+          !skill.is_enabled && 'opacity-75',
+        )}
+      >
+        {skill.description !== '' ? skill.description : 'Tanpa deskripsi singkat.'}
+      </p>
+    </article>
   );
 }

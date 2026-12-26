@@ -31,6 +31,7 @@ export interface UseNotificationsResult {
   readonly markingId: string | null;
   readonly revision: number;
   readonly refresh: () => void;
+  readonly refreshSilent: () => void;
   readonly markRead: (id: string) => Promise<boolean>;
   readonly markAllRead: () => Promise<boolean>;
 }
@@ -65,6 +66,7 @@ export function useNotifications(
   const [markingId, setMarkingId] = useState<string | null>(null);
   const activeWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
   const requestSeqRef = useRef(0);
+  const silentNextRef = useRef(true);
 
   useEffect(() => {
     activeWorkspaceIdRef.current = activeWorkspaceId;
@@ -79,6 +81,8 @@ export function useNotifications(
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
     const targetWorkspaceId = activeWorkspaceId;
+    const isSilent = silentNextRef.current;
+    silentNextRef.current = true;
 
     void (async () => {
       try {
@@ -86,6 +90,7 @@ export function useNotifications(
           { limit: HEADER_NOTIFICATIONS_LIMIT, offset: 0 },
           controller.signal,
           targetWorkspaceId,
+          { silent: isSilent },
         );
         if (
           controller.signal.aborted ||
@@ -131,6 +136,7 @@ export function useNotifications(
   }, [activeWorkspaceId, requestCount]);
 
   const refresh = useCallback(() => {
+    silentNextRef.current = false;
     setSnapshot((previous) => {
       if (previous.workspaceId !== activeWorkspaceIdRef.current) {
         return previous;
@@ -140,6 +146,12 @@ export function useNotifications(
         isRefreshing: true,
       };
     });
+    setRequestCount((count) => count + 1);
+    setRevision((value) => value + 1);
+  }, []);
+
+  const refreshSilent = useCallback(() => {
+    silentNextRef.current = true;
     setRequestCount((count) => count + 1);
     setRevision((value) => value + 1);
   }, []);
@@ -227,6 +239,7 @@ export function useNotifications(
     markingId,
     revision,
     refresh,
+    refreshSilent,
     markRead,
     markAllRead,
   };
