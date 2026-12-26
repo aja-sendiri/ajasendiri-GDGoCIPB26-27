@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import {
+  DEFAULT_SKILL_ICON,
   SKILL_DESCRIPTION_MAX,
   SKILL_INSTRUCTIONS_MAX,
   SKILL_NAME_MAX,
@@ -12,13 +13,17 @@ import {
   type CreateSkillPayload,
   type SkillIconName,
   type SkillResource,
-} from '../types/schema';
+} from '@/features/skills/types/schema';
+
+import { isSkillSlugTaken } from '@/features/skills/utils/skill-filters';
 
 export type SkillFormMode = 'create' | 'edit' | 'duplicate';
 
 export interface UseSkillFormDialogParams {
   readonly mode: SkillFormMode;
   readonly initialSkill: SkillResource | null;
+  readonly existingSkills: readonly SkillResource[];
+  readonly isSaving: boolean;
   readonly serverError: string | null;
   readonly onSubmit: (payload: CreateSkillPayload) => Promise<void>;
 }
@@ -29,7 +34,7 @@ function getInitialValues(mode: SkillFormMode, skill: SkillResource | null) {
       name: '',
       slug: '',
       description: '',
-      icon: 'wrench' as SkillIconName,
+      icon: DEFAULT_SKILL_ICON,
       instructions: '',
       isEnabled: true,
       slugTouched: false,
@@ -61,6 +66,8 @@ function getInitialValues(mode: SkillFormMode, skill: SkillResource | null) {
 export function useSkillFormDialog({
   mode,
   initialSkill,
+  existingSkills,
+  isSaving,
   serverError,
   onSubmit,
 }: UseSkillFormDialogParams) {
@@ -75,6 +82,9 @@ export function useSkillFormDialog({
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const isEdit = mode === 'edit';
+  const excludeSkillId = isEdit ? (initialSkill?.id ?? null) : null;
+  const slugTaken = isSkillSlugTaken(existingSkills, slug, excludeSkillId);
+  const slugError = slugTaken ? 'Skill sudah ada.' : null;
   const title =
     mode === 'edit'
       ? 'Ubah Skill'
@@ -107,6 +117,9 @@ export function useSkillFormDialog({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSaving) {
+      return;
+    }
     const trimmedName = name.trim();
     const normalizedSlug = slug.trim().toLowerCase();
     const trimmedDescription = description.trim();
@@ -122,6 +135,10 @@ export function useSkillFormDialog({
       !SKILL_SLUG_REGEX.test(normalizedSlug)
     ) {
       setValidationError('Slug harus 2 sampai 40 karakter huruf kecil, angka, atau tanda hubung.');
+      return;
+    }
+    if (isSkillSlugTaken(existingSkills, normalizedSlug, excludeSkillId)) {
+      setValidationError('Skill sudah ada.');
       return;
     }
     if (trimmedDescription.length > SKILL_DESCRIPTION_MAX) {
@@ -154,6 +171,8 @@ export function useSkillFormDialog({
     isEdit,
     title,
     descriptionText,
+    slugError,
+    slugTaken,
     activeError: validationError ?? serverError,
     setDescription,
     setIcon,

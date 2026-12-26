@@ -13,7 +13,11 @@ import {
   WrenchIcon,
   type LucideIcon,
 } from 'lucide-react';
-import type { SkillIconName } from '../types/schema';
+import {
+  DEFAULT_SKILL_ICON,
+  skillIconSchema,
+  type SkillIconName,
+} from '@/features/skills/types/schema';
 
 export const SKILL_ICON_META: Record<
   SkillIconName,
@@ -32,3 +36,11 @@ export const SKILL_ICON_META: Record<
   'clipboard-list': { label: 'Daftar', Icon: ClipboardListIcon },
   tag: { label: 'Label', Icon: TagIcon },
 };
+
+export function resolveSkillIconEntry(name: string) {
+  const parsed = skillIconSchema.safeParse(name);
+  if (parsed.success && Object.hasOwn(SKILL_ICON_META, parsed.data)) {
+    return SKILL_ICON_META[parsed.data];
+  }
+  return SKILL_ICON_META[DEFAULT_SKILL_ICON];
+}

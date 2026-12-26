@@ -57,7 +57,7 @@ function AuthenticatedShell() {
   const notifications = useNotifications(activeWorkspaceId);
   useNotificationsRealtime({
     activeWorkspaceId,
-    onChange: notifications.refresh,
+    onChange: notifications.refreshSilent,
   });
   const pageTitle = resolvePageTitle(pathname);
 

@@ -1,107 +1,128 @@
-import { useCallback, useMemo, useState } from 'react';
-import { PlusIcon, SearchIcon, WrenchIcon, XIcon } from 'lucide-react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { PlusIcon } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { ConfirmActionDialog } from '@/components/custom/confirm-action-dialog';
 import { DataTabs, type DataTabItem } from '@/components/custom/data-tabs';
 import { PageHeader } from '@/components/custom/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { SkillCard } from '@/features/skills/components/skill-card';
+import { SkillDetailSheet } from '@/features/skills/components/skill-detail-sheet';
+import { SkillFormDialog } from '@/features/skills/components/skill-form-dialog';
+import { SkillRowMobile } from '@/features/skills/components/skill-row-mobile';
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
+  SkillsEmptyState,
+  SkillsLoadingSkeleton,
+} from '@/features/skills/components/skills-list-states';
+import { SkillsToolbar } from '@/features/skills/components/skills-toolbar';
+import type { SkillFormMode } from '@/features/skills/hooks/useSkillFormDialog';
+import { useSkills, type SaveSkillResult } from '@/features/skills/hooks/useSkills';
+import { useSkillsUrlState } from '@/features/skills/hooks/useSkillsUrlState';
+import type {
+  CreateSkillPayload,
+  SkillResource,
+  UpdateSkillPayload,
+} from '@/features/skills/types/schema';
+import {
+  countSkillsByStatus,
+  filterSkills,
+  type SkillStatusFilter,
+} from '@/features/skills/utils/skill-filters';
 import { useWorkspace } from '@/features/workspaces';
-import { SkillCard } from '../components/skill-card';
-import { SkillFormDialog } from '../components/skill-form-dialog';
-import type { SkillFormMode } from '../hooks/useSkillFormDialog';
-import { useSkills } from '../hooks/useSkills';
-import type { CreateSkillPayload, SkillResource } from '../types/schema';
-
-type SkillFilter = 'all' | 'builtin' | 'custom';
-
-const FILTER_TABS: readonly DataTabItem<SkillFilter>[] = [
-  { value: 'all', label: 'Semua' },
-  { value: 'builtin', label: 'Bawaan' },
-  { value: 'custom', label: 'Kustom' },
-];
 
 export function SkillsPage() {
   const navigate = useNavigate();
   const { activeWorkspaceId } = useWorkspace();
-  const { items, showSkeleton, loadError, retryLoad, saveSkill, removeSkill } =
-    useSkills(activeWorkspaceId);
+  const {
+    items,
+    showSkeleton,
+    isRefreshing,
+    loadError,
+    togglingIds,
+    retryLoad,
+    saveSkill,
+    inlineUpdateSkill,
+    toggleSkillEnabled,
+    removeSkill,
+  } = useSkills(activeWorkspaceId);
 
-  const [filter, setFilter] = useState<SkillFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const {
+    searchQuery,
+    statusFilter,
+    hasActiveFilter,
+    setSearchQuery,
+    setStatusFilter,
+    resetFilters,
+  } = useSkillsUrlState();
+  const [selectedSkillId, setSelectedSkillId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<SkillFormMode>('create');
   const [editingSkill, setEditingSkill] = useState<SkillResource | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [inlineSavingCount, setInlineSavingCount] = useState(0);
+  const isInlineSaving = inlineSavingCount > 0;
   const [formError, setFormError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SkillResource | null>(null);
   const [prevWorkspaceId, setPrevWorkspaceId] = useState<string | null>(activeWorkspaceId);
+  const saveSessionRef = useRef(0);
 
   if (prevWorkspaceId !== activeWorkspaceId) {
     setPrevWorkspaceId(activeWorkspaceId);
+    setSelectedSkillId(null);
     setFormOpen(false);
     setEditingSkill(null);
     setFormError(null);
     setIsSaving(false);
+    setInlineSavingCount(0);
     setDeleteTarget(null);
   }
 
-  const filteredItems = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
-      if (filter === 'builtin' && !item.is_builtin) {
-        return false;
-      }
-      if (filter === 'custom' && item.is_builtin) {
-        return false;
-      }
-      if (query === '') {
-        return true;
-      }
-      return (
-        item.name.toLowerCase().includes(query) ||
-        item.slug.toLowerCase().includes(query) ||
-        item.description.toLowerCase().includes(query)
-      );
-    });
-  }, [filter, items, searchQuery]);
+  const statusCounts = useMemo(() => countSkillsByStatus(items), [items]);
+  const filterTabs = useMemo<readonly DataTabItem<SkillStatusFilter>[]>(
+    () => [
+      { value: 'all', label: 'Semua', count: statusCounts.all },
+      { value: 'enabled', label: 'Aktif', count: statusCounts.enabled },
+      { value: 'disabled', label: 'Nonaktif', count: statusCounts.disabled },
+    ],
+    [statusCounts],
+  );
+
+  const filteredItems = useMemo(
+    () => filterSkills(items, { statusFilter, searchQuery }),
+    [items, searchQuery, statusFilter],
+  );
+
+  const selectedSkill = useMemo(
+    () =>
+      selectedSkillId !== null
+        ? (items.find((item) => item.id === selectedSkillId) ?? null)
+        : null,
+    [items, selectedSkillId],
+  );
+
+  const showEmptyState =
+    filteredItems.length === 0 && !(loadError !== null && items.length === 0);
 
   const openCreateDialog = useCallback(() => {
+    saveSessionRef.current += 1;
     setFormMode('create');
     setEditingSkill(null);
     setFormError(null);
     setFormOpen(true);
   }, []);
 
-  const openDuplicateDialog = useCallback((skill: SkillResource) => {
-    setFormMode('duplicate');
-    setEditingSkill(skill);
-    setFormError(null);
-    setFormOpen(true);
-  }, []);
-
-  const openEditDialog = useCallback((skill: SkillResource) => {
-    setFormMode('edit');
-    setEditingSkill(skill);
-    setFormError(null);
-    setFormOpen(true);
+  const handleDeleteRequest = useCallback((skill: SkillResource) => {
+    setSelectedSkillId(null);
+    setDeleteTarget(skill);
   }, []);
 
   const handleSave = useCallback(
     async (payload: CreateSkillPayload) => {
+      const sessionId = saveSessionRef.current;
       setIsSaving(true);
       setFormError(null);
       const result = await saveSkill({ mode: formMode, editingSkill, payload });
-      if (result.stale) {
+      if (result.stale || saveSessionRef.current !== sessionId) {
         return;
       }
       setIsSaving(false);
@@ -114,6 +135,25 @@ export function SkillsPage() {
     [editingSkill, formMode, saveSkill],
   );
 
+  const handleInlineUpdate = useCallback(
+    async (
+      target: SkillResource,
+      patch: UpdateSkillPayload,
+    ): Promise<SaveSkillResult> => {
+      setInlineSavingCount((count) => count + 1);
+      const result = await inlineUpdateSkill(target, patch);
+      setInlineSavingCount((count) => Math.max(0, count - 1));
+      const nextSkill = result.updated;
+      if (!result.stale && result.ok && nextSkill !== undefined) {
+        setSelectedSkillId((current) =>
+          current === target.id ? nextSkill.id : current,
+        );
+      }
+      return result;
+    },
+    [inlineUpdateSkill],
+  );
+
   const handleConfirmDelete = useCallback(async () => {
     if (deleteTarget === null) {
       return;
@@ -123,17 +163,22 @@ export function SkillsPage() {
     await removeSkill(target);
   }, [deleteTarget, removeSkill]);
 
+  const handleUseInChat = useCallback(() => {
+    setSelectedSkillId(null);
+    navigate('/chat');
+  }, [navigate]);
+
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
+    <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
         title="Skills"
         description="Kelola instruksi bawaan dan kustom untuk dipanggil sebagai perintah"
         trailing={
           <Button
             type="button"
-            disabled={activeWorkspaceId === null}
+            disabled={activeWorkspaceId === null || showSkeleton}
             onClick={openCreateDialog}
-            className="min-h-11 sm:min-h-9"
+            className="min-h-11 cursor-pointer disabled:pointer-events-auto disabled:cursor-not-allowed sm:min-h-9"
           >
             <PlusIcon className="size-4" aria-hidden="true" />
             Tambah skill
@@ -141,48 +186,33 @@ export function SkillsPage() {
         }
       />
 
-      <DataTabs value={filter} onValueChange={setFilter} tabs={FILTER_TABS}>
+      <DataTabs value={statusFilter} onValueChange={setStatusFilter} tabs={filterTabs}>
         <div className="flex min-w-0 flex-col gap-4">
-          <div className="relative w-full lg:max-w-xs">
-            <SearchIcon
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Cari nama atau slug skill..."
-              aria-label="Cari skill"
-              className="min-h-11 cursor-text pr-12 pl-9 sm:min-h-9 sm:pr-9"
-            />
-            {searchQuery !== '' ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Bersihkan pencarian"
-                onClick={() => setSearchQuery('')}
-                className="absolute top-1/2 right-0 size-11 -translate-y-1/2 cursor-pointer text-muted-foreground hover:bg-muted hover:text-foreground sm:right-1.5 sm:size-7"
-              >
-                <XIcon className="size-4" aria-hidden="true" />
-              </Button>
-            ) : null}
-          </div>
+          <SkillsToolbar
+            searchQuery={searchQuery}
+            hasActiveFilter={hasActiveFilter}
+            isRefreshDisabled={activeWorkspaceId === null || showSkeleton || isRefreshing}
+            isRefreshing={isRefreshing}
+            onSearchChange={setSearchQuery}
+            onResetFilters={resetFilters}
+            onRefresh={retryLoad}
+          />
 
           {loadError !== null && !showSkeleton ? (
             <Alert
               variant="destructive"
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-destructive/30 bg-destructive/10 px-4 py-3"
             >
-              <AlertDescription className="text-destructive">{loadError}</AlertDescription>
+              <AlertDescription className="text-red-800 dark:text-red-200">
+                {loadError}
+              </AlertDescription>
               {activeWorkspaceId !== null ? (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={retryLoad}
-                  className="min-h-11 sm:min-h-9"
+                  className="min-h-11 cursor-pointer sm:min-h-9"
                 >
                   Coba lagi
                 </Button>
@@ -191,69 +221,78 @@ export function SkillsPage() {
           ) : null}
 
           {showSkeleton ? (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-              {[0, 1, 2, 3, 4, 5].map((index) => (
-                <div
-                  key={index}
-                  className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5"
-                >
-                  <div className="flex items-center gap-3">
-                    <Skeleton className="size-10 rounded-lg" />
-                    <div className="flex flex-1 flex-col gap-1.5">
-                      <Skeleton className="h-4 w-1/2" />
-                      <Skeleton className="h-3 w-1/4" />
-                    </div>
-                  </div>
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-16 w-full" />
-                  <Skeleton className="h-9 w-36" />
-                </div>
-              ))}
-            </div>
-          ) : filteredItems.length === 0 ? (
-            <Empty className="rounded-xl border border-dashed border-border bg-card py-12">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <WrenchIcon className="size-5" aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>
-                  {searchQuery !== '' || filter !== 'all'
-                    ? 'Tidak ada skill yang cocok'
-                    : 'Belum ada skill kustom'}
-                </EmptyTitle>
-                <EmptyDescription>
-                  {searchQuery !== '' || filter !== 'all'
-                    ? 'Coba ubah filter atau kata kunci pencarian.'
-                    : 'Tambahkan skill pertama untuk memandu respons Artha AI di workspace ini.'}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-              {filteredItems.map((skill) => (
-                <SkillCard
-                  key={skill.id}
-                  skill={skill}
-                  onUseInChat={() => navigate('/chat')}
-                  onDuplicate={openDuplicateDialog}
-                  onEdit={openEditDialog}
-                  onDelete={setDeleteTarget}
-                />
-              ))}
-            </div>
-          )}
+            <SkillsLoadingSkeleton />
+          ) : showEmptyState ? (
+            <SkillsEmptyState
+              hasActiveFilter={hasActiveFilter}
+              onResetFilters={resetFilters}
+            />
+          ) : filteredItems.length > 0 ? (
+            <>
+              <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card md:hidden">
+                {filteredItems.map((skill) => (
+                  <SkillRowMobile
+                    key={skill.id}
+                    skill={skill}
+                    isToggling={togglingIds.has(skill.id)}
+                    onSelect={(target) => setSelectedSkillId(target.id)}
+                    onToggleEnabled={(target, checked) => {
+                      void toggleSkillEnabled(target, checked);
+                    }}
+                  />
+                ))}
+              </div>
+
+              <div className="hidden grid-cols-2 gap-4 md:grid lg:grid-cols-3">
+                {filteredItems.map((skill) => (
+                  <SkillCard
+                    key={skill.id}
+                    skill={skill}
+                    isToggling={togglingIds.has(skill.id)}
+                    onSelect={(target) => setSelectedSkillId(target.id)}
+                    onToggleEnabled={(target, checked) => {
+                      void toggleSkillEnabled(target, checked);
+                    }}
+                  />
+                ))}
+              </div>
+            </>
+          ) : null}
         </div>
       </DataTabs>
+
+      <SkillDetailSheet
+        skill={selectedSkill}
+        allSkills={items}
+        isSaving={isInlineSaving}
+        isToggling={selectedSkill !== null && togglingIds.has(selectedSkill.id)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelectedSkillId(null);
+          }
+        }}
+        onInlineUpdate={handleInlineUpdate}
+        onToggleEnabled={(target, checked) => {
+          void toggleSkillEnabled(target, checked);
+        }}
+        onUseInChat={handleUseInChat}
+        onDelete={handleDeleteRequest}
+      />
 
       <SkillFormDialog
         open={formOpen}
         mode={formMode}
         initialSkill={editingSkill}
+        existingSkills={items}
         isSaving={isSaving}
         serverError={formError}
         onOpenChange={(nextOpen) => {
+          if (!nextOpen && isSaving) {
+            return;
+          }
           setFormOpen(nextOpen);
           if (!nextOpen) {
+            saveSessionRef.current += 1;
             setFormError(null);
           }
         }}
@@ -267,10 +306,10 @@ export function SkillsPage() {
             setDeleteTarget(null);
           }
         }}
-        title="Hapus skill kustom?"
+        title="Hapus skill?"
         description={
           deleteTarget !== null
-            ? `Skill "${deleteTarget.name}" (/${deleteTarget.slug}) akan dihapus dari workspace ini.`
+            ? `Skill "${deleteTarget.name}" (/${deleteTarget.slug}) akan dihapus dari workspace ini. Jika ini adalah penyesuaian skill bawaan, nilainya akan kembali ke pengaturan awal.`
             : ''
         }
         confirmLabel="Hapus skill"

@@ -8,6 +8,7 @@ import {
 } from '@mirayavandiepen/bricka';
 import { z } from 'zod';
 import {
+  DEFAULT_SKILL_ICON,
   MAX_SKILLS_PER_MESSAGE,
   SkillIcon,
   listSkills,
@@ -40,7 +41,6 @@ function toSkillContextItem(skill: SkillResource): ContextItem<SkillTokenData> {
     label: skill.slug,
     type: 'skill',
     description: skill.description !== '' ? skill.description : skill.name,
-    group: skill.is_builtin ? 'Bawaan' : 'Kustom',
     keywords: [skill.name, skill.slug, skill.description],
     text: `/${skill.slug}`,
     icon: createElement(SkillIcon, { name: skill.icon, className: 'size-3.5' }),
@@ -56,7 +56,7 @@ function toSkillContextItem(skill: SkillResource): ContextItem<SkillTokenData> {
 
 function readSkillIcon(item: ContextItem): SkillIconName {
   const parsed = skillTokenDataSchema.safeParse(item.data);
-  return parsed.success ? parsed.data.icon : 'wrench';
+  return parsed.success ? parsed.data.icon : DEFAULT_SKILL_ICON;
 }
 
 export function createSlashCommandTrigger(params: {

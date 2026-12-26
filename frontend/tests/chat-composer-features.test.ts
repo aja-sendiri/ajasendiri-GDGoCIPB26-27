@@ -179,7 +179,7 @@ describe('chat composer Bricka features (@, /, Tab autocomplete)', () => {
     const first = await trigger.items({ query: 'sto', signal: controller.signal });
     expect(first).toHaveLength(1);
     expect(first[0]?.label).toBe('stok');
-    expect(first[0]?.group).toBe('Bawaan');
+    expect(first[0]?.group).toBeUndefined();
     expect(loadCount).toBe(2);
 
     await trigger.items({ query: '', signal: controller.signal });

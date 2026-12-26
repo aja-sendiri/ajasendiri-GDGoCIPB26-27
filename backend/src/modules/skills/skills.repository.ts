@@ -152,6 +152,27 @@ export const defaultSkillsRepository: SkillsRepository = {
     return data !== null ? parseSingleSkillRow(data) : null;
   },
 
+  async findCustomByOverrideSlug(userId, workspaceId, builtinSlug) {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('skills')
+      .select(SKILL_COLUMNS)
+      .eq('is_builtin', false)
+      .eq('user_id', userId)
+      .eq('workspace_id', workspaceId)
+      .eq('overrides_builtin_slug', builtinSlug)
+      .maybeSingle();
+
+    if (error !== null) {
+      throwSanitizedSkillsDbError(
+        'findCustomByOverrideSlug',
+        error,
+        'Gagal memeriksa penyesuaian skill di workspace ini.',
+      );
+    }
+    return data !== null ? parseSingleSkillRow(data) : null;
+  },
+
   async createCustom(userId, workspaceId, input) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
@@ -166,6 +187,32 @@ export const defaultSkillsRepository: SkillsRepository = {
         instructions: input.instructions,
         is_builtin: false,
         is_enabled: input.is_enabled,
+        overrides_builtin_slug: null,
+      })
+      .select(SKILL_COLUMNS)
+      .single();
+
+    if (error !== null) {
+      throw error;
+    }
+    return parseSingleSkillRow(data);
+  },
+
+  async createCustomOverride(userId, workspaceId, builtinSlug, input) {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('skills')
+      .insert({
+        user_id: userId,
+        workspace_id: workspaceId,
+        slug: input.slug,
+        name: input.name,
+        description: input.description,
+        icon: input.icon,
+        instructions: input.instructions,
+        is_builtin: false,
+        is_enabled: input.is_enabled,
+        overrides_builtin_slug: builtinSlug,
       })
       .select(SKILL_COLUMNS)
       .single();

@@ -18,6 +18,8 @@ export const SKILL_ICON_ALLOWLIST = [
 export const skillIconSchema = z.enum(SKILL_ICON_ALLOWLIST);
 export type SkillIconName = z.infer<typeof skillIconSchema>;
 
+export const DEFAULT_SKILL_ICON: SkillIconName = 'sparkles';
+
 export const SKILL_SLUG_MIN = 2;
 export const SKILL_SLUG_MAX = 40;
 export const SKILL_NAME_MIN = 2;

@@ -29,7 +29,7 @@ export const MAX_SKILL_IDS_PER_MESSAGE = 3;
 export const MAX_TOTAL_SKILLS_CHARS = 4000;
 
 export const SKILL_COLUMNS =
-  'id, workspace_id, user_id, slug, name, description, icon, instructions, is_builtin, is_enabled, created_at, updated_at';
+  'id, workspace_id, user_id, slug, name, description, icon, instructions, is_builtin, is_enabled, overrides_builtin_slug, created_at, updated_at';
 
 export const skillRowSchema = z.object({
   id: z.string(),
@@ -42,6 +42,7 @@ export const skillRowSchema = z.object({
   instructions: z.string(),
   is_builtin: z.boolean(),
   is_enabled: z.boolean(),
+  overrides_builtin_slug: z.string().nullable().optional().default(null),
   created_at: timestampSchema,
   updated_at: timestampSchema,
 });
@@ -104,9 +105,20 @@ export interface SkillsRepository {
     workspaceId: string,
     slug: string,
   ): Promise<SkillRecord | null>;
+  findCustomByOverrideSlug?(
+    userId: string,
+    workspaceId: string,
+    builtinSlug: string,
+  ): Promise<SkillRecord | null>;
   createCustom(
     userId: string,
     workspaceId: string,
+    input: CreateSkillDto,
+  ): Promise<SkillRecord>;
+  createCustomOverride?(
+    userId: string,
+    workspaceId: string,
+    builtinSlug: string,
     input: CreateSkillDto,
   ): Promise<SkillRecord>;
   updateCustom(

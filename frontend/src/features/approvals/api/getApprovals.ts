@@ -40,14 +40,20 @@ export function buildApprovalsQueryString(params?: GetApprovalsParams): string {
   return query === '' ? '' : `?${query}`;
 }
 
+export interface GetApprovalsOptions {
+  readonly silent?: boolean | undefined;
+}
+
 export async function getApprovals(
   signal?: AbortSignal,
   workspaceId?: string | null,
   params?: GetApprovalsParams,
+  options?: GetApprovalsOptions,
 ): Promise<ApprovalsResponse> {
   const queryString = buildApprovalsQueryString(params);
   return apiRequest(`/api/approvals${queryString}`, isApprovalsResponse, {
     ...(signal !== undefined ? { signal } : {}),
     ...(workspaceId !== undefined ? { workspaceId } : {}),
+    ...(options?.silent === true ? { silent: true } : {}),
   });
 }

@@ -34,21 +34,35 @@ function compareSkills(left: SkillRecord, right: SkillRecord): number {
   return right.updated_at.localeCompare(left.updated_at);
 }
 
+function resolveVisibleSkills(rows: readonly SkillRecord[]): SkillRecord[] {
+  const shadowedBuiltinSlugs = new Set<string>();
+  for (const row of rows) {
+    if (!row.is_builtin) {
+      if (typeof row.overrides_builtin_slug === 'string' && row.overrides_builtin_slug !== '') {
+        shadowedBuiltinSlugs.add(row.overrides_builtin_slug);
+      }
+      shadowedBuiltinSlugs.add(row.slug);
+    }
+  }
+  return rows.filter((row) => !row.is_builtin || !shadowedBuiltinSlugs.has(row.slug));
+}
+
 async function assertSlugAvailable(
   userId: string,
   workspaceId: string,
   slug: string,
   repo: SkillsRepository,
   excludeId?: string,
+  allowBuiltinSlug?: string,
 ): Promise<void> {
   const builtin = await repo.findBuiltinBySlug(slug);
-  if (builtin !== null) {
-    throw new AppException(409, `Slug "/${slug}" sudah digunakan oleh skill bawaan.`);
+  if (builtin !== null && builtin.slug !== allowBuiltinSlug) {
+    throw new AppException(409, 'Skill sudah ada.');
   }
 
   const existing = await repo.findCustomBySlug(userId, workspaceId, slug);
   if (existing !== null && existing.id !== excludeId) {
-    throw new AppException(409, `Slug "/${slug}" sudah digunakan di workspace ini.`);
+    throw new AppException(409, 'Skill sudah ada.');
   }
 }
 
@@ -58,10 +72,10 @@ export async function listSkills(
   query: ListSkillsQueryDto,
   repo: SkillsRepository = defaultSkillsRepository,
 ): Promise<SkillRecord[]> {
-  const allRows = await repo.listAccessible(userId, workspaceId);
+  const visibleRows = resolveVisibleSkills(await repo.listAccessible(userId, workspaceId));
   const searchTerm = query.q?.toLowerCase();
 
-  return allRows
+  return visibleRows
     .filter((row) => {
       if (query.enabled !== undefined && row.is_enabled !== query.enabled) {
         return false;
@@ -102,7 +116,7 @@ export async function createSkill(
     return await repo.createCustom(userId, workspaceId, input);
   } catch (error: unknown) {
     if (isUniqueViolation(error)) {
-      throw new AppException(409, `Slug "/${input.slug}" sudah digunakan di workspace ini.`);
+      throw new AppException(409, 'Skill sudah ada.');
     }
     const code =
       typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
@@ -124,12 +138,64 @@ export async function updateSkill(
   if (existing === null) {
     throw new AppException(404, 'Skill tidak ditemukan.');
   }
+
   if (existing.is_builtin) {
-    throw new AppException(403, 'Skill bawaan tidak dapat diubah.');
+    if (repo.createCustomOverride === undefined || repo.findCustomByOverrideSlug === undefined) {
+      throw new AppException(403, 'Skill bawaan tidak dapat diubah.');
+    }
+    const existingOverride = await repo.findCustomByOverrideSlug(
+      userId,
+      workspaceId,
+      existing.slug,
+    );
+    if (existingOverride !== null) {
+      return updateSkill(existingOverride.id, userId, workspaceId, input, repo);
+    }
+
+    const nextSlug = input.slug ?? existing.slug;
+    await assertSlugAvailable(userId, workspaceId, nextSlug, repo, undefined, existing.slug);
+
+    const overridePayload: CreateSkillDto = {
+      slug: nextSlug,
+      name: input.name ?? existing.name,
+      description: input.description ?? existing.description,
+      icon: input.icon ?? existing.icon,
+      instructions: input.instructions ?? existing.instructions,
+      is_enabled: input.is_enabled ?? existing.is_enabled,
+    };
+
+    try {
+      return await repo.createCustomOverride(userId, workspaceId, existing.slug, overridePayload);
+    } catch (error: unknown) {
+      if (isUniqueViolation(error)) {
+        const retryOverride = await repo.findCustomByOverrideSlug(
+          userId,
+          workspaceId,
+          existing.slug,
+        );
+        if (retryOverride !== null) {
+          return updateSkill(retryOverride.id, userId, workspaceId, input, repo);
+        }
+        throw new AppException(409, 'Skill sudah ada.');
+      }
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+          ? error.code
+          : null;
+      console.error(JSON.stringify({ scope: 'skills_service', operation: 'updateSkillOverride', code }));
+      throw new AppException(500, 'Gagal menyimpan skill.');
+    }
   }
 
   if (input.slug !== undefined && input.slug !== existing.slug) {
-    await assertSlugAvailable(userId, workspaceId, input.slug, repo, existing.id);
+    await assertSlugAvailable(
+      userId,
+      workspaceId,
+      input.slug,
+      repo,
+      existing.id,
+      existing.overrides_builtin_slug ?? undefined,
+    );
   }
 
   try {
@@ -143,8 +209,7 @@ export async function updateSkill(
       throw error;
     }
     if (isUniqueViolation(error)) {
-      const slugLabel = input.slug !== undefined ? `"/${input.slug}" ` : '';
-      throw new AppException(409, `Slug ${slugLabel}sudah digunakan di workspace ini.`);
+      throw new AppException(409, 'Skill sudah ada.');
     }
     const code =
       typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
