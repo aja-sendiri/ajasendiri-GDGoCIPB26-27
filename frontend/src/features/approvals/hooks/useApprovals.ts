@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api-client';
-import { getApprovals } from '../api/getApprovals';
-import type { ApprovalActionTypeFilter } from '../components/approval-toolbar';
+import { getApprovals } from '@/features/approvals/api/getApprovals';
+import type { ApprovalActionTypeFilter } from '@/features/approvals/components/approval-toolbar';
 import type {
   ActionDraft,
   ApprovalStatusCounts,
   ApprovalTab,
   ApprovalsMeta,
-} from '../types/schema';
+} from '@/features/approvals/types/schema';
 import { applyDraftTransitionToSnapshot } from './approval-actions';
 import {
   buildApprovalsQueryKey,

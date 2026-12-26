@@ -6,8 +6,8 @@ import {
   searchQueryParser,
   uuidParamParser,
 } from '@/lib/url-state';
-import type { ApprovalActionTypeFilter } from '../components/approval-toolbar';
-import type { ApprovalTab } from '../types/schema';
+import type { ApprovalActionTypeFilter } from '@/features/approvals/components/approval-toolbar';
+import type { ApprovalTab } from '@/features/approvals/types/schema';
 
 export const APPROVAL_URL_TABS = [
   'pending_review',

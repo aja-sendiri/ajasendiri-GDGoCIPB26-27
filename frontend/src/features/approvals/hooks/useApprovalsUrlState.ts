@@ -6,8 +6,8 @@ import {
   normalizeUuidParam,
   withPageReset,
 } from '@/lib/url-state';
-import type { ApprovalActionTypeFilter } from '../components/approval-toolbar';
-import type { ApprovalTab } from '../types/schema';
+import type { ApprovalActionTypeFilter } from '@/features/approvals/components/approval-toolbar';
+import type { ApprovalTab } from '@/features/approvals/types/schema';
 import {
   approvalsDraftParser,
   approvalsListParsers,

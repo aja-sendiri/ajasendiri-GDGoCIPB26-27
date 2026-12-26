@@ -73,9 +73,7 @@ export function ChatShell({ chat }: ChatShellProps) {
   );
 
   const showWelcome =
-    chat.activeConversationId === null &&
-    chat.messages.length === 0 &&
-    !chat.detailLoading;
+    chat.activeConversationId === null && chat.messages.length === 0;
 
   const headerTitle =
     chat.activeConversation !== null

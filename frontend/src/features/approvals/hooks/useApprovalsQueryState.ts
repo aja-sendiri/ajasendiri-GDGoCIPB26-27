@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_SEARCH_DEBOUNCE_MS } from '@/lib/url-state';
-import type { ApprovalActionTypeFilter } from '../components/approval-toolbar';
-import type { ApprovalTab } from '../types/schema';
+import type { ApprovalActionTypeFilter } from '@/features/approvals/components/approval-toolbar';
+import type { ApprovalTab } from '@/features/approvals/types/schema';
 import {
   DEFAULT_APPROVALS_LIST_QUERY,
   areApprovalsListQueriesEqual,

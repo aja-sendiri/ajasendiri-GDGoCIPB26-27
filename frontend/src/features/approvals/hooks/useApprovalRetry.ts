@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiError } from '@/lib/api-client';
-import { retryApproval } from '../api/retryApproval';
-import type { ActionDraft } from '../types/schema';
+import { retryApproval } from '@/features/approvals/api/retryApproval';
+import type { ActionDraft } from '@/features/approvals/types/schema';
 
 export interface UseApprovalRetryOptions {
   readonly activeWorkspaceId: string | null;

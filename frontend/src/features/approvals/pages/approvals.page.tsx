@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PageHeader } from '@/components/custom/page-header';
 import { ApiError } from '@/lib/api-client';
-import { getApprovalById } from '../api/getApprovalById';
-import { ApprovalDetailSheet } from '../components/approval-detail-sheet';
-import { ApprovalList } from '../components/approval-list';
-import type { UseApprovalsResult } from '../hooks/useApprovals';
-import { useApprovalsUrlState } from '../hooks/useApprovalsUrlState';
-import type { ActionDraft, ActionDraftDetail } from '../types/schema';
+import { getApprovalById } from '@/features/approvals/api/getApprovalById';
+import { ApprovalDetailSheet } from '@/features/approvals/components/approval-detail-sheet';
+import { ApprovalList } from '@/features/approvals/components/approval-list';
+import type { UseApprovalsResult } from '@/features/approvals/hooks/useApprovals';
+import { useApprovalsUrlState } from '@/features/approvals/hooks/useApprovalsUrlState';
+import type { ActionDraft, ActionDraftDetail } from '@/features/approvals/types/schema';
 
 export interface ApprovalsPageProps {
   readonly approvals: UseApprovalsResult;
@@ -173,8 +173,8 @@ export function ApprovalsPage({ approvals }: ApprovalsPageProps) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        title="Persetujuan (Human-in-the-Loop)"
-        description="Tinjau setiap usulan aksi AI sebelum dieksekusi ke transaksi dan stok."
+        title="Persetujuan"
+        description="Tinjau setiap usulan aksi AI sebelum dijalankan ke transaksi dan stok."
       />
       <ApprovalList
         status={approvals.status}

@@ -1,4 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ApprovalCard } from '../src/features/approvals/components/approval-card';
+import { ApprovalListLoading } from '../src/features/approvals/components/approval-list-states';
+import { ApprovalPayloadPreview } from '../src/features/approvals/components/approval-payload-preview';
+import { ApprovalToolbar } from '../src/features/approvals/components/approval-toolbar';
 import { WORKSPACE_HEADER_NAME } from '../src/lib/api-client';
 import {
   buildDecisionBody,
@@ -489,5 +495,153 @@ describe('approvals workspace scoping', () => {
       showInlineError: false,
       showErrorToast: false,
     });
+  });
+
+  test('renders refined ApprovalCard with canonical label, calm row layout, mobile semantics, and non-pending states', () => {
+    const richDraft: ActionDraft = {
+      ...SAMPLE_DRAFT,
+      action_type: 'purchase_order_draft',
+      action_label: 'Draf invoice',
+      confidence_score: 92,
+      total_amount: 1_500_000,
+      duplicate_warning: null,
+      details: [
+        { label: 'Pemasok', value: 'CV Kopi Nusantara' },
+        { label: 'Catatan', value: 'Pengiriman pagi' },
+      ],
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(ApprovalCard, {
+        draft: richDraft,
+        onRequestDecision: () => {},
+        onSelectDraft: () => {},
+      }),
+    );
+
+    expect(html).toContain('md:hidden');
+    expect(html).toContain('hidden items-center justify-between gap-6 px-5 py-4 md:flex');
+    expect(html).toContain('grid grid-cols-2 gap-2');
+    expect(html).toContain('Rp1.500.000');
+    expect(html).toContain('Draf pesanan (PO)');
+    expect(html).not.toContain('Draf invoice');
+    expect(html).not.toContain('purchase_order_draft');
+    expect(html).not.toContain('Keyakinan');
+    expect(html).not.toContain('CV Kopi Nusantara');
+    expect(html).not.toContain('Perlu dicek teliti');
+    expect(html).toMatch(/<h3[^>]*><button type="button"/);
+
+    const highRiskHtml = renderToStaticMarkup(
+      createElement(ApprovalCard, {
+        draft: {
+          ...richDraft,
+          duplicate_warning: 'Potensi duplikat terdeteksi.',
+        },
+        onRequestDecision: () => {},
+        onSelectDraft: () => {},
+      }),
+    );
+    expect(highRiskHtml).toContain('Perlu dicek teliti');
+    expect(highRiskHtml).toContain('Potensi duplikat terdeteksi.');
+
+    const failedHtml = renderToStaticMarkup(
+      createElement(ApprovalCard, {
+        draft: {
+          ...richDraft,
+          status: 'failed',
+          execution_error: 'Koneksi timeout',
+        },
+        onRequestDecision: () => {},
+        onSelectDraft: () => {},
+        onRetryDraft: () => {},
+      }),
+    );
+    expect(failedHtml).toContain('Coba Lagi');
+    expect(failedHtml).toContain('Koneksi timeout');
+
+    const executedHtml = renderToStaticMarkup(
+      createElement(ApprovalCard, {
+        draft: {
+          ...richDraft,
+          status: 'executed',
+        },
+        onRequestDecision: () => {},
+        onSelectDraft: () => {},
+      }),
+    );
+    expect(executedHtml).not.toContain('Coba Lagi');
+    expect(executedHtml).toContain('aria-label="Lihat detail ');
+  });
+
+  test('ApprovalPayloadPreview preserves draft.details alongside items and followup_message', () => {
+    const withItemsHtml = renderToStaticMarkup(
+      createElement(ApprovalPayloadPreview, {
+        draft: {
+          ...SAMPLE_DRAFT,
+          payload: {
+            items: [{ name: 'Biji Kopi', qty: 2, unit_price: 50000 }],
+          },
+          details: [{ label: 'Catatan Ekstra', value: 'Kirim pagi hari' }],
+        },
+      }),
+    );
+    expect(withItemsHtml).toContain('Biji Kopi');
+    expect(withItemsHtml).toContain('Catatan Ekstra');
+    expect(withItemsHtml).toContain('Kirim pagi hari');
+
+    const followupHtml = renderToStaticMarkup(
+      createElement(ApprovalPayloadPreview, {
+        draft: {
+          ...SAMPLE_DRAFT,
+          action_type: 'followup_message',
+          payload: {
+            channel: 'WhatsApp',
+            message: 'Pengingat tagihan sintetis',
+          },
+          details: [{ label: 'Referensi', value: 'INV-SYN-01' }],
+        },
+      }),
+    );
+    expect(followupHtml).toContain('Pengingat tagihan sintetis');
+    expect(followupHtml).toContain('INV-SYN-01');
+  });
+
+  test('renders ApprovalToolbar refresh button, exact reset filter wrapper state, and 3 loading skeletons', () => {
+    const idleHtml = renderToStaticMarkup(
+      createElement(ApprovalToolbar, {
+        actionTypeFilter: 'all',
+        onActionTypeFilterChange: () => {},
+        searchQuery: '',
+        onSearchQueryChange: () => {},
+        onResetFilters: () => {},
+        onRefresh: () => {},
+      }),
+    );
+    expect(idleHtml).toContain('aria-label="Muat ulang daftar persetujuan"');
+    expect(idleHtml).toMatch(
+      /aria-hidden="true"[^>]*data-testid="approval-reset-filter-wrapper"[^>]*max-w-0/,
+    );
+    expect(idleHtml).toMatch(/tabindex="-1"[^>]*aria-label="Reset filter"/);
+
+    const activeHtml = renderToStaticMarkup(
+      createElement(ApprovalToolbar, {
+        actionTypeFilter: 'record_sale',
+        onActionTypeFilterChange: () => {},
+        searchQuery: 'kopi',
+        onSearchQueryChange: () => {},
+        onResetFilters: () => {},
+        onRefresh: () => {},
+        isRefreshing: true,
+      }),
+    );
+    expect(activeHtml).toMatch(
+      /aria-hidden="false"[^>]*data-testid="approval-reset-filter-wrapper"[^>]*overflow-visible/,
+    );
+    expect(activeHtml).toMatch(/tabindex="0"[^>]*aria-label="Reset filter"/);
+    expect(activeHtml).toContain('animate-spin');
+
+    const loadingHtml = renderToStaticMarkup(createElement(ApprovalListLoading));
+    expect(loadingHtml).toContain('Memuat antrean persetujuan');
+    expect(loadingHtml.match(/data-slot="card"/g)?.length).toBe(3);
   });
 });

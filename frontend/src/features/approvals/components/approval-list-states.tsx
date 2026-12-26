@@ -16,7 +16,7 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { ApprovalTab } from '../types/schema';
+import type { ApprovalTab } from '@/features/approvals/types/schema';
 
 const EMPTY_COPY: Record<ApprovalTab, { readonly title: string; readonly description: string }> = {
   pending_review: {
@@ -51,16 +51,28 @@ const EMPTY_COPY: Record<ApprovalTab, { readonly title: string; readonly descrip
   },
 };
 
+const SKELETON_ITEMS = [0, 1, 2] as const;
+
 export function ApprovalListLoading() {
   return (
-    <Card aria-busy="true">
-      <CardContent className="flex flex-col gap-3" role="status" aria-live="polite">
-        <span className="sr-only">Memuat antrean persetujuan</span>
-        <Skeleton className="h-5 w-40" />
-        <Skeleton className="h-6 w-3/4" />
-        <Skeleton className="h-14 w-full" />
-      </CardContent>
-    </Card>
+    <div className="flex flex-col gap-3" role="status" aria-live="polite" aria-busy="true">
+      <span className="sr-only">Memuat antrean persetujuan</span>
+      {SKELETON_ITEMS.map((item) => (
+        <Card key={item} className="overflow-hidden py-0 shadow-none">
+          <CardContent className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between md:px-5">
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-4 w-3/5 max-w-xs" />
+              <Skeleton className="h-3.5 w-2/5 max-w-[200px]" />
+            </div>
+            <div className="flex items-center gap-2 md:gap-3">
+              <Skeleton className="hidden h-4 w-24 md:block" />
+              <Skeleton className="h-11 flex-1 md:h-9 md:w-20 md:flex-none" />
+              <Skeleton className="h-11 flex-1 md:h-9 md:w-24 md:flex-none" />
+            </div>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
   );
 }
 

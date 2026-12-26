@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { resolveShouldClearRejectReason } from '../hooks/approval-actions';
+import { resolveShouldClearRejectReason } from '@/features/approvals/hooks/approval-actions';
 
 export const MAX_REJECTION_REASON_LENGTH = 500;
 

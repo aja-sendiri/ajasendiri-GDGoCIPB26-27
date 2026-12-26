@@ -21,11 +21,16 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { ApprovalDecision } from '../hooks/useApprovals';
-import type { ActionDraft, ActionDraftDetail, ApprovalStatus } from '../types/schema';
-import { formatTimestampId, resolveDraftRiskLevel } from '../utils/approval-formatters';
+import { useIsMobile } from '@/hooks/use-mobile';
+import type { ApprovalDecision } from '@/features/approvals/hooks/useApprovals';
+import type { ActionDraft, ActionDraftDetail, ApprovalStatus } from '@/features/approvals/types/schema';
+import {
+  formatTimestampId,
+  resolveCanonicalActionLabel,
+  resolveDraftRiskLevel,
+} from '@/features/approvals/utils/approval-formatters';
 import { ApprovalDetailContext } from './approval-detail-context';
-import { ConfidenceMeter, RiskLevelBadge } from './approval-meta-badges';
+import { RiskLevelBadge } from './approval-meta-badges';
 import { ApprovalPayloadPreview } from './approval-payload-preview';
 
 export interface ApprovalDetailSheetProps {
@@ -60,18 +65,34 @@ export function ApprovalDetailSheet({
   onRetryDraft,
   isRetrying,
 }: ApprovalDetailSheetProps) {
+  const isMobile = useIsMobile();
   const isPending = draft?.status === 'pending_review';
   const isFailed = draft?.status === 'failed';
   const isExecuting = draft?.status === 'executing';
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-lg">
+      <SheetContent
+        side={isMobile ? 'bottom' : 'right'}
+        className={
+          isMobile
+            ? 'max-h-[90dvh] w-full gap-0 overflow-hidden rounded-t-2xl border-t p-0'
+            : 'w-full gap-0 p-0 sm:max-w-lg'
+        }
+      >
+        {isMobile && (
+          <div
+            aria-hidden="true"
+            className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-muted"
+          />
+        )}
         <SheetHeader className="border-b border-border pr-12">
           {draft !== null ? (
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="secondary">{draft.action_label}</Badge>
+                <Badge variant="secondary">
+                  {resolveCanonicalActionLabel(draft.action_type)}
+                </Badge>
                 <StatusBadge
                   status={STATUS_TO_SEMANTIC[draft.status]}
                   {...(isExecuting
@@ -88,7 +109,6 @@ export function ApprovalDetailSheet({
               <SheetDescription>
                 {draft.summary ?? 'Tinjau rincian sebelum mengambil keputusan.'}
               </SheetDescription>
-              <ConfidenceMeter score={draft.confidence_score} />
             </div>
           ) : (
             <>
@@ -157,8 +177,9 @@ export function ApprovalDetailSheet({
               <Separator />
 
               <section className="flex flex-col gap-2">
-                <h3 className="text-sm font-medium text-foreground">Riwayat Waktu</h3>
+                <h3 className="text-sm font-medium text-foreground">Riwayat Waktu &amp; Info</h3>
                 <DetailGrid>
+                  <DetailItem label="Kode Aksi" value={draft.action_type} mono />
                   <DetailItem label="Dibuat" value={formatTimestampId(draft.created_at)} />
                   <DetailItem label="Ditinjau" value={formatTimestampId(draft.reviewed_at)} />
                   <DetailItem label="Dieksekusi" value={formatTimestampId(draft.executed_at)} />
@@ -180,14 +201,20 @@ export function ApprovalDetailSheet({
         </div>
 
         {(isPending || isFailed) && draft !== null && (
-          <SheetFooter className="border-t border-border sm:flex-row sm:justify-end">
+          <SheetFooter
+            className={
+              isMobile
+                ? 'border-t border-border bg-background pb-[max(1rem,env(safe-area-inset-bottom))]'
+                : 'border-t border-border sm:flex-row sm:justify-end'
+            }
+          >
             {isPending && (
-              <>
+              <div className={isMobile ? 'grid grid-cols-2 gap-2' : 'flex items-center gap-2'}>
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => onRequestDecision(draft, 'reject')}
-                  className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
+                  className="min-h-11 cursor-pointer sm:min-h-9"
                 >
                   <XIcon data-icon="inline-start" />
                   Tolak
@@ -196,12 +223,12 @@ export function ApprovalDetailSheet({
                   type="button"
                   variant="default"
                   onClick={() => onRequestDecision(draft, 'approve')}
-                  className="min-h-11 w-full cursor-pointer sm:min-h-9 sm:w-auto"
+                  className="min-h-11 cursor-pointer sm:min-h-9"
                 >
                   <CheckIcon data-icon="inline-start" />
-                  Setujui &amp; Jalankan
+                  {isMobile ? 'Setujui' : 'Setujui & Jalankan'}
                 </Button>
-              </>
+              </div>
             )}
             {isFailed && (
               <Button

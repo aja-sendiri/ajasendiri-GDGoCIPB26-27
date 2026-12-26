@@ -1,4 +1,4 @@
-import type { ActionDraft, ApprovalStatus } from '../types/schema';
+import type { ActionDraft, ApprovalStatus } from '@/features/approvals/types/schema';
 import type { ScopedApprovalsSnapshot } from './approvals-state';
 
 export function resolveShouldClearRejectReason(succeeded: boolean): boolean {
